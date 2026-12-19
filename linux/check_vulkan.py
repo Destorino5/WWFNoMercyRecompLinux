@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 
-def check(binary, rom, duration, profile, enabled):
+def check(binary, rom, duration, profile, enabled, *, sampling="Adaptive", samples=(1, 1), ultra=False):
     env = os.environ.copy()
     for key in list(env):
         if key.startswith(("WCW_RT", "WCW_HDR", "WCW_SETTINGS_STRESS", "WCW_VPADS")) or key == "AKI_CONVERSION":
@@ -18,14 +18,19 @@ def check(binary, rom, duration, profile, enabled):
     if not enabled:
         env["WCW_RT"] = "0"
     mode = "Enhanced RT" if enabled else "Forced raster"
-    args = ["--rom", str(rom)] if enabled else ["--start"]
+    if ultra:
+        mode = "Ultra " + sampling
+    args = ["--rom", str(rom)] if enabled and not ultra else ["--start"]
     result = subprocess.run([binary, *args], env=env, cwd=profile, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors="replace", timeout=duration + 90)
     log = result.stdout
     for line in log.splitlines():
         if line.startswith(("[linux graphics]", "[wcw rt] Vulkan", "Device Name:", "[wcw rt] venue:", "Validation Error:")):
             print(mode, line)
-    if result.returncode or "recomp::start returned" not in log or "Validation Error:" in log:
+    if "Validation Error:" in log:
+        start = log.index("Validation Error:")
+        raise RuntimeError(mode + " failed Vulkan validation.\n" + log[start:start + 2200])
+    if result.returncode or "recomp::start returned" not in log:
         raise RuntimeError(mode + " failed.\n" + log[:1800] + "\n" + log[-900:])
     dispatched = "Vulkan trace dispatched" in log
     if "Vulkan output=SDR, HDR requested=no" not in log:
@@ -33,10 +38,14 @@ def check(binary, rom, duration, profile, enabled):
     if "StorageImage-FormatMismatch" in log:
         raise RuntimeError(mode + " used an incompatible Vulkan image or buffer view.")
     if enabled:
-        if not dispatched or "[wcw rt] build #" not in log or "quality 1)" not in log:
-            raise RuntimeError("The saved Enhanced RT preset did not trace the scene at Balanced quality.")
-        if "lighting=ray tracing (every pose)" not in log:
-            raise RuntimeError("The default Vulkan path reused old lighting.")
+        quality = 3 if ultra else 1
+        if not dispatched or "[wcw rt] build #" not in log or f"quality {quality})" not in log:
+            raise RuntimeError(mode + " did not trace the scene at the saved quality.")
+        policy = "reuse" if sampling == "Reuse" else "every pose"
+        if f"lighting=ray tracing ({policy})" not in log:
+            raise RuntimeError(mode + " chose the wrong lighting update policy.")
+        if f"Vulkan sampling {sampling} (shadow {samples[0]}, AO {samples[1]})" not in log:
+            raise RuntimeError(mode + " used the wrong ray counts.")
     elif dispatched or "Vulkan ray queries disabled by WCW_RT=0" not in log:
         raise RuntimeError("Raster override failed.")
 
@@ -47,6 +56,8 @@ def main():
     parser.add_argument("--binary", type=Path,
                         default=Path(__file__).resolve().parents[1] / "build-linux/NoMercyRecompiled")
     parser.add_argument("--seconds", type=int, default=30)
+    parser.add_argument("--sampling", action="store_true",
+                        help="Also check all three Ultra sampling modes at 120 FPS and Adaptive at 30 and 60.")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     rom = args.rom.resolve(strict=True)
@@ -75,6 +86,19 @@ def main():
             "crt_signal_option": "Composite"}))
         check(binary, rom, args.seconds, profile, True)
         check(binary, rom, args.seconds, profile, False)
+        if args.sampling:
+            settings = profile / "graphics.json"
+            graphics = json.loads(settings.read_text())
+            graphics.update(graphics_preset="Custom", rt_option="On", rt_quality_option="Ultra")
+            for rate, mode, counts in (
+                ("Smooth2x", "Adaptive", (1, 2)), ("Smooth2x", "Full", (4, 8)),
+                ("Smooth2x", "Reuse", (4, 8)), ("Manual", "Adaptive", (2, 4)),
+                ("Original", "Adaptive", (4, 8)),
+            ):
+                graphics["rr_option"] = rate
+                graphics["rt_updates"] = mode
+                settings.write_text(json.dumps(graphics))
+                check(binary, rom, args.seconds, profile, True, sampling=mode, samples=counts, ultra=True)
     print("Vulkan ray queries and the raster override passed.")
 
 

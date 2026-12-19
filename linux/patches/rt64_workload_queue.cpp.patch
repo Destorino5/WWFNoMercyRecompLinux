@@ -1,0 +1,27 @@
+--- a/rt64/src/hle/rt64_workload_queue.cpp
++++ b/rt64/src/hle/rt64_workload_queue.cpp
+@@ -384,12 +384,14 @@
+         }
+
+-        const bool processTransforms = prevFrame.matched;
++        // RT needs world-space vertices even on the first frame and after a cut.
++        // Bind the normal and previous-position matrices for every such dispatch.
++        const bool processWorldVertices = prevFrame.matched || WcwRaytracer::active();
+         bool uploadTransforms = false;
+-        if (processTransforms) {
++        if (processWorldVertices) {
+             TransformProcessor::ProcessParams transformParams;
+             transformParams.worker = ext.workloadGraphicsWorker;
+             transformParams.workloadQueue = this;
+             transformParams.curFrame = &curFrame;
+-            transformParams.prevFrame = &prevFrame;
++            transformParams.prevFrame = prevFrame.matched ? &prevFrame : nullptr;
+             transformParams.curFrameWeight = curFrameWeight;
+             transformParams.prevFrameWeight = prevFrameWeight;
+@@ -452,6 +454,4 @@
+             }
+
+-            // [wcw rt] The hybrid ray tracer builds its acceleration structures from world positions every frame.
+-            const bool processWorldVertices = prevFrame.matched || WcwRaytracer::active();
+             if (processWorldVertices) {
+                 workload.resetWorldOutputBuffers();

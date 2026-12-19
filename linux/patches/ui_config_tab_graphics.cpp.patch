@@ -6,13 +6,25 @@
 +#include "vulkan_rt.h"
  #include "render/rt64_wcw_texture_edges.h"
 
-@@ -371,5 +372,4 @@
+@@ -107,4 +108,11 @@
+             {RayTracingOption::Off, "Off", "Off"},
+             {RayTracingOption::On, "On", "On"},
++        };
++
++        static const std::string rt_updates_id = "rt_updates";
++        static EnumOptionVector rt_updates_options = {
++            {RT64::RtUpdates::Adaptive, "Adaptive", "Adaptive"},
++            {RT64::RtUpdates::Full, "Full", "Full"},
++            {RT64::RtUpdates::Reuse, "Reuse", "Reuse"},
+         };
+
+@@ -371,5 +379,4 @@
                  graphics::options::crt_filter_option, graphics::options::crt_signal_option,
                  graphics::options::rt_option, graphics::options::rt_quality_option,
 -                graphics::options::hdr_option, graphics::options::hdr_picture,
              };
              return ids;
-@@ -393,11 +393,26 @@
+@@ -393,11 +400,26 @@
              settings.rt = get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option, change_context);
              settings.rt_quality = get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option, change_context);
 -            settings.hdr = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option, change_context);
@@ -42,7 +54,7 @@
 +        // Sub-options of something the preset turns off (CRT signal, RT quality) keep the player's choice.
          static void stage_preset(presets::Preset preset) {
              const presets::Limits limits = preset_limits();
-@@ -421,8 +436,4 @@
+@@ -421,8 +443,4 @@
              if (settings->rt == RayTracingOption::On) {
                  config.update_option_value(graphics::options::rt_quality_option, static_cast<uint32_t>(settings->rt_quality));
 -            }
@@ -51,21 +63,28 @@
 -                config.update_option_value(graphics::options::hdr_picture, static_cast<uint32_t>(settings->hdr_picture));
              }
              syncing_preset = false;
-@@ -437,5 +448,5 @@
+@@ -437,5 +455,5 @@
              }
 
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Temporary), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Temporary);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset, OptionChangeContext::Temporary)) {
                  syncing_preset = true;
-@@ -448,5 +459,5 @@
+@@ -448,5 +466,5 @@
          // the file can be edited by hand), through the same set/apply calls as the fullscreen toggle.
          static void reconcile_saved_preset() {
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Permanent), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Permanent);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
                  syncing_preset = true;
-@@ -507,4 +518,14 @@
+@@ -485,4 +503,6 @@
+
+             // [wcw rt] Takes effect on the next frame (no renderer restart needed).
++            RT64::setVulkanSampling(get_graphics_enum_value<RT64::RtUpdates>(rt_updates_id),
++                new_config.rr_option == ultramodern::renderer::RefreshRate::Manual ? new_config.rr_manual_value : 30);
+             RT64::WcwRaytracer::setUserSettings(
+                 get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option) == RayTracingOption::On,
+@@ -507,4 +527,15 @@
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
 +            // Called after RT64 creates the Vulkan device and its renderer.
@@ -75,12 +94,13 @@
 +            }
 +            config.update_enum_option_disabled(graphics::options::rt_option, static_cast<uint32_t>(RayTracingOption::On), !can_trace);
 +            config.update_option_disabled(graphics::options::rt_quality_option, !can_trace);
++            config.update_option_disabled(rt_updates_id, !can_trace);
 +            if (!can_trace) {
 +                config.update_option_enum_details(graphics::options::rt_option, "Unavailable on this Vulkan device");
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
-@@ -532,6 +553,6 @@
+@@ -532,6 +563,6 @@
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
 -            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
@@ -89,7 +109,7 @@
 +            "Graphics presets keep your HDR choice."
              "<br />"
              "<br />"
-@@ -627,11 +648,22 @@
+@@ -627,11 +658,22 @@
 
          void graphics::update_hdr_status(bool requested, bool active) {
 +            // This reflects the live swap chain, which can differ from the saved option until restart.
@@ -97,7 +117,7 @@
 +            get_graphics_config().update_option_enum_details(graphics::options::hdr_option,
 +                std::string("Active: ") + output);
 +            const char *lighting = !RT64::WcwRaytracer::active() ? "raster" :
-+                (RT64::vulkanTraceEveryPose() ? "ray tracing (every pose)" : "ray tracing (reuse)");
++                (RT64::vulkanSampling().everyPose() ? "ray tracing (every pose)" : "ray tracing (reuse)");
 +            fprintf(stderr, "[linux graphics] Vulkan output=%s, HDR requested=%s, lighting=%s.\n",
 +                output, requested ? "yes" : "no", lighting);
              std::string status;
@@ -115,7 +135,7 @@
 +                    "Enable HDR in your compositor and restart the game.";
              }
 
-@@ -692,10 +724,10 @@
+@@ -692,10 +734,10 @@
                  "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
                  "<br />"
 -                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
@@ -128,17 +148,41 @@
 +                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
                  preset_options,
                  presets::Preset::Enhanced
-@@ -964,5 +996,5 @@
+@@ -964,5 +1006,5 @@
              config.add_enum_option(
                  graphics::options::hdr_option,
 -                "HDR (Experimental)",
 +                "HDR output (restart required)",
                  hdr_description,
                  hdr_options,
-@@ -1015,5 +1047,5 @@
+@@ -1015,5 +1057,5 @@
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
 +                "<recomp-color primary>Requires Vulkan ray queries and acceleration structures.</recomp-color> Start with Balanced for softer shadows.",
                  ray_tracing_options,
                  enhanced.rt
+@@ -1027,6 +1069,5 @@
+                 "(under arms, between the legs, where wrestlers touch the mat). "
+                 "<recomp-color primary>Quality</recomp-color> traces every pixel up to 1440p (at 4K, two thirds of the lines) for sharper shadows and deeper ambient occlusion. "
+-                "<recomp-color primary>Ultra</recomp-color> keeps Quality's look with twice the rays and traces every pixel at any resolution, for the cleanest result; "
+-                "it costs the most and suits fast GPUs.",
++                "<recomp-color primary>Ultra</recomp-color> traces every pixel at any resolution with the largest sample budget.",
+                 ray_tracing_quality_options,
+                 enhanced.rt_quality
+@@ -1039,4 +1080,15 @@
+                 );
+             }
++
++            config.add_enum_option(
++                rt_updates_id,
++                "RT sampling",
++                "<recomp-color primary>Adaptive</recomp-color> updates lighting every frame and reduces samples per frame at 60 and 120 FPS. "
++                "Shadows can look grainier. <recomp-color primary>Full</recomp-color> uses all samples every frame. "
++                "<recomp-color primary>Reuse</recomp-color> shares lighting across interpolated frames for speed. Shadows may trail moving objects.",
++                rt_updates_options,
++                RT64::RtUpdates::Adaptive
++            );
++            config.add_option_hidden_dependency(rt_updates_id, graphics::options::rt_option, RayTracingOption::Off);
+
+             // An option has one change callback, so this registers them for both uses: the HDR Picture readout follows

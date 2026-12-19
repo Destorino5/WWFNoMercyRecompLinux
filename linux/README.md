@@ -66,14 +66,36 @@ Only the right half receives the lighting pass. After testing, return to `--star
 For recovery, `WCW_RT=0 %command% --start` skips ray tracing pipeline creation even
 if your saved preset enables it.
 
-Vulkan now traces each interpolated pose so lighting follows motion and camera cuts.
-This costs extra GPU time, especially at 120 fps. Start with Balanced at 60 fps.
-If necessary, try Performance before lowering the game resolution.
-`WCW_RT_TRACE_GENERATED=0` restores the cheaper reuse path for comparisons. It can
-leave displaced shadows on moving objects. Remove the override for normal play.
+### RT sampling
+
+Choose **Settings → Graphics → RT sampling** while ray tracing is on. Press **Apply**
+to change how often lighting updates. This setting leaves the game's resolution,
+the preset's trace resolution and the frame rate target alone.
+
+- **Adaptive** is the default, including for existing profiles. It traces each
+  pose and reduces samples per frame at higher frame rate settings. This can
+  make soft shadows grainier, especially in motion.
+- **Full** uses the full sample count for every pose. This is the most demanding option.
+- **Reuse** can skip tracing interpolated frames and reuse the previous lighting.
+  This saves work but shadows can trail moving objects.
+
+| Ultra sampling | Base shadow samples per light | Ambient occlusion samples |
+| --- | ---: | ---: |
+| Adaptive at 30 FPS | 4 | 8 |
+| Adaptive at 60 FPS | 2 | 4 |
+| Adaptive at 120 FPS | 1 | 2 |
+| Full or Reuse, per traced frame | 4 | 8 |
+
+Light weights can multiply the shadow counts. Adaptive keeps at least one sample
+for each enabled effect. Primary rays, geometry updates and filtering still cost
+time on each traced frame. If Ultra is slow, try Reuse or lower the RT quality.
+
+Remove any `WCW_RT_TRACE_GENERATED` launch override to use the menu. A value
+of `0` forces Reuse and `1` forces Full. The `WCW_RT_SAMPLES` and
+`WCW_RT_AO_SAMPLES` overrides still set explicit per-trace counts.
 
 For diagnostics, run `WCW_RT_LOG=1 ./NoMercyRecompiled --start 2>rt.log` and enter a match.
-Look for `Vulkan trace dispatched` in the log to verify that a scene reached the GPU.
+Look for `Vulkan trace dispatched` and `Vulkan sampling` to see the first trace size and sample counts.
 The startup message `Vulkan inline ray queries ready` only confirms pipeline setup.
 
 ## Build from source
@@ -95,6 +117,6 @@ The script also accepts uncompressed dumps in any of the three byte orders. It v
 - To include the optional CRT library, pass `--crt-package /path/to/librashader-0.12.1-1-x86_64.pkg.tar.zst` to the build script. Only the [Arch Linux x86-64 package](https://archive.archlinux.org/packages/l/librashader/) with SHA-256 `aa26136a93d307e42cb4c11471f74cd0277abec780063701123581d2847ef66c` is accepted. The library is [librashader 0.12.1](https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.1). See `licenses/librashader/` in bundles that include it. The DLL mentioned in `crt/NOTICE.md` is used by the Windows build.
 - The Linux patches apply to build-directory copies of the pinned submodules. The originals stay clean. After updating a submodule, check for patch failures during CMake configuration.
 - Run `python3 -B -m unittest discover -s linux` for the build helper tests. The game build also runs the upstream runtime, frontend, renderer and music tests.
-- On a Vulkan ray query device with a desktop session, run `python3 -B linux/check_vulkan.py "/path/to/game.zip"`. It starts two automatic matches in a temporary profile, checks the Balanced trace dispatch and checks the raster override. You can pass `--binary /path/to/NoMercyRecompiled` to test an extracted package.
+- On a Vulkan ray query device with a desktop session, run `python3 -B linux/check_vulkan.py "/path/to/game.zip"`. It starts two automatic matches in a temporary profile, checks the Balanced trace dispatch and checks the raster override. Add `--sampling` to check the Ultra sample counts at 30, 60 and 120 FPS. You can pass `--binary /path/to/NoMercyRecompiled` to test an extracted package.
 
 [Port source and issue tracker](https://github.com/Destorino5/WWFNoMercyRecompLinux) · [Upstream project](https://github.com/jessetbh/WWFNoMercyRecomp) · The port retains the upstream license in `COPYING`.

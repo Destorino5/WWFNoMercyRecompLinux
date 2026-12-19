@@ -1,0 +1,10 @@
+--- a/rt64/src/render/rt64_transform_processor.cpp
++++ b/rt64/src/render/rt64_transform_processor.cpp
+@@ -261,5 +261,6 @@
+
+         for (uint32_t w : p.curFrame->workloads) {
+-            const bool prevFrameValid = (p.prevFrame != nullptr);
++            // Match process(): unmapped workloads have no interpolated matrices.
++            const bool prevFrameValid = (p.prevFrame != nullptr) && p.curFrame->frameMap.workloads[w].mapped;
+             Workload &workload = p.workloadQueue->workloads[w];
+             const DrawData &drawData = workload.drawData;
