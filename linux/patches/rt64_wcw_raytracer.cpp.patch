@@ -1,0 +1,124 @@
+--- a/rt64/src/render/rt64_wcw_raytracer.cpp
++++ b/rt64/src/render/rt64_wcw_raytracer.cpp
+@@ -3,4 +3,6 @@
+ //
+
++#include "plume_vulkan.h"
++#include "vulkan_rt.h"
+ #include "rt64_wcw_raytracer.h"
+
+@@ -28,10 +30,8 @@
+ #include "rt64_render_worker.h"
+
+-#ifdef _WIN32
+-#   include "shaders/FullScreenVS.hlsl.dxil.h"
+-#   include "shaders/WcwRtTraceCS.hlsl.dxil.h"
+-#   include "shaders/WcwRtCompositePS.hlsl.dxil.h"
+-#   include "shaders/WcwRtResolveCS.hlsl.dxil.h"
+-#endif
++#include "shaders/FullScreenVS.hlsl.spirv.h"
++#include "shaders/WcwRtTraceCS.hlsl.spirv.h"
++#include "shaders/WcwRtCompositePS.hlsl.spirv.h"
++#include "shaders/WcwRtResolveCS.hlsl.spirv.h"
+
+ namespace RT64 {
+@@ -44,4 +44,9 @@
+     static float envFloat(const char *text, float fallback) {
+         return (text != nullptr) ? float(atof(text)) : fallback;
++    }
++
++    static std::atomic<bool> vkRayQueriesReady = false;
++    bool vulkanRayTracingAvailable() {
++        return vkRayQueriesReady.load();
+     }
+
+@@ -58,5 +63,5 @@
+         static const char *envText = getenv("WCW_RT");
+         static const int forced = (envText == nullptr) ? -1 : ((atoi(envText) != 0) ? 1 : 0);
+-        return (forced >= 0) ? (forced == 1) : wcwRtUserEnabled.load();
++        return vulkanRayTracingAvailable() && ((forced >= 0) ? (forced == 1) : wcwRtUserEnabled.load());
+     }
+
+@@ -74,16 +79,16 @@
+         }
+
+-        const RenderDeviceCapabilities capabilities = device->getCapabilities();
+-#   ifdef _WIN32
+-        supported = (shaderFormat == RenderShaderFormat::DXIL) && capabilities.raytracing && capabilities.raytracingStateUpdate;
+-#   endif
+-        fprintf(stderr, "[wcw rt] raytracer: dxr=%d dxr1.1=%d dxil=%d -> %s (mode %u)\n", capabilities.raytracing, capabilities.raytracingStateUpdate,
+-            shaderFormat == RenderShaderFormat::DXIL, supported ? "enabled" : "UNSUPPORTED", mode);
+-
++        vkRayQueriesReady = false;
++        if (const char *flag = getenv("WCW_RT"); flag && !strcmp(flag, "0")) {
++            fprintf(stderr, "[wcw rt] Vulkan ray queries disabled by WCW_RT=0.\n");
++            return;
++        }
++        supported = shaderFormat == RenderShaderFormat::SPIRV &&
++            static_cast<const plume::VulkanDevice *>(device)->inlineRayQueries;
+         if (!supported) {
+-            return;
+-        }
+-
+-#   ifdef _WIN32
++            fprintf(stderr, "[wcw rt] Vulkan ray queries unavailable. Using raster lighting.\n");
++            return;
++        }
++
+         // Trace pass: b0 params, t1 scene, t2 world positions, t3 face indices, t4 mesh index starts, u5 output,
+         // u6 current factors, t7-t10 tiles/texcoords/mesh tiles, t11 world normals.
+@@ -115,5 +120,5 @@
+         traceLayout = layoutBuilder.create(device);
+
+-        std::unique_ptr<RenderShader> traceShader = device->createShader(WcwRtTraceCSBlobDXIL, std::size(WcwRtTraceCSBlobDXIL), "CSMain", RenderShaderFormat::DXIL);
++        std::unique_ptr<RenderShader> traceShader = device->createShader(WcwRtTraceCSBlobSPIRV, std::size(WcwRtTraceCSBlobSPIRV), "CSMain", RenderShaderFormat::SPIRV);
+         tracePipeline = device->createComputePipeline(RenderComputePipelineDesc(traceLayout.get(), traceShader.get(), 8, 8, 1));
+
+@@ -135,5 +140,5 @@
+         resolveLayout = layoutBuilder.create(device);
+
+-        std::unique_ptr<RenderShader> resolveShader = device->createShader(WcwRtResolveCSBlobDXIL, std::size(WcwRtResolveCSBlobDXIL), "CSMain", RenderShaderFormat::DXIL);
++        std::unique_ptr<RenderShader> resolveShader = device->createShader(WcwRtResolveCSBlobSPIRV, std::size(WcwRtResolveCSBlobSPIRV), "CSMain", RenderShaderFormat::SPIRV);
+         resolvePipeline = device->createComputePipeline(RenderComputePipelineDesc(resolveLayout.get(), resolveShader.get(), 8, 8, 1));
+
+@@ -151,7 +156,14 @@
+         compositeLayout = layoutBuilder.create(device);
+
+-        fullScreenVS = device->createShader(FullScreenVSBlobDXIL, std::size(FullScreenVSBlobDXIL), "VSMain", RenderShaderFormat::DXIL);
+-        compositePS = device->createShader(WcwRtCompositePSBlobDXIL, std::size(WcwRtCompositePSBlobDXIL), "PSMain", RenderShaderFormat::DXIL);
+-#   endif
++        fullScreenVS = device->createShader(FullScreenVSBlobSPIRV, std::size(FullScreenVSBlobSPIRV), "VSMain", RenderShaderFormat::SPIRV);
++        compositePS = device->createShader(WcwRtCompositePSBlobSPIRV, std::size(WcwRtCompositePSBlobSPIRV), "PSMain", RenderShaderFormat::SPIRV);
++        if (!static_cast<plume::VulkanComputePipeline *>(tracePipeline.get())->vk ||
++            !static_cast<plume::VulkanComputePipeline *>(resolvePipeline.get())->vk) {
++            supported = false;
++            fprintf(stderr, "[wcw rt] Vulkan compute pipeline creation failed. Using raster lighting.\n");
++            return;
++        }
++        vkRayQueriesReady = true;
++        fprintf(stderr, "[wcw rt] Vulkan inline ray queries ready (mode %u).\n", mode);
+
+         if (getenv("WCW_GPU_LOG") != nullptr) {
+@@ -1010,4 +1022,11 @@
+             pipelineDesc.renderTargetBlend[0].renderTargetWriteMask = uint8_t(RenderColorWriteEnable::RED) | uint8_t(RenderColorWriteEnable::GREEN) | uint8_t(RenderColorWriteEnable::BLUE);
+             compositePipeline = device->createGraphicsPipeline(pipelineDesc);
++            if (!static_cast<plume::VulkanGraphicsPipeline *>(compositePipeline.get())->vk) {
++                compositePipeline.reset();
++                vkRayQueriesReady = false;
++                supported = false;
++                fprintf(stderr, "[wcw rt] Vulkan composite pipeline creation failed. Using raster lighting.\n");
++                return;
++            }
+         }
+
+@@ -1317,4 +1336,10 @@
+         const uint32_t rectHeight = traceRect[3] - traceRect[1];
+         worker->commandList->dispatch((rectWidth + 7) / 8, (rectHeight + 7) / 8, 1);
++        static bool firstTrace = true;
++        if (firstTrace) {
++            firstTrace = false;
++            fprintf(stderr, "[wcw rt] Vulkan trace dispatched (%ux%u, %zu meshes, quality %u).\n",
++                rectWidth, rectHeight, meshes.size(), userQuality());
++        }
+         if (timingPool != nullptr) {
+             worker->commandList->writeTimestamp(timingPool.get(), StampTraceEnd);

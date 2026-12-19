@@ -5,6 +5,8 @@
 This fork brings [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp)
 to x86-64 Linux with SDL2 and Vulkan. Use **Load ROM** to import your own USA Rev 1 dump
 or a ZIP containing it. Add the native executable to Steam with `--start` for Gaming Mode.
+For Vulkan lighting, choose **Settings → Graphics → Enhanced RT**.
+See the [Vulkan ray tracing guide](linux/README.md#vulkan-ray-tracing) for requirements and troubleshooting.
 The screenshots below are from upstream.
 
 WWF No Mercy: Recompiled is a project that uses
@@ -66,9 +68,9 @@ AMD Bulldozer and newer).
 * Default mappings tailored to the AKI control scheme (d-pad movement, analog taunts)
 * Flash cartridge save emulation with automatic persistence, plus rumble
 * Smoother motion (Experimental): 60 and 120 fps through frame interpolation (Settings → Graphics → Framerate)
-* Ray tracing (Windows only, experimental): real shadows from the arena lights, ambient occlusion, and a lighting rig for
-  every arena, every entrance stage and the five backstage areas, which you can change yourself (see [Lighting](#lighting-ray-tracing)); needs D3D12 and a DirectX
-  Raytracing 1.1 GPU
+* Experimental ray tracing through Vulkan ray queries on Linux or DirectX Raytracing 1.1 on Windows.
+  Arena lights cast shadows, ambient occlusion darkens contact points and each venue has an
+  [editable lighting setup](#lighting-ray-tracing).
 * CRT filter (Experimental): Composite, S-Video, RF or RGB signal, USA or Japan TV colors, and an optional CRT Beam
   Simulator (V-Sync and a 120 Hz+ display)
 * HDR (Experimental): **HDR Picture** (Auto, Brighter, Balanced, CRT Detail, Custom) sets the brightness for your
@@ -156,11 +158,8 @@ Please report anything else through the issue tracker.
 
 ## Lighting (Ray Tracing)
 
-The following section applies to Windows builds with DirectX Raytracing.
-
-With Ray Tracing on, the lights come from `assets\rt_lights.json` in the game's folder (next to
-`NoMercyRecompiled.exe`; for AKI Launcher installs, the game's install folder). You can edit it with any text editor while
-the game runs: the game reloads it within a second, so you see each change straight away.
+Both renderers use `assets/rt_lights.json` in the extracted game folder. Edit the file
+in a text editor while playing to adjust the lights. The game checks for changes every second.
 
 The file has three parts:
 

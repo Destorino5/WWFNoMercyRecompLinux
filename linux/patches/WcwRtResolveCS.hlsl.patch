@@ -1,0 +1,9 @@
+--- a/rt64/src/shaders/WcwRtResolveCS.hlsl
++++ b/rt64/src/shaders/WcwRtResolveCS.hlsl
+@@ -19,5 +19,5 @@
+ // the slot's history, which the composite reads (aki-roadmap#72). u4 is unused.
+ Texture2D<float4> gHistoryIn : register(t2);
+-RWTexture2D<float4> gHistoryOut : register(u3);
++[[vk::image_format("rgba16f")]] RWTexture2D<float4> gHistoryOut : register(u3);
+
+ // A depth-aware tent filter's running sums for one term (RGB for the colored shadow term, x only for AO).

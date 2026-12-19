@@ -1,0 +1,13 @@
+--- a/rt64/src/shaders/WcwRtTraceCS.hlsl
++++ b/rt64/src/shaders/WcwRtTraceCS.hlsl
+@@ -18,8 +18,8 @@
+ StructuredBuffer<uint> gFaceIndices : register(t3);
+ StructuredBuffer<uint> gMeshIndexStarts : register(t4);
+-RWTexture2D<float4> gOutput : register(u5);
++[[vk::image_format("rgba16f")]] RWTexture2D<float4> gOutput : register(u5);
+ // Shadow mode: (shadow factor RGB, AO factor) for the resolve pass, which filters the shadow and AO terms separately.
+ // The shadow factor is colored by the lights and includes the glows (up to 2).
+-RWTexture2D<float4> gCurrent : register(u6);
++[[vk::image_format("rgba16f")]] RWTexture2D<float4> gCurrent : register(u6);
+ // Shadow mode: the primary hit distance (0 = no hit), beside gCurrent.
+ RWTexture2D<float> gCurrentDist : register(u13);

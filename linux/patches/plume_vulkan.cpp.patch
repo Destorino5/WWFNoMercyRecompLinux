@@ -1,0 +1,295 @@
+--- a/rt64/src/contrib/plume/plume_vulkan.cpp
++++ b/rt64/src/contrib/plume/plume_vulkan.cpp
+@@ -83,4 +83,5 @@
+         VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+         VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
++        VK_KHR_RAY_QUERY_EXTENSION_NAME,
+         VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME,
+         VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
+@@ -607 +608 @@
+-    static VkPipelineStageFlags toStageFlags(RenderBarrierStages stages, bool geometrySupported, bool rtSupported) {
++    static VkPipelineStageFlags toStageFlags(RenderBarrierStages stages, bool geometrySupported, bool rtSupported, bool rayPipeline) {
+@@ -627,5 +628,7 @@
+             if (rtSupported) {
+                 flags |= VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+-                flags |= VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR;
++                if (rayPipeline) {
++                    flags |= VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR;
++                }
+             }
+         }
+@@ -685,4 +688,15 @@
+             return VK_INDEX_TYPE_MAX_ENUM;
+         }
++    }
++
++    static void publishAccelerationStructure(VkCommandBuffer vk) {
++        // Make BLAS writes visible to the TLAS build and TLAS writes visible to inline queries.
++        VkMemoryBarrier barrier = {};
++        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++        barrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
++        barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
++        vkCmdPipelineBarrier(vk, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
++            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++            0, 1, &barrier, 0, nullptr, 0, nullptr);
+     }
+
+@@ -878,4 +892,7 @@
+
+         VkDeviceSize minAlignment = 0;
++        if (desc.flags & RenderBufferFlag::ACCELERATION_STRUCTURE_SCRATCH) {
++            minAlignment = device->accelerationProperties.minAccelerationStructureScratchOffsetAlignment;
++        }
+
+         // The specification imposes an alignment requirement for SBTs.
+@@ -1136,4 +1153,12 @@
+             fprintf(stderr, "vkCreateAccelerationStructureKHR failed with error code 0x%X.\n", res);
+             return;
++        }
++        if (desc.type == RenderAccelerationStructureType::BOTTOM_LEVEL) {
++            // Instance references must identify the AS, which can differ from its backing buffer.
++            assert(desc.buffer.offset == 0);
++            VkAccelerationStructureDeviceAddressInfoKHR info = {};
++            info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
++            info.accelerationStructure = vk;
++            interfaceBuffer->blasAddress = vkGetAccelerationStructureDeviceAddressKHR(device->vk, &info);
+         }
+     }
+@@ -2860,5 +2885,5 @@
+         const bool rtEnabled = queue->device->capabilities.raytracing;
+         VkPipelineStageFlags srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+-        VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | toStageFlags(stages, geometryEnabled, rtEnabled);
++        VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | toStageFlags(stages, geometryEnabled, rtEnabled, queue->device->rayPipeline);
+         thread_local std::vector<VkBufferMemoryBarrier> bufferMemoryBarriers;
+         thread_local std::vector<VkImageMemoryBarrier> imageMemoryBarriers;
+@@ -2879,5 +2904,5 @@
+             bufferMemoryBarrier.size = interfaceBuffer->desc.size;
+             bufferMemoryBarriers.emplace_back(bufferMemoryBarrier);
+-            srcStageMask |= toStageFlags(interfaceBuffer->barrierStages, geometryEnabled, rtEnabled);
++            srcStageMask |= toStageFlags(interfaceBuffer->barrierStages, geometryEnabled, rtEnabled, queue->device->rayPipeline);
+             interfaceBuffer->barrierStages = stages;
+         }
+@@ -2899,5 +2924,5 @@
+             imageMemoryBarrier.subresourceRange.aspectMask = toAspectFlags(interfaceTexture->desc.format, interfaceTexture->desc.flags);
+             imageMemoryBarriers.emplace_back(imageMemoryBarrier);
+-            srcStageMask |= toStageFlags(interfaceTexture->barrierStages, geometryEnabled, rtEnabled);
++            srcStageMask |= toStageFlags(interfaceTexture->barrierStages, geometryEnabled, rtEnabled, queue->device->rayPipeline);
+             interfaceTexture->textureLayout = textureBarrier.layout;
+             interfaceTexture->barrierStages = stages;
+@@ -3102,4 +3127,13 @@
+     }
+
++    // Clipped N64 viewports can be empty or extend a pixel beyond the framebuffer.
++    // Intersect before converting signed coordinates to Vulkan's unsigned extents.
++    static VkRect2D clipRect(const RenderRect &rect, int32_t width = INT32_MAX, int32_t height = INT32_MAX) {
++        const int32_t x = std::clamp(rect.left, 0, width);
++        const int32_t y = std::clamp(rect.top, 0, height);
++        return VkRect2D{ { x, y }, { uint32_t(std::clamp(rect.right, x, width) - x),
++                                      uint32_t(std::clamp(rect.bottom, y, height) - y) } };
++    }
++
+     void VulkanCommandList::setScissors(const RenderRect *scissorRects, uint32_t count) {
+         if (count > 1) {
+@@ -3108,5 +3142,5 @@
+
+             for (uint32_t i = 0; i < count; i++) {
+-                scissorVector.emplace_back(VkRect2D{ VkOffset2D{ scissorRects[i].left, scissorRects[i].top }, VkExtent2D{ uint32_t(scissorRects[i].right - scissorRects[i].left), uint32_t(scissorRects[i].bottom - scissorRects[i].top) } });
++                scissorVector.emplace_back(clipRect(scissorRects[i]));
+             }
+
+@@ -3117,5 +3151,5 @@
+         else {
+             // Single element fast path.
+-            VkRect2D scissor = VkRect2D{ VkOffset2D{ scissorRects[0].left, scissorRects[0].top }, VkExtent2D{ uint32_t(scissorRects[0].right - scissorRects[0].left), uint32_t(scissorRects[0].bottom - scissorRects[0].top) } };
++            VkRect2D scissor = clipRect(scissorRects[0]);
+             vkCmdSetScissor(vk, 0, 1, &scissor);
+         }
+@@ -3144,8 +3178,8 @@
+             for (uint32_t i = 0; i < clearRectsCount; i++) {
+                 VkClearRect clearRect;
+-                clearRect.rect.offset.x = clearRects[i].left;
+-                clearRect.rect.offset.y = clearRects[i].top;
+-                clearRect.rect.extent.width = clearRects[i].right - clearRects[i].left;
+-                clearRect.rect.extent.height = clearRects[i].bottom - clearRects[i].top;
++                clearRect.rect = clipRect(clearRects[i], int32_t(width), int32_t(height));
++                if (!clearRect.rect.extent.width || !clearRect.rect.extent.height) {
++                    continue;
++                }
+                 clearRect.baseArrayLayer = 0;
+                 clearRect.layerCount = 1;
+@@ -3183,5 +3217,7 @@
+         attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+         attachment.colorAttachment = attachmentIndex;
+-        vkCmdClearAttachments(vk, 1, &attachment, uint32_t(rectVector.size()), rectVector.data());
++        if (!rectVector.empty()) {
++            vkCmdClearAttachments(vk, 1, &attachment, uint32_t(rectVector.size()), rectVector.data());
++        }
+     }
+
+@@ -3206,5 +3242,7 @@
+         }
+
+-        vkCmdClearAttachments(vk, 1, &attachment, uint32_t(rectVector.size()), rectVector.data());
++        if (!rectVector.empty()) {
++            vkCmdClearAttachments(vk, 1, &attachment, uint32_t(rectVector.size()), rectVector.data());
++        }
+     }
+
+@@ -3415,12 +3453,9 @@
+         buildGeometryInfo.geometryCount = buildInfo.meshCount;
+
+-        VkAccelerationStructureBuildRangeInfoKHR buildRangeInfo = {};
+-        buildRangeInfo.primitiveCount = buildInfo.primitiveCount;
+-        buildRangeInfo.primitiveOffset = 0;
+-        buildRangeInfo.firstVertex = 0;
+-        buildRangeInfo.transformOffset = 0;
+-
+-        VkAccelerationStructureBuildRangeInfoKHR *buildRangeInfoPtr = &buildRangeInfo;
++        const auto *buildRangeInfoPtr = reinterpret_cast<const VkAccelerationStructureBuildRangeInfoKHR *>(
++            buildGeometryInfo.pGeometries + buildGeometryInfo.geometryCount);
++        endActiveRenderPass();
+         vkCmdBuildAccelerationStructuresKHR(vk, 1, &buildGeometryInfo, &buildRangeInfoPtr);
++        publishAccelerationStructure(vk);
+     }
+
+@@ -3458,4 +3493,5 @@
+         buildGeometryInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+         buildGeometryInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
++        buildGeometryInfo.flags = toRTASBuildFlags(buildInfo.preferFastBuild, buildInfo.preferFastTrace);
+         buildGeometryInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+         buildGeometryInfo.dstAccelerationStructure = interfaceAccelerationStructure->vk;
+@@ -3471,5 +3507,7 @@
+
+         VkAccelerationStructureBuildRangeInfoKHR *buildRangeInfoPtr = &buildRangeInfo;
++        endActiveRenderPass();
+         vkCmdBuildAccelerationStructuresKHR(vk, 1, &buildGeometryInfo, &buildRangeInfoPtr);
++        publishAccelerationStructure(vk);
+     }
+
+@@ -3627,9 +3665,12 @@
+         submitInfo.commandBufferCount = uint32_t(commandBuffers.size());
+
+-        const VkPipelineStageFlags waitStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
++        // An acquired image can be transitioned or used by compute before color output.
++        // Vulkan requires one destination mask for each semaphore.
++        thread_local std::vector<VkPipelineStageFlags> waitStages;
+         if (!waitSemaphoreVector.empty()) {
++            waitStages.resize(waitSemaphoreVector.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+             submitInfo.pWaitSemaphores = waitSemaphoreVector.data();
+             submitInfo.waitSemaphoreCount = uint32_t(waitSemaphoreVector.size());
+-            submitInfo.pWaitDstStageMask = &waitStages;
++            submitInfo.pWaitDstStageMask = waitStages.data();
+         }
+
+@@ -3911,10 +3952,22 @@
+         VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracingPipelineFeatures = {};
+         VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationStructureFeatures = {};
+-        const bool rayTracingFound = (supportedOptionalExtensions.find(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) != supportedOptionalExtensions.end()) && (supportedOptionalExtensions.find(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) != supportedOptionalExtensions.end());
++        VkPhysicalDeviceRayQueryFeaturesKHR queryFeatures = {};
++        const auto hasExtension = [&](const char *name) {
++            return supportedOptionalExtensions.find(name) != supportedOptionalExtensions.end();
++        };
++        const bool accelerationFound = hasExtension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
++            hasExtension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
++        const bool rayTracingFound = accelerationFound && hasExtension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
++        if (accelerationFound && hasExtension(VK_KHR_RAY_QUERY_EXTENSION_NAME)) {
++            queryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
++            queryFeatures.pNext = featuresChain;
++            featuresChain = &queryFeatures;
++        }
+         if (rayTracingFound) {
+             rayTracingPipelineFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+             rayTracingPipelineFeatures.pNext = featuresChain;
+             featuresChain = &rayTracingPipelineFeatures;
+-
++        }
++        if (accelerationFound) {
+             accelerationStructureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+             accelerationStructureFeatures.pNext = featuresChain;
+@@ -3928,4 +3981,11 @@
+
+         // Check for properties.
++        if (accelerationFound) {
++            accelerationProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
++            VkPhysicalDeviceProperties2 properties = {};
++            properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++            properties.pNext = &accelerationProperties;
++            vkGetPhysicalDeviceProperties2(physicalDevice, &properties);
++        }
+         if (rayTracingFound) {
+             rtPipelineProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
+@@ -3949,14 +4009,22 @@
+         // Build the device creation chain.
+         void *createDeviceChain = nullptr;
+-        const bool rayTracingSupported = rayTracingPipelineFeatures.rayTracingPipeline && accelerationStructureFeatures.accelerationStructure;
+-        if (rayTracingSupported) {
++        const bool descriptorIndexingSupported = indexingFeatures.descriptorBindingPartiallyBound && indexingFeatures.descriptorBindingVariableDescriptorCount && indexingFeatures.runtimeDescriptorArray;
++        const bool accelerationSupported = accelerationStructureFeatures.accelerationStructure && bufferDeviceAddressFeatures.bufferDeviceAddress;
++        rayPipeline = accelerationSupported && rayTracingPipelineFeatures.rayTracingPipeline;
++        inlineRayQueries = accelerationSupported && queryFeatures.rayQuery && layoutFeatures.scalarBlockLayout &&
++            descriptorIndexingSupported && indexingFeatures.shaderSampledImageArrayNonUniformIndexing;
++        if (inlineRayQueries) {
++            queryFeatures.pNext = createDeviceChain;
++            createDeviceChain = &queryFeatures;
++        }
++        if (rayPipeline) {
+             rayTracingPipelineFeatures.pNext = createDeviceChain;
+             createDeviceChain = &rayTracingPipelineFeatures;
+-
++        }
++        if (rayPipeline || inlineRayQueries) {
+             accelerationStructureFeatures.pNext = createDeviceChain;
+             createDeviceChain = &accelerationStructureFeatures;
+         }
+
+-        const bool descriptorIndexingSupported = indexingFeatures.descriptorBindingPartiallyBound && indexingFeatures.descriptorBindingVariableDescriptorCount && indexingFeatures.runtimeDescriptorArray;
+         if (descriptorIndexingSupported) {
+             indexingFeatures.pNext = createDeviceChain;
+@@ -4147,5 +4215,5 @@
+         // Fill capabilities.
+         capabilities.geometryShader = deviceFeatures.features.geometryShader;
+-        capabilities.raytracing = rayTracingSupported;
++        capabilities.raytracing = rayPipeline || inlineRayQueries;
+         capabilities.raytracingStateUpdate = false;
+         capabilities.sampleLocations = (sampleLocationProperties.sampleLocationSampleCounts != 0);
+@@ -4258,6 +4326,8 @@
+         geometryPrimitiveCounts.resize(meshCount);
+
+-        buildInfo.buildData.resize(sizeof(VkAccelerationStructureGeometryKHR) * meshCount);
++        // Vulkan needs one range for every geometry. Store them directly after the geometry array.
++        buildInfo.buildData.resize((sizeof(VkAccelerationStructureGeometryKHR) + sizeof(VkAccelerationStructureBuildRangeInfoKHR)) * meshCount);
+         VkAccelerationStructureGeometryKHR *geometries = reinterpret_cast<VkAccelerationStructureGeometryKHR *>(buildInfo.buildData.data());
++        auto *ranges = reinterpret_cast<VkAccelerationStructureBuildRangeInfoKHR *>(geometries + meshCount);
+         for (uint32_t i = 0; i < meshCount; i++) {
+             const RenderBottomLevelASMesh &mesh = meshes[i];
+@@ -4302,4 +4372,5 @@
+             }
+
++            ranges[i] = { geometryPrimitiveCounts[i], 0, 0, 0 };
+             primitiveCount += geometryPrimitiveCounts[i];
+         }
+@@ -4321,5 +4392,5 @@
+         buildInfo.preferFastBuild = preferFastBuild;
+         buildInfo.preferFastTrace = preferFastTrace;
+-        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, AccelerationStructureBufferAlignment);
++        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, uint64_t(accelerationProperties.minAccelerationStructureScratchOffsetAlignment));
+         buildInfo.accelerationStructureSize = roundUp(buildSizesInfo.accelerationStructureSize, AccelerationStructureBufferAlignment);
+     }
+@@ -4344,8 +4415,6 @@
+             memcpy(bufferInstance.transform.matrix, instance.transform.m, sizeof(bufferInstance.transform.matrix));
+
+-            VkBufferDeviceAddressInfo blasAddressInfo = {};
+-            blasAddressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+-            blasAddressInfo.buffer = interfaceBottomLevelAS->vk;
+-            bufferInstance.accelerationStructureReference = vkGetBufferDeviceAddress(vk, &blasAddressInfo) + instance.bottomLevelAS.offset;
++            assert(instance.bottomLevelAS.offset == 0 && interfaceBottomLevelAS->blasAddress != 0);
++            bufferInstance.accelerationStructureReference = interfaceBottomLevelAS->blasAddress;
+         }
+
+@@ -4373,5 +4442,5 @@
+         buildInfo.preferFastBuild = preferFastBuild;
+         buildInfo.preferFastTrace = preferFastTrace;
+-        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, AccelerationStructureBufferAlignment);
++        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, uint64_t(accelerationProperties.minAccelerationStructureScratchOffsetAlignment));
+         buildInfo.accelerationStructureSize = roundUp(buildSizesInfo.accelerationStructureSize, AccelerationStructureBufferAlignment);
+     }

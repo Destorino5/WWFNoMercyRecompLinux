@@ -1,0 +1,17 @@
+--- a/rt64/src/contrib/plume/plume_vulkan.h
++++ b/rt64/src/contrib/plume/plume_vulkan.h
+@@ -51,4 +51,6 @@
+     struct VulkanBuffer : RenderBuffer {
+         VkBuffer vk = VK_NULL_HANDLE;
++        // The AKI renderer owns one BLAS per buffer, at byte offset zero.
++        mutable VkDeviceAddress blasAddress = 0;
+         VulkanDevice *device = nullptr;
+         VulkanPool *pool = nullptr;
+@@ -416,4 +418,7 @@
+         RenderDeviceDescription description;
+         VkPhysicalDeviceRayTracingPipelinePropertiesKHR rtPipelineProperties = {};
++        VkPhysicalDeviceAccelerationStructurePropertiesKHR accelerationProperties = {};
++        bool inlineRayQueries = false;
++        bool rayPipeline = false;
+         VkPhysicalDeviceSampleLocationsPropertiesEXT sampleLocationProperties = {};
+         std::unique_ptr<RenderBuffer> nullBuffer;

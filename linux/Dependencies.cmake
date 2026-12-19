@@ -1,7 +1,7 @@
 # Keep the upstream gitlinks intact. Compile patched copies in the build tree
 # and fail at configure time if a dependency update invalidates a patch.
 find_program(PATCH_EXECUTABLE patch REQUIRED)
-function(linux_patch target source)
+function(linux_patch_file target source result)
     get_target_property(base ${target} SOURCE_DIR)
     set(input "${base}/${source}")
     get_filename_component(name "${source}" NAME)
@@ -14,6 +14,13 @@ function(linux_patch target source)
         COMMAND_ERROR_IS_FATAL ANY)
     configure_file("${output}.tmp" "${output}" COPYONLY)
     file(REMOVE "${output}.tmp")
+    set(${result} "${output}" PARENT_SCOPE)
+endfunction()
+
+function(linux_patch target source)
+    linux_patch_file(${target} "${source}" output)
+    get_target_property(base ${target} SOURCE_DIR)
+    set(input "${base}/${source}")
     set_source_files_properties("${input}" TARGET_DIRECTORY ${target} PROPERTIES HEADER_FILE_ONLY TRUE)
     get_filename_component(source_dir "${input}" DIRECTORY)
     set_source_files_properties("${output}" TARGET_DIRECTORY ${target} PROPERTIES
@@ -29,6 +36,31 @@ if (NFD_PORTAL)
     linux_patch(nfd nfd_portal.cpp)
 endif()
 
-# Vulkan can present scRGB on supporting compositors. DXR is Windows-only.
+# Vulkan can present scRGB on supporting compositors.
 linux_patch(rt64 src/render/rt64_hdr_output.cpp)
 linux_patch(recompui src/config/ui_config_tab_graphics.cpp)
+
+# Use a single Vulkan backend header for Plume and both direct RT64 consumers.
+linux_patch_file(plume plume_vulkan.h vk_header)
+linux_patch(plume plume_vulkan.cpp)
+set_source_files_properties(
+    "${RT64DIR}/src/gui/rt64_inspector.cpp" "${RT64DIR}/src/render/rt64_crt_filter.cpp"
+    TARGET_DIRECTORY rt64 PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/linux")
+linux_patch(rt64 src/render/rt64_wcw_raytracer.cpp)
+
+# Only the two AKI compute passes need Shader Model 6.5. The rest of RT64
+# keeps its original SPIR-V target. Reuse the pinned DXC and file_to_c.
+function(linux_rt_shader name)
+    linux_patch_file(rt64 "src/shaders/${name}.hlsl" input)
+    set(DXC_SPV_OPTS -spirv -fspv-target-env=vulkan1.2 -fvk-use-dx-layout)
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/${name}.hlsl")
+    build_shader_spirv_impl(rt64 "${input}" "${name}" "${output}"
+        ${DXC_COMMON_OPTS} -E CSMain -T cs_6_5)
+endfunction()
+linux_rt_shader(WcwRtTraceCS)
+linux_rt_shader(WcwRtResolveCS)
+# The custom commands live in this directory, whereas rt64 is a subdirectory target.
+add_custom_target(linux_rt_shaders DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtTraceCS.hlsl.spirv.c"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtResolveCS.hlsl.spirv.c")
+add_dependencies(rt64 linux_rt_shaders)

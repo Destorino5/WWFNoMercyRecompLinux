@@ -26,11 +26,39 @@ The default folder is `~/.config/NoMercyRecompiled/` or `$XDG_CONFIG_HOME/NoMerc
 
 ### Graphics and sound
 
-- Use a Vulkan 1.2 driver. The Linux build uses RT64's Vulkan renderer. The upstream DirectX ray tracing modes are Windows-only.
+- Use a Vulkan 1.2 driver. The Linux build uses RT64's Vulkan renderer.
 - HDR is experimental. Enable it in your compositor and in the game, then restart. The game requests linear scRGB and falls back to SDR on unsupported Vulkan surfaces.
 - The optional CRT filter needs `librashader.so`. It can be bundled in `lib/` or installed on the system. Game audio uses the recompiled RSP. Optional MP3 conversion packs use libsndfile 1.2 or newer with MPEG support.
 - This build uses the system SDL2 runtime (2.26+ or an SDL2 compatibility library), FreeType, D-Bus, libsndfile, libstdc++ and glibc. A desktop portal provides the file chooser. For missing libraries, run `ldd ./NoMercyRecompiled` from the game directory. A recent Linux distribution is recommended.
 - For a short diagnostic run, use `WCW_HEALTH_LOG=1 WCW_AUDIO_LOG=1 ./NoMercyRecompiled --start >nomercy.log 2>&1`. Logs can include local filenames.
+
+## Vulkan ray tracing
+
+In **Settings → Graphics**, select the **Enhanced RT** preset and apply. This starts
+with Balanced shadows and ambient occlusion. You can also turn on **Ray Tracing (Experimental)** separately to keep your existing resolution and frame rate.
+The regular Enhanced preset stays on raster lighting.
+
+| Quality | What changes |
+| --- | --- |
+| Performance | Reduced trace resolution and no ambient occlusion |
+| Balanced | Reduced trace resolution with soft contact shading |
+| Quality | Full trace resolution through 1440p and more detailed shadows |
+| Ultra | Full trace resolution at any size and more rays per pixel |
+
+RT64 uses Vulkan 1.2, `VK_KHR_ray_query`, `VK_KHR_acceleration_structure`, device
+addresses, scalar buffer layout and nonuniform texture indexing. Unsupported devices
+keep the ordinary renderer. HDR is independent of ray tracing. Try a match in the
+No Mercy arena to check the shadows under the wrestlers. Larger resolutions and
+higher frame rates increase the cost.
+
+For a comparison, set Steam launch options to `WCW_RT=1 WCW_RT_SPLIT=1 %command% --start`.
+Only the right half receives the lighting pass. After testing, return to `--start`.
+For recovery, `WCW_RT=0 %command% --start` skips ray tracing pipeline creation even
+if your saved preset enables it.
+
+For diagnostics, run `WCW_RT_LOG=1 ./NoMercyRecompiled --start 2>rt.log` and enter a match.
+Look for `Vulkan trace dispatched` in the log to verify that a scene reached the GPU.
+The startup message `Vulkan inline ray queries ready` only confirms pipeline setup.
 
 ## Build from source
 
@@ -51,5 +79,6 @@ The script also accepts uncompressed dumps in any of the three byte orders. It v
 - To include the optional CRT library, pass `--crt-package /path/to/librashader-0.12.1-1-x86_64.pkg.tar.zst` to the build script. Only the [Arch Linux x86-64 package](https://archive.archlinux.org/packages/l/librashader/) with SHA-256 `aa26136a93d307e42cb4c11471f74cd0277abec780063701123581d2847ef66c` is accepted. The library is [librashader 0.12.1](https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.1). See `licenses/librashader/` in bundles that include it. The DLL mentioned in `crt/NOTICE.md` is used by the Windows build.
 - The Linux patches apply to build-directory copies of the pinned submodules. The originals stay clean. After updating a submodule, check for patch failures during CMake configuration.
 - Run `python3 -B -m unittest discover -s linux` for the build helper tests. The game build also runs the upstream runtime, frontend, renderer and music tests.
+- On a Vulkan ray query device with a desktop session, run `python3 -B linux/check_vulkan.py "/path/to/game.zip"`. It starts two automatic matches in a temporary profile, checks the Balanced trace dispatch and checks the raster override. You can pass `--binary /path/to/NoMercyRecompiled` to test an extracted package.
 
 [Port source and issue tracker](https://github.com/Destorino5/WWFNoMercyRecompLinux) · [Upstream project](https://github.com/jessetbh/WWFNoMercyRecomp) · The port retains the upstream license in `COPYING`.
