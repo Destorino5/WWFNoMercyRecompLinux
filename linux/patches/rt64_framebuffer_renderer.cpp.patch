@@ -1,0 +1,55 @@
+--- a/rt64/src/render/rt64_framebuffer_renderer.cpp
++++ b/rt64/src/render/rt64_framebuffer_renderer.cpp
+@@ -4,4 +4,6 @@
+
+ #include "rt64_framebuffer_renderer.h"
++#include "native60_timing.h"
++#include "match_hud.h"
+ #include "rt64_wcw_texture_edges.h"
+
+@@ -250,4 +252,20 @@
+         std::vector<uint32_t> boxCalls;
+         bool sceneDrawn = false;
++        const bool matchHud = nomercy::matchActive.load();
++        // Some tag overlays continue in a fresh workload with no 3D scene.
++        // Anchor only recognised match sprites there. Leave all other 2D
++        // passes (backgrounds, menus) under the original scene guard.
++        auto addBox = [&](const WcwLogic::HudBox &box, uint32_t index) {
++            if (matchHud) {
++                if (auto anchor = nomercy::matchHudAnchor(box, fbWidth)) {
++                    anchors[index] = *anchor;
++                    return;
++                }
++            }
++            if (sceneDrawn) {
++                boxes.push_back(box);
++                boxCalls.push_back(index);
++            }
++        };
+         for (uint32_t pr = 0; pr < fbPair.projectionCount; pr++) {
+             const Projection &proj = fbPair.projections[pr];
+@@ -263,5 +281,5 @@
+                 if (rectProj) {
+                     const FixedRect &rect = call.callDesc.rect;
+-                    if (!sceneDrawn || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
++                    if ((!sceneDrawn && !matchHud) || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
+                         (call.callDesc.rectAspect != G_EX_ASPECT_AUTO) || ((rect.ulx <= fbPair.scissorRect.ulx) && (rect.lrx >= fbPair.scissorRect.lrx)))
+                     {
+@@ -278,6 +296,5 @@
+                     }
+
+-                    boxes.push_back({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f });
+-                    boxCalls.push_back(callBase[pr] + d);
++                    addBox({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f }, callBase[pr] + d);
+                 }
+                 else if (triProj) {
+@@ -323,7 +340,6 @@
+                     }
+
+-                    if (sceneDrawn && wideProj) {
+-                        boxes.push_back(box);
+-                        boxCalls.push_back(callBase[pr] + d);
++                    if (wideProj) {
++                        addBox(box, callBase[pr] + d);
+                     }
+                 }

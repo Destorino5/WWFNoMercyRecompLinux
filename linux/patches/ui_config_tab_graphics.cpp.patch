@@ -1,41 +1,32 @@
 --- a/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
-@@ -10,4 +10,5 @@
+@@ -10,4 +10,6 @@
  #include "render/rt64_hdr_output.h"
  #include "render/rt64_wcw_raytracer.h"
 +#include "vulkan_rt.h"
++#include "native60_timing.h"
  #include "render/rt64_wcw_texture_edges.h"
 
-@@ -109,4 +110,12 @@
-         };
-
+@@ -107,4 +109,12 @@
+             {RayTracingOption::Off, "Off", "Off"},
+             {RayTracingOption::On, "On", "On"},
++        };
++
 +        static const std::string rt_updates_id = "rt_updates";
 +        static EnumOptionVector rt_updates_options = {
 +            {RT64::RtUpdates::Adaptive, "Adaptive", "Adaptive"},
 +            {RT64::RtUpdates::Full, "Full", "Full"},
 +            {RT64::RtUpdates::Reuse, "Reuse", "Reuse"},
 +            {RT64::RtUpdates::Steady, "Steady", "Steady"},
-+        };
-+
-         static EnumOptionVector ray_tracing_quality_options = {
-             {RayTracingQuality::Performance, "Performance", "Performance"},
-@@ -281,4 +290,9 @@
-             DownsamplingOption ds_opt = get_graphics_enum_value<DownsamplingOption>(graphics::options::ds_option, change_context);
-             get_graphics_config().update_option_enum_details(graphics::options::ds_option, get_downsampling_details(res_option, ds_opt));
-+        }
-+
-+        static bool native_match_enabled() {
-+            const char *value = std::getenv("NM_NATIVE_60");
-+            return value && std::string(value) == "1";
-         }
+         };
 
-@@ -371,5 +385,4 @@
+@@ -371,5 +381,4 @@
                  graphics::options::crt_filter_option, graphics::options::crt_signal_option,
                  graphics::options::rt_option, graphics::options::rt_quality_option,
 -                graphics::options::hdr_option, graphics::options::hdr_picture,
              };
              return ids;
-@@ -393,11 +406,26 @@
+@@ -393,11 +402,26 @@
              settings.rt = get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option, change_context);
              settings.rt_quality = get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option, change_context);
 -            settings.hdr = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option, change_context);
@@ -65,7 +56,7 @@
 +        // Sub-options of something the preset turns off (CRT signal, RT quality) keep the player's choice.
          static void stage_preset(presets::Preset preset) {
              const presets::Limits limits = preset_limits();
-@@ -421,8 +449,4 @@
+@@ -421,8 +445,4 @@
              if (settings->rt == RayTracingOption::On) {
                  config.update_option_value(graphics::options::rt_quality_option, static_cast<uint32_t>(settings->rt_quality));
 -            }
@@ -74,37 +65,38 @@
 -                config.update_option_value(graphics::options::hdr_picture, static_cast<uint32_t>(settings->hdr_picture));
              }
              syncing_preset = false;
-@@ -437,5 +461,5 @@
+@@ -437,5 +457,5 @@
              }
 
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Temporary), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Temporary);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset, OptionChangeContext::Temporary)) {
                  syncing_preset = true;
-@@ -448,5 +472,5 @@
+@@ -448,5 +468,5 @@
          // the file can be edited by hand), through the same set/apply calls as the fullscreen toggle.
          static void reconcile_saved_preset() {
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Permanent), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Permanent);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
                  syncing_preset = true;
-@@ -479,4 +503,8 @@
+@@ -479,4 +499,9 @@
                  get_graphics_enum_value<int>(graphics::options::ds_option), get_graphics_enum_value<int>(graphics::options::ss_option));
 
-+            const bool nativeMatch = native_match_enabled();
++            const bool nativeMatch = nomercy::native60Enabled();
 +            if (nativeMatch) {
-+                new_config.rr_option = ultramodern::renderer::RefreshRate::Original;
++                new_config.rr_option = ultramodern::renderer::RefreshRate::Manual;
++                new_config.rr_manual_value = 60;
 +            }
              ultramodern::renderer::set_graphics_config(new_config);
 
-@@ -485,4 +513,6 @@
+@@ -485,4 +510,6 @@
 
              // [wcw rt] Takes effect on the next frame (no renderer restart needed).
 +            RT64::setVulkanSampling(get_graphics_enum_value<RT64::RtUpdates>(rt_updates_id),
 +                nativeMatch ? 60 : new_config.rr_option == ultramodern::renderer::RefreshRate::Manual ? new_config.rr_manual_value : 30);
              RT64::WcwRaytracer::setUserSettings(
                  get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option) == RayTracingOption::On,
-@@ -507,4 +537,15 @@
+@@ -507,4 +534,15 @@
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
 +            // Called after RT64 creates the Vulkan device and its renderer.
@@ -120,7 +112,7 @@
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
-@@ -532,6 +573,6 @@
+@@ -532,6 +570,6 @@
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
 -            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
@@ -129,7 +121,7 @@
 +            "Graphics presets keep your HDR choice."
              "<br />"
              "<br />"
-@@ -627,11 +668,22 @@
+@@ -627,11 +665,22 @@
 
          void graphics::update_hdr_status(bool requested, bool active) {
 +            // This reflects the live swap chain, which can differ from the saved option until restart.
@@ -155,7 +147,7 @@
 +                    "Enable HDR in your compositor and restart the game.";
              }
 
-@@ -692,10 +744,10 @@
+@@ -692,10 +741,10 @@
                  "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
                  "<br />"
 -                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
@@ -168,41 +160,41 @@
 +                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
                  preset_options,
                  presets::Preset::Enhanced
-@@ -824,6 +876,9 @@
+@@ -824,6 +873,9 @@
              config.add_enum_option(
                  graphics::options::rr_option,
 -                (smooth_rate > 0) ? "Framerate (Experimental)" : "Framerate",
 -                (smooth_rate > 0) ? smooth_rate_description(smooth_rate) : get_framerate_text(60),
-+                native_match_enabled() ? "Saved framerate (60 FPS test active)" :
++                nomercy::native60Enabled() ? "Saved framerate (60 FPS test active)" :
 +                    (smooth_rate > 0) ? "Framerate (Experimental)" : "Framerate",
-+                native_match_enabled() ? "Matches target 60 draws per second. Controls and rules stay at 30 Hz. "
++                nomercy::native60Enabled() ? "Matches target 60 draws per second. Menus and entrances use interpolation up to 60 FPS. "
 +                    "Restart without --native-60 to use the saved framerate." :
 +                    (smooth_rate > 0) ? smooth_rate_description(smooth_rate) : get_framerate_text(60),
                  framerate_options,
                  enhanced.framerate
-@@ -837,4 +892,7 @@
+@@ -837,4 +889,7 @@
              );
              {
-+                if (native_match_enabled()) {
++                if (nomercy::native60Enabled()) {
 +                    config.update_option_disabled(graphics::options::rr_option, true);
 +                }
                  if (smooth_rate > 0) {
                      // The rate box never applies: the smooth rate is fixed per game. (A hidden dependency
-@@ -964,5 +1022,5 @@
+@@ -964,5 +1019,5 @@
              config.add_enum_option(
                  graphics::options::hdr_option,
 -                "HDR (Experimental)",
 +                "HDR output (restart required)",
                  hdr_description,
                  hdr_options,
-@@ -1015,5 +1073,5 @@
+@@ -1015,5 +1070,5 @@
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
 +                "<recomp-color primary>Requires Vulkan ray queries and acceleration structures.</recomp-color> Start with Balanced for softer shadows.",
                  ray_tracing_options,
                  enhanced.rt
-@@ -1027,6 +1085,5 @@
+@@ -1027,6 +1082,5 @@
                  "(under arms, between the legs, where wrestlers touch the mat). "
                  "<recomp-color primary>Quality</recomp-color> traces every pixel up to 1440p (at 4K, two thirds of the lines) for sharper shadows and deeper ambient occlusion. "
 -                "<recomp-color primary>Ultra</recomp-color> keeps Quality's look with twice the rays and traces every pixel at any resolution, for the cleanest result; "
@@ -210,7 +202,7 @@
 +                "<recomp-color primary>Ultra</recomp-color> traces every pixel at any resolution with the largest sample budget.",
                  ray_tracing_quality_options,
                  enhanced.rt_quality
-@@ -1039,4 +1096,16 @@
+@@ -1039,4 +1093,16 @@
                  );
              }
 +

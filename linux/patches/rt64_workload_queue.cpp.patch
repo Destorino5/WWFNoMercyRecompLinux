@@ -1,6 +1,12 @@
 --- a/rt64/src/hle/rt64_workload_queue.cpp
 +++ b/rt64/src/hle/rt64_workload_queue.cpp
-@@ -384,12 +384,14 @@
+@@ -4,4 +4,5 @@
+
+ #include "rt64_workload_queue.h"
++#include "native60_timing.h"
+
+ #include <chrono>
+@@ -384,12 +385,14 @@
          }
 
 -        const bool processTransforms = prevFrame.matched;
@@ -18,10 +24,33 @@
 +            transformParams.prevFrame = prevFrame.matched ? &prevFrame : nullptr;
              transformParams.curFrameWeight = curFrameWeight;
              transformParams.prevFrameWeight = prevFrameWeight;
-@@ -452,6 +454,4 @@
+@@ -452,6 +455,4 @@
              }
 
 -            // [wcw rt] The hybrid ray tracer builds its acceleration structures from world positions every frame.
 -            const bool processWorldVertices = prevFrame.matched || WcwRaytracer::active();
              if (processWorldVertices) {
                  workload.resetWorldOutputBuffers();
+@@ -700,5 +701,8 @@
+             fbManager.resetOperations();
+             if (framebufferRenderer->wcwRaytracer != nullptr) {
+-                framebufferRenderer->wcwRaytracer->beginWorkload(workload.presentId, curFrameWeight, wcwFramesPerGameFrameNow);
++                // VI can advance between the stands and the ring. Both are layers of one
++                // color buffer run. Use the same identity through the last layer, so RT
++                // applies outside darkness once per target and ages its history once.
++                framebufferRenderer->wcwRaytracer->beginWorkload(workload.wcwRunSerial, curFrameWeight, wcwFramesPerGameFrameNow);
+             }
+
+@@ -1225,4 +1229,12 @@
+                 workloadProfiler.start();
+                 threadConfigurationUpdate(workload.viFbSize, workloadConfig);
++                // The producer tagged these workloads before queueing. Never generate
++                // another frame for a native draw, even if the VI estimate dips during
++                // a cut or the scheduler has to skip a half tick.
++                if (nomercy::native60Enabled() && workload.viOriginalRate == 60) {
++                    workloadConfig.targetRate = 0;
++                    RT64::wcwInterpActive.store(false, std::memory_order_relaxed);
++                    wcwFramesPerGameFrameNow = 1;
++                }
+
+                 // [wcw fix] Detect multi-layer frames: several consecutive workloads drawing to the same colour

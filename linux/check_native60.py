@@ -42,6 +42,7 @@ def run_match(binary, rom, seconds, enabled):
         if enabled:
             # Force every eligible extra draw, even on a software Vulkan device.
             env["NM_NATIVE_60_FIXED"] = "1"
+            env["WCW_HFR_LOG"] = "1"
             args.append("--native-60")
         result = subprocess.run(args, env=env, cwd=profile, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", timeout=seconds + 90)
@@ -50,13 +51,23 @@ def run_match(binary, rom, seconds, enabled):
         if json.loads(settings.read_text())["rr_option"] != rate:
             raise RuntimeError("Saved frame rate changed.")
         rows = []
+        rates = []
         for line in result.stdout.splitlines():
             if line.startswith("[match]") and rows:
                 break
+            if line.startswith("[wcw hfr]") and rows:
+                rates.append(line)
             if line.startswith("[n60] "):
                 rows.append(line.split())
         if len(rows) < 120:
             raise RuntimeError(f"Only {len(rows)} match updates. Increase --seconds or check Quick Match.")
+        if enabled:
+            # The first one-second sample can span the transition from the entrance.
+            if len(rates) < 2:
+                raise RuntimeError("No complete frame-rate sample during the match.")
+            for rate_line in rates[1:]:
+                if ", 0.0 interpolated/s, max 1 per game frame" not in rate_line:
+                    raise RuntimeError(f"Extra renderer frames during gameplay. {rate_line}")
         return rows
 
 

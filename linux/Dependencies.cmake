@@ -53,8 +53,13 @@ linux_patch(plume plume_vulkan.cpp)
 set_source_files_properties(
     "${RT64DIR}/src/gui/rt64_inspector.cpp" "${RT64DIR}/src/render/rt64_crt_filter.cpp"
     TARGET_DIRECTORY rt64 PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/linux")
+linux_patch(rt64 src/hle/rt64_state.cpp)
 linux_patch(rt64 src/hle/rt64_workload.cpp)
 linux_patch(rt64 src/hle/rt64_workload_queue.cpp)
+linux_patch(rt64 src/render/rt64_framebuffer_renderer.cpp)
+if (TARGET rt64_wcw_tests)
+    target_sources(rt64_wcw_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/test_match_hud.cpp")
+endif()
 linux_patch(rt64 src/render/rt64_transform_processor.cpp)
 linux_patch(rt64 src/render/rt64_wcw_raytracer.cpp)
 linux_patch(rt64 src/render/rt64_shader_library.cpp)

@@ -2,7 +2,7 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**60 FPS test branch** · [Launch options, limits and playtest checklist](linux/README.md#60-fps-match-test)
+**60 FPS test branch** · [Launch options, limits and playtest checklist](linux/README.md#60-fps-test)
 
 This fork brings [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp)
 to x86-64 Linux with SDL2 and Vulkan. Use **Load ROM** to import your own USA Rev 1 dump

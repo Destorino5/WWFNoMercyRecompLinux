@@ -1,0 +1,21 @@
+--- a/rt64/src/hle/rt64_state.cpp
++++ b/rt64/src/hle/rt64_state.cpp
+@@ -4,4 +4,5 @@
+
+ #include "rt64_state.h"
++#include "native60_timing.h"
+
+ #include <cassert>
+@@ -1616,6 +1617,10 @@
+ #   endif
+
+-        // Store the presentation rate in the workload.
+-        if (extended.refreshRate != UINT16_MAX) {
++        // Capture the source cadence with the submitted work. In this mode
++        // the game owns in-ring rendering, including its cut and pause frames.
++        if (nomercy::native60Enabled()) {
++            workload.viOriginalRate = nomercy::matchActive.load() ? 60 : 30;
++        }
++        else if (extended.refreshRate != UINT16_MAX) {
+             workload.viOriginalRate = extended.refreshRate;
+         }

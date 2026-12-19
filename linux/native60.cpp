@@ -166,18 +166,20 @@ void nm_latch_interval(int drawing) {
 uint32_t nm_retraces_per_frame() { return latchedInterval; }
 
 void nm_end_match() {
+    nomercy::matchActive = false;
     singleRetrace = false;
     haveHistory = false;
     ticks = changed = 0;
 }
 
 void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
-    static const bool enabled = flag("NM_NATIVE_60");
+    const bool enabled = nomercy::native60Enabled();
     if (!ticks) {
         start = Clock::now();
         logFrames = flag("NM_NATIVE_60_LOG");
         if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 FPS experiment" : "Original");
     }
+    nomercy::matchActive = true;
     if (!enabled) return;
     submittedExtra = false;
     midHash = 0;

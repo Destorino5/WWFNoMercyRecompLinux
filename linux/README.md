@@ -20,7 +20,7 @@ If the desktop file picker is unavailable, open a terminal in the extracted dire
 
 The first command imports and launches the game. The second is for future sessions. You can also run the executable without arguments to open the launcher. Run `chmod +x NoMercyRecompiled` if your extractor lost its executable permission.
 
-## 60 FPS match test
+## 60 FPS test
 
 Extract the test build to a separate directory. Start with Quick Match disabled and ray tracing off. If you already imported the ROM, run this from the extracted folder.
 
@@ -30,9 +30,15 @@ Extract the test build to a separate directory. Start with Quick Match disabled 
 
 In Steam, add `--native-60 --start` to the native executable's Launch Options. Omit `--start` to open the launcher. The saved frame rate stays in your profile. Restart without `--native-60` to restore it. Both builds share saves and mods by default. For a separate profile, set `APP_FOLDER_PATH` to a new directory and import the ROM there.
 
-Matches target **60 game-rendered frames per second**. Each 30 Hz game update supplies two draws. For the extra draw the game interpolates joint angles, hip positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Menus, pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
+Matches target **60 game-rendered frames per second**. Each 30 Hz game update can supply two draws. For the extra draw the game interpolates joint angles, hip positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
 
-This test disables RT64 frame interpolation for the session so the extra pose is easy to judge. A saved 120 FPS setting will be ignored. Adaptive and Steady ray tracing use their 60 FPS sample budget. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down. Compare a minute of play with a stopwatch.
+The experiment overrides the saved frame rate for this session. Adaptive and Steady use their 60 FPS sample budget. Full and Reuse have similar costs in matches because both trace each game draw. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down.
+
+### Test 3 changes
+
+- RT64 interpolates 3D menu models and entrances up to 60 FPS. It stops generating extra frames when the match takes over. Prerecorded clips and some 2D menu animations keep their original cadence.
+- The widescreen HUD anchors each tag partner's name, meter and command to the same side, even when “GET IN!” flashes beside the clock.
+- Arena lighting now tracks the layers drawn into the same buffer. This prevents a screen refresh between layers from applying the crowd darkening twice. All four RT sampling options are still available.
 
 ### Test 2 changes
 
@@ -42,6 +48,8 @@ This test disables RT64 frame interpolation for the session so the extra pose is
 
 ### Playtest checklist
 
+- [ ] Watch the rotating model in character select, the entrance camera and the transition to the opening bell. Finish a match and check character select again.
+- [ ] With Steady RT, try a SmackDown tag match against the CPU. Call your partner in several times and watch all four meters and the clock. Pan past the stands, signs and stage, then compare with RT off.
 - [ ] In Exhibition, check one minute of uninterrupted match time. Compare running the ropes and the bell with the normal build.
 - [ ] Try strikes, weak and strong grapples, reversals, rope breaks, a kick-out and a three-count. Check controller response and contact sounds.
 - [ ] Watch the hands, shoulders, feet, shadows, ropes and HUD during throws, pins and camera cuts. Pause and resume mid-move.
