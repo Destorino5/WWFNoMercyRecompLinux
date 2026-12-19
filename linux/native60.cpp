@@ -1,0 +1,273 @@
+// USA Rev 1, match overlay E only. The simulation is still 30 Hz.
+// Run the game's joint solver and submit an extra scene after HUD setup
+// and before the normal submission. Never advance inputs, AI, hit detection, RNG or audio here.
+#include "native60.h"
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+extern "C" {
+void func_80012BE0(uint8_t*, recomp_context*); // joint angles -> local part transforms
+void func_80002268(uint8_t*, recomp_context*); // actor hierarchy -> world
+void func_800022D8(uint8_t*, recomp_context*); // projection and draw depths
+void func_80002400(uint8_t*, recomp_context*); // sort
+void func_80003050(uint8_t*, recomp_context*); // synchronous handoff to the graphics scheduler
+}
+
+namespace {
+using Matrix = std::array<float, 16>;
+using Clock = std::chrono::steady_clock;
+constexpr unsigned camera = 0x62ba8, actors = 0x91cc0, joints = 0xa1130;
+constexpr unsigned actorBytes = 0xdc, slotBytes = 28 * actorBytes;
+constexpr unsigned jointBytes = 0x7c, poseBytes = 23 * jointBytes;
+constexpr unsigned drawOrder = 0x60ba0, drawCount = 0x619b2;
+constexpr unsigned maxDraws = (drawCount - drawOrder) / 4;
+constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
+constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
+// Only the retrace interval crosses threads. The match thread owns all pose history.
+std::atomic<bool> singleRetrace{false};
+thread_local uint32_t latchedInterval = 2;
+bool submittedExtra = false;
+Clock::time_point nextTick;
+
+bool flag(const char* key) {
+    const char* value = std::getenv(key);
+    return value && !std::strcmp(value, "1");
+}
+template<class T> T read(const uint8_t* ram, unsigned pos) {
+    T value;
+    std::memcpy(&value, ram + pos, sizeof value);
+    return value;
+}
+template<class T> void write(uint8_t* ram, unsigned pos, const T& value) {
+    std::memcpy(ram + pos, &value, sizeof value);
+}
+uint16_t half(const uint8_t* ram, unsigned pos) {
+    return read<uint16_t>(ram, pos ^ 2);
+}
+using AnglesAndPosition = std::array<float, 6>;
+struct Wrestler {
+    uint16_t id;
+    Matrix root;
+    std::array<AnglesAndPosition, 19> pose;
+};
+struct Sample {
+    uint32_t venue;
+    Matrix vp;
+    std::array<Wrestler, 4> slots;
+};
+Sample previous;
+bool haveHistory = false;
+unsigned ticks, changed;
+Clock::time_point start;
+bool logFrames;
+uint32_t midHash;
+uint32_t pose_hash(const uint8_t* ram) {
+    uint32_t value = 0;
+    for (unsigned i = 1; i <= 19; ++i) {
+        for (unsigned j = 0; j < 16; ++j) {
+            value = value * 31 + read<uint32_t>(ram, actors + i * actorBytes + clip + 4 * j);
+        }
+    }
+    return value;
+}
+
+Sample capture(const uint8_t* ram) {
+    Sample scene{};
+    scene.vp = read<Matrix>(ram, camera);
+    scene.venue = read<uint32_t>(ram, venueId);
+    for (unsigned i = 0; i < scene.slots.size(); ++i) {
+        auto& s = scene.slots[i];
+        s.id = half(ram, slotIds + i * 2);
+        if (s.id >= 0x8000) continue;
+        s.root = read<Matrix>(ram, actors + i * slotBytes + local);
+        for (unsigned j = 0; j < s.pose.size(); ++j) {
+            s.pose[j] = read<AnglesAndPosition>(ram, joints + i * poseBytes + (j + 1) * jointBytes);
+        }
+    }
+    return scene;
+}
+
+// Root orientation is a scaled yaw. Retain the row lengths when turning.
+bool root_half(const Matrix& a, Matrix& b) {
+    for (unsigned j = 12; j < 15; ++j) {
+        if (std::abs(a[j] - b[j]) > 100.f) return false;
+        b[j] = (a[j] + b[j]) * .5f;
+    }
+    for (unsigned j : {0u, 4u, 8u}) {
+        float len2 = 0.f, sum2 = 0.f;
+        for (unsigned k = j; k < j + 3; ++k) {
+            len2 += b[k] * b[k];
+            b[k] += a[k];
+            sum2 += b[k] * b[k];
+        }
+        if (!(sum2 > len2)) return false;
+        const float scale = std::sqrt(len2 / sum2);
+        for (unsigned k = j; k < j + 3; ++k) b[k] *= scale;
+    }
+    return true;
+}
+
+void sample_wrestler(uint8_t* ram, recomp_context& scratch, unsigned i,
+                     const Wrestler& from, const Wrestler& to) {
+    if (from.id != to.id || to.id >= 0x8000) return;
+    Matrix root = to.root;
+    if (!root_half(from.root, root)) return;
+    const unsigned base = actors + i * slotBytes;
+    write(ram, base + local, root);
+    for (unsigned j = 0; j < to.pose.size(); ++j) {
+        const auto& a = from.pose[j];
+        const auto& b = to.pose[j];
+        // The game's XYZ Euler solver (80010E50) can encode the same pose
+        // with both outer angles shifted by 180 degrees. Avoid a half-turn
+        // through the torso when the animation switches representations.
+        float dx = std::remainder(b[0] - a[0], 360.f);
+        float dy = std::remainder(b[1] - a[1], 360.f);
+        float dz = std::remainder(b[2] - a[2], 360.f);
+        if (std::abs(dx) > 90.f && std::abs(dz) > 90.f) {
+            dx = std::remainder(dx + 180.f, 360.f);
+            dy = std::remainder(180.f - b[1] - a[1], 360.f);
+            dz = std::remainder(dz + 180.f, 360.f);
+        }
+        AnglesAndPosition joint{a[0] + dx * .5f, a[1] + dy * .5f, a[2] + dz * .5f,
+                                (a[3] + b[3]) * .5f, (a[4] + b[4]) * .5f, (a[5] + b[5]) * .5f};
+        write(ram, joints + i * poseBytes + (j + 1) * jointBytes, joint);
+    }
+    scratch.r4 = i;
+    func_80012BE0(ram, &scratch);
+    scratch.r4 = (int32_t)(0x80000000u + base);
+    func_80002268(ram, &scratch);
+}
+} // namespace
+
+// The worker signals the match thread before it waits for VI. Read the
+// interval once so the next scene or a pause cannot change that wait.
+void nm_latch_interval(int drawing) {
+    latchedInterval = drawing && singleRetrace.load() ? 1 : 2;
+}
+
+uint32_t nm_retraces_per_frame() { return latchedInterval; }
+
+void nm_end_match() {
+    singleRetrace = false;
+    haveHistory = false;
+    ticks = changed = 0;
+}
+
+void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
+    static const bool enabled = flag("NM_NATIVE_60");
+    if (!ticks) {
+        start = Clock::now();
+        logFrames = flag("NM_NATIVE_60_LOG");
+        if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 FPS experiment" : "Original");
+    }
+    if (!enabled) return;
+    submittedExtra = false;
+    midHash = 0;
+    const unsigned count = half(ram, drawCount);
+    const unsigned index = read<uint32_t>(ram, taskIndex);
+    const Sample current = capture(ram);
+    // In this overlay s6 holds the pause state. Reject camera cuts and
+    // never interpolate through a paused frame or venue transition.
+    const bool continuous = haveHistory && current.venue == previous.venue &&
+        std::abs(previous.vp[15] - current.vp[15]) < 120.f &&
+        std::abs(previous.vp[3] - current.vp[3]) < .18f &&
+        std::abs(previous.vp[11] - current.vp[11]) < .18f;
+    if (!continuous || count > maxDraws || index > 1 || ctx->r22 != 0) {
+        singleRetrace = false;
+        previous = current;
+        haveHistory = ctx->r22 == 0;
+        return;
+    }
+    // Missing one VI should cost a visual sample, not a whole extra wait.
+    // The normal draw always runs. Bound catch-up after long stalls, and
+    // reset the deadline on cuts, pauses and return from the launcher.
+    static const bool fixed = flag("NM_NATIVE_60_FIXED");
+    constexpr auto tick = std::chrono::nanoseconds(1000000000 / 30);
+    const auto now = Clock::now();
+    if (!singleRetrace || now + tick < nextTick) nextTick = now;
+    singleRetrace = true;
+    const bool late = !fixed && now > nextTick + std::chrono::milliseconds(21);
+    if (now > nextTick + 2 * tick) nextTick = now - tick;
+    nextTick += tick;
+    if (late) {
+        previous = current;
+        return;
+    }
+    // These routines also write cached coordinates and actor transforms. Keep
+    // the changes private to the extra draw and preserve the game's sort order.
+    struct Projection {
+        uint32_t object;
+        uint32_t actor;
+        Matrix mvp;
+        std::array<uint32_t, 5> depth;
+    };
+    static std::array<Projection, maxDraws> projections;
+    for (unsigned i = 0; i < count; ++i) {
+        auto& entry = projections[i];
+        entry.object = read<uint32_t>(ram, drawOrder + i * 4) - 0x80000000u;
+        if (entry.object > 0x800000 - 44) {
+            singleRetrace = false;
+            haveHistory = false;
+            return;
+        }
+        entry.actor = read<uint32_t>(ram, entry.object + 4) - 0x80000000u;
+        if (entry.actor > 0x800000 - actorBytes) {
+            singleRetrace = false;
+            haveHistory = false;
+            return;
+        }
+        entry.mvp = read<Matrix>(ram, entry.actor + clip);
+        entry.depth = read<decltype(entry.depth)>(ram, entry.object + 24);
+    }
+    std::array<uint8_t, slotBytes * 4> savedActors;
+    std::array<uint8_t, poseBytes * 4> savedJoints;
+    std::array<uint32_t, maxDraws> order;
+    std::memcpy(savedActors.data(), ram + actors, savedActors.size());
+    std::memcpy(savedJoints.data(), ram + joints, savedJoints.size());
+    std::memcpy(order.data(), ram + drawOrder, count * 4);
+    recomp_context scratch = *ctx;
+    for (unsigned i = 0; i < 4; ++i) {
+        sample_wrestler(ram, scratch, i, previous.slots[i], current.slots[i]);
+    }
+    Matrix view;
+    for (unsigned i = 0; i < 16; ++i) view[i] = (previous.vp[i] + current.vp[i]) * .5f;
+    write(ram, camera, view);
+    func_800022D8(ram, &scratch);
+    scratch.r4 = 1;
+    func_80002400(ram, &scratch);
+    submittedExtra = true;
+    if (logFrames) midHash = pose_hash(ram);
+    scratch.r4 = (int32_t)(0x80158eb0u + (index ^ 1u) * 8u);
+    func_80003050(ram, &scratch);
+    write(ram, camera, current.vp);
+    std::memcpy(ram + actors, savedActors.data(), savedActors.size());
+    std::memcpy(ram + joints, savedJoints.data(), savedJoints.size());
+    std::memcpy(ram + drawOrder, order.data(), count * 4);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto& entry = projections[i];
+        write(ram, entry.actor + clip, entry.mvp);
+        write(ram, entry.object + 24, entry.depth);
+    }
+    previous = current;
+}
+
+void nm_frame_submitted(const uint8_t* ram) {
+    ++ticks;
+    if (!logFrames) return;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start);
+    const uint32_t full = pose_hash(ram);
+    if (submittedExtra && midHash != full) ++changed;
+    // Tick, elapsed us, game counter, extra draw (1=yes, 2=no), middle and original
+    // P1 pose fingerprints, changed count, P1 X/Z, match flags and venue.
+    std::fprintf(stderr, "[n60] %u %lld %u %u %08x %08x %u %08x %08x %08x %08x\n",
+        ticks, (long long)elapsed.count(), half(ram, 0x1532c0), submittedExtra ? 1u : 2u,
+        midHash, full, changed, read<uint32_t>(ram, actors + world + 48),
+        read<uint32_t>(ram, actors + world + 56),
+        read<uint32_t>(ram, 0x97ec0), read<uint32_t>(ram, venueId));
+}

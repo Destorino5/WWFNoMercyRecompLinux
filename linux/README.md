@@ -20,6 +20,29 @@ If the desktop file picker is unavailable, open a terminal in the extracted dire
 
 The first command imports and launches the game. The second is for future sessions. You can also run the executable without arguments to open the launcher. Run `chmod +x NoMercyRecompiled` if your extractor lost its executable permission.
 
+## 60 FPS match test
+
+Extract the test build to a separate directory. Start with Quick Match disabled and ray tracing off. If you already imported the ROM, run this from the extracted folder.
+
+```sh
+./NoMercyRecompiled --native-60 --start
+```
+
+In Steam, add `--native-60 --start` to the native executable's Launch Options. Omit `--start` to open the launcher. The saved frame rate stays in your profile. Restart without `--native-60` to restore it. Both builds share saves and mods by default. For a separate profile, set `APP_FOLDER_PATH` to a new directory and import the ROM there.
+
+Matches target **60 game-rendered frames per second**. Each 30 Hz game update supplies two draws. For the extra draw the game interpolates wrestler joint angles, root positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Menus, pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
+
+This test disables RT64 frame interpolation for the session so the extra pose is easy to judge. A saved 120 FPS setting will be ignored. Adaptive ray tracing uses its 60 FPS sample budget. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down. Compare a minute of play with a stopwatch.
+
+### Playtest checklist
+
+- [ ] In Exhibition, check one minute of uninterrupted match time. Compare running the ropes and the bell with the normal build.
+- [ ] Try strikes, weak and strong grapples, reversals, rope breaks, a kick-out and a three-count. Check controller response and contact sounds.
+- [ ] Watch the hands, shoulders, feet, shadows, ropes and HUD during throws, pins and camera cuts. Pause and resume mid-move.
+- [ ] Try a tag or four-player match. Check every wrestler, partner changes and a crowd of bodies near a corner.
+- [ ] Leave the ring, check the count-out and switch to a backstage area where allowed. Finish, return to the menu, start a rematch and check the save.
+- [ ] Repeat a short match with Ultra RT and Adaptive sampling. Record the venue, move, RT setting and whether restarting without the flag fixes any problem.
+
 ### Saves and mods
 
 The default folder is `~/.config/NoMercyRecompiled/` or `$XDG_CONFIG_HOME/NoMercyRecompiled/`. The game keeps the validated local copy of your ROM here. Back up `saves/` before moving to another PC. User mods go in `mods/`. Use `APP_FOLDER_PATH` to choose a different directory, or create `portable.txt` beside the executable to keep everything there. Portable mode takes priority.
@@ -117,6 +140,7 @@ The script also accepts uncompressed dumps in any of the three byte orders. It v
 - To include the optional CRT library, pass `--crt-package /path/to/librashader-0.12.1-1-x86_64.pkg.tar.zst` to the build script. Only the [Arch Linux x86-64 package](https://archive.archlinux.org/packages/l/librashader/) with SHA-256 `aa26136a93d307e42cb4c11471f74cd0277abec780063701123581d2847ef66c` is accepted. The library is [librashader 0.12.1](https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.1). See `licenses/librashader/` in bundles that include it. The DLL mentioned in `crt/NOTICE.md` is used by the Windows build.
 - The Linux patches apply to build-directory copies of the pinned submodules. The originals stay clean. After updating a submodule, check for patch failures during CMake configuration.
 - Run `python3 -B -m unittest discover -s linux` for the build helper tests. The game build also runs the upstream runtime, frontend, renderer and music tests.
+- Run `python3 -B linux/check_native60.py "/path/to/game.zip"` to compare two isolated Quick Match runs. Add `--binary /path/to/NoMercyRecompiled` to check a package. This forces every eligible extra draw with `NM_NATIVE_60_FIXED=1` and compares game updates and submitted poses using `NM_NATIVE_60_LOG=1`. Leave both off for regular play. Use a stopwatch or frame-time capture for actual speed.
 - On a Vulkan ray query device with a desktop session, run `python3 -B linux/check_vulkan.py "/path/to/game.zip"`. It starts two automatic matches in a temporary profile, checks the Balanced trace dispatch and checks the raster override. Add `--sampling` to check the Ultra sample counts at 30, 60 and 120 FPS. You can pass `--binary /path/to/NoMercyRecompiled` to test an extracted package.
 
 [Port source and issue tracker](https://github.com/Destorino5/WWFNoMercyRecompLinux) · [Upstream project](https://github.com/jessetbh/WWFNoMercyRecomp) · The port retains the upstream license in `COPYING`.

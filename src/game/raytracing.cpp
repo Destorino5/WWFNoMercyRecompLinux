@@ -128,6 +128,23 @@ extern "C" void wcw_rt_latch_camera_multiply(uint8_t* rdram, uint32_t view_vaddr
     }
 }
 
+#ifdef __linux__
+// The match thread restores the pose as soon as the graphics thread has
+// packed the matrices. Keep the matching camera for all tasks in this frame.
+namespace {
+    thread_local bool usePackedCamera = false;
+    thread_local uint32_t packedView[16], packedProj[16], packedVP[16];
+}
+extern "C" void nm_snapshot_camera(const uint8_t* rdram, int enabled) {
+    usePackedCamera = enabled && camera_valid;
+    if (usePackedCamera) {
+        memcpy(packedView, camera_view, sizeof packedView);
+        memcpy(packedProj, camera_proj, sizeof packedProj);
+        memcpy(packedVP, rdram + (CAMERA_MATRIX - 0x80000000u), sizeof packedVP);
+    }
+}
+#endif
+
 extern "C" uint32_t wcw_rt_emit_camera(uint8_t* rdram, uint32_t gfx) {
     if (!camera_valid) {
         return gfx;
@@ -138,11 +155,21 @@ extern "C" uint32_t wcw_rt_emit_camera(uint8_t* rdram, uint32_t gfx) {
     const uint32_t after = proj + 64;
     // View = camera matrix x P^-1, from the matrix as the game (or a mod) left it.
     uint32_t view_words[16];
-    memcpy(view_words, camera_view, sizeof(view_words));
+    const uint32_t* projection = camera_proj;
+    const uint32_t* combined = &rdram_word(rdram, CAMERA_MATRIX);
+    const uint32_t* viewSource = camera_view;
+#ifdef __linux__
+    if (usePackedCamera) {
+        projection = packedProj;
+        combined = packedVP;
+        viewSource = packedView;
+    }
+#endif
+    memcpy(view_words, viewSource, sizeof(view_words));
     float p[16], p_inv[16], c[16];
     for (uint32_t i = 0; i < 16; i++) {
-        p[i] = word_float(camera_proj[i]);
-        c[i] = word_float(rdram_word(rdram, CAMERA_MATRIX + i * 4));
+        p[i] = word_float(projection[i]);
+        c[i] = word_float(combined[i]);
     }
 
     if (invert4(p, p_inv)) {
@@ -160,7 +187,7 @@ extern "C" uint32_t wcw_rt_emit_camera(uint8_t* rdram, uint32_t gfx) {
 
     for (uint32_t i = 0; i < 16; i++) {
         rdram_word(rdram, view + i * 4) = view_words[i];
-        rdram_word(rdram, proj + i * 4) = camera_proj[i];
+        rdram_word(rdram, proj + i * 4) = projection[i];
     }
 
     rdram_word(rdram, gfx + 0x00) = (RT64_HOOK_OPCODE << 24) | RT64_HOOK_MAGIC;

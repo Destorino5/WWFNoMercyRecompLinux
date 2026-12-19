@@ -294,6 +294,49 @@ def rt_hand_edits():
     return 'rt camera hand-off: ' + '; '.join(done)
 
 
+def native60_edits():
+    """USA Rev 1 only. Check delay slots and split function copies on each regen."""
+    edits = {
+        1: {
+            # Latch the interval on receipt, before the worker acknowledges the task.
+            '80003198': ('ctx->r19 = MEM_W(ctx->r19, 0XB3C);',
+                         'ctx->r19 = MEM_W(ctx->r19, 0XB3C);\n    nm_latch_interval(ctx->r19 != 0);', 2),
+            # Only the scheduler's retrace tests. The separate two-task queue stays intact.
+            **{pc: ('ctx->r2 = ctx->r18 < 0X2 ? 1 : 0;',
+                    'ctx->r2 = ctx->r18 < nm_retraces_per_frame() ? 1 : 0;', count)
+               for pc, count in [('800031F8', 2), ('8000323C', 4), ('80003244', 4), ('80003284', 4)]},
+        },
+        18: {},
+        20: {},
+    }
+    extra = {
+        1: [('func_80002730', '    int c1cs = 0;', '    nm_snapshot_camera(rdram, nm_retraces_per_frame() == 1);')],
+        18: [
+            ('func_800D9960', '    func_800D9990(rdram, ctx);', '    nm_end_match();'),
+        ],
+        20: [
+            ('func_800E1E60', '    func_80015B68(rdram, ctx);', '    nm_draw_half_tick(rdram, ctx);'),
+            ('func_800E1E60', '    func_80003050(rdram, ctx);', '    nm_frame_submitted(rdram);'),
+        ],
+    }
+    for num, sites in edits.items():
+        fn = 'funcs_%d.c' % num
+        lines = load_lines(fn)
+        if any('#include "native60.h"' in line for line in lines):
+            continue
+        for pc, (old, new, count) in sites.items():
+            hits = [i+1 for i, line in enumerate(lines) if line.strip().startswith('// 0x' + pc + ':')]
+            if len(hits) != count or any(lines[i].strip() != old for i in hits):
+                failures.append('native60: unexpected instruction at %s in %s (%d copies)' % (pc, fn, len(hits)))
+                continue
+            for i in hits:
+                lines[i] = lines[i].replace(old, new)
+        for function, anchor, call in extra.get(num, []):
+            insert_after(lines, body_range(lines, function), anchor, [call + '\n'], 'native60 ' + function)
+        insert_after_includes(lines, ['#include "native60.h"\n'])
+        save_lines(fn, lines)
+
+
 def main():
     # Register hand-edits here as bring-up demands them. Pattern per edit:
     #   lines = load_lines('funcs_NN.c')
@@ -394,6 +437,10 @@ def main():
             applied.append('wcw-cull -> funcs_1.c func_800024F8')
     else:
         applied.append('wcw-cull (already present)')
+
+    if sys.platform.startswith('linux'):
+        native60_edits()
+        applied.append('native60')
 
     print('readd_hand_edits: ' + ('; '.join(applied) if applied else 'nothing applied'))
     if failures:

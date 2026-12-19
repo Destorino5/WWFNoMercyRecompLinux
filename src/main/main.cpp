@@ -1179,6 +1179,9 @@ int main(int argc, char** argv) {
             start_stored = true;
         }
 #ifdef __linux__
+        else if (strcmp(argv[i], "--native-60") == 0) {
+            setenv("NM_NATIVE_60", "1", 1);
+        }
         else if (strcmp(argv[i], "--config-dir") == 0) {
             print_config_dir = true;
         }
@@ -1188,7 +1191,8 @@ int main(int argc, char** argv) {
 #endif
         else if (strcmp(argv[i], "--help") == 0) {
 #ifdef __linux__
-            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics]\n"
+            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics] [--native-60]\n"
+                 "  --native-60       Experimental match rendering at 60 Hz with original game timing.\n"
                  "  --config-dir      Print the active profile folder and exit without changes.\n"
                  "  --reset-graphics  Move graphics settings and their backup aside before launch.\n"
                  "  --rom PATH  Start and remember a USA Rev 1 ROM (.z64, .n64, .v64 or ZIP).\n"

@@ -147,6 +147,7 @@ add_executable(NoMercyRecompiled)
 target_include_directories(NoMercyRecompiled PRIVATE "${NOMERCY_GENERATED_DIR}/RecompiledFuncs")
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(linux/Dependencies.cmake)
+    target_sources(NoMercyRecompiled PRIVATE linux/native60.cpp)
     target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2 Threads::Threads ${CMAKE_DL_LIBS})
     set_target_properties(NoMercyRecompiled PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN/lib")
