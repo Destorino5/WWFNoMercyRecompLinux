@@ -1,32 +1,96 @@
 --- a/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
-@@ -10,4 +10,6 @@
+@@ -10,4 +10,7 @@
  #include "render/rt64_hdr_output.h"
  #include "render/rt64_wcw_raytracer.h"
 +#include "vulkan_rt.h"
 +#include "native60_timing.h"
++#include "frame_rate_config.h"
  #include "render/rt64_wcw_texture_edges.h"
 
-@@ -107,4 +109,12 @@
-             {RayTracingOption::Off, "Off", "Off"},
-             {RayTracingOption::On, "On", "On"},
-+        };
-+
+@@ -109,4 +112,12 @@
+         };
+
 +        static const std::string rt_updates_id = "rt_updates";
 +        static EnumOptionVector rt_updates_options = {
 +            {RT64::RtUpdates::Adaptive, "Adaptive", "Adaptive"},
 +            {RT64::RtUpdates::Full, "Full", "Full"},
 +            {RT64::RtUpdates::Reuse, "Reuse", "Reuse"},
 +            {RT64::RtUpdates::Steady, "Steady", "Steady"},
++        };
++
+         static EnumOptionVector ray_tracing_quality_options = {
+             {RayTracingQuality::Performance, "Performance", "Performance"},
+@@ -187,31 +198,13 @@
          };
 
-@@ -371,5 +381,4 @@
+-        static EnumOptionVector refresh_rate_options = {
+-            {ultramodern::renderer::RefreshRate::Original, "Original"},
+-            {ultramodern::renderer::RefreshRate::Display, "Display"},
+-            {ultramodern::renderer::RefreshRate::Manual, "Manual"},
+-        };
+-
+-        // [wcw hfr] With frame interpolation: Original and the game's smooth rate (stored as Manual at that rate).
+-        static EnumOptionVector smooth_rate_options(uint32_t smooth_rate) {
+-            return {
+-                {ultramodern::renderer::RefreshRate::Original, "Original", "30 (Original)"},
+-                {ultramodern::renderer::RefreshRate::Manual, "Manual", std::to_string(smooth_rate) + " (Smooth)"},
+-                // [wcw hfr] Experiment: twice the smooth rate. Stored under its own key and carried in the
+-                // Display slot (which these games never offer as such), applied as Manual at that rate.
+-                {ultramodern::renderer::RefreshRate::Display, "Smooth2x", std::to_string(smooth_rate * 2) + " (Experimental)"},
+-            };
+-        }
+-
+-        static std::string smooth_rate_description(uint32_t smooth_rate) {
+-            return "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
+-                "Sets the framerate. <recomp-color primary>30 (Original)</recomp-color> runs the game as it shipped. "
+-                "<recomp-color primary>" + std::to_string(smooth_rate) + " (Smooth)</recomp-color> generates in-between frames "
+-                "(frame interpolation): motion is smoother while the game itself, and your input, still update 30 times a second. "
+-                "<recomp-color primary>" + std::to_string(smooth_rate * 2) + " (Experimental)</recomp-color> generates three in-between frames; "
+-                "it needs a " + std::to_string(smooth_rate * 2) + " Hz (or faster) display."
+-                "<br /><br /><recomp-color primary>Note: rendering more frames costs more GPU time; with ray tracing on, "
+-                "each generated frame is ray traced too.</recomp-color>";
+-        }
++        static EnumOptionVector framerate_options = {
++            {ultramodern::renderer::RefreshRate::Original, "Original", "30 (Original)"},
++            {ultramodern::renderer::RefreshRate::Manual, "Manual", "60 (Smooth)"},
++        };
++
++        static EnumOptionVector interpolation_options = {
++            {nomercy::Interpolation::Off, "Off", "Off"},
++            {nomercy::Interpolation::Double, "2X", "2X"},
++        };
+
+         static EnumOptionVector hpfb_options = {
+@@ -281,16 +274,4 @@
+             DownsamplingOption ds_opt = get_graphics_enum_value<DownsamplingOption>(graphics::options::ds_option, change_context);
+             get_graphics_config().update_option_enum_details(graphics::options::ds_option, get_downsampling_details(res_option, ds_opt));
+-        }
+-
+-        static std::string get_framerate_text(uint32_t refresh_rate) {
+-            // [wcw fix] Framerate is LOCKED to Original for this game — see the lock below.
+-            return
+-                "Sets the game's output framerate. This option does not affect gameplay."
+-                "<br />"
+-                "<br />"
+-                "<recomp-color warning>Locked to Original for this game:</recomp-color> frame interpolation warps geometry with this engine's display lists (it submits pre-multiplied matrices only, which defeats the renderer's motion matching)."
+-                "<br />"
+-                "<br />"
+-                "<recomp-color primary>Detected display refresh rate: " + std::to_string(refresh_rate) + "hz</recomp-color>";
+         }
+
+@@ -368,8 +349,8 @@
+         static const std::vector<std::string> &preset_option_ids() {
+             static const std::vector<std::string> ids = {
+-                graphics::options::ar_option, graphics::options::rr_option, graphics::options::msaa_option,
++                graphics::options::ar_option, graphics::options::rr_option, nomercy::interpolationKey,
++                graphics::options::msaa_option,
                  graphics::options::crt_filter_option, graphics::options::crt_signal_option,
                  graphics::options::rt_option, graphics::options::rt_quality_option,
 -                graphics::options::hdr_option, graphics::options::hdr_picture,
              };
              return ids;
-@@ -393,11 +402,26 @@
+@@ -393,11 +374,29 @@
              settings.rt = get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option, change_context);
              settings.rt_quality = get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option, change_context);
 -            settings.hdr = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option, change_context);
@@ -37,6 +101,9 @@
 +        // Linux display output is independent of rendering presets. Use each
 +        // candidate's own HDR fields when comparing against the shared rules.
 +        static presets::Preset rendering_preset(OptionChangeContext change_context) {
++            if (get_graphics_enum_value<nomercy::Interpolation>(nomercy::interpolationKey, change_context) != nomercy::Interpolation::Off) {
++                return presets::Preset::Custom;
++            }
 +            auto settings = preset_settings(change_context);
 +            const auto limits = preset_limits();
 +            for (auto preset : {presets::Preset::Authentic, presets::Preset::Enhanced,
@@ -56,7 +123,13 @@
 +        // Sub-options of something the preset turns off (CRT signal, RT quality) keep the player's choice.
          static void stage_preset(presets::Preset preset) {
              const presets::Limits limits = preset_limits();
-@@ -421,8 +445,4 @@
+@@ -412,4 +411,5 @@
+             if (limits.smooth_rate > 0) {
+                 config.update_option_value(graphics::options::rr_option, static_cast<uint32_t>(settings->framerate));
++                config.update_option_value(nomercy::interpolationKey, static_cast<uint32_t>(nomercy::Interpolation::Off));
+             }
+             config.update_option_value(graphics::options::msaa_option, static_cast<uint32_t>(settings->msaa));
+@@ -421,8 +421,4 @@
              if (settings->rt == RayTracingOption::On) {
                  config.update_option_value(graphics::options::rt_quality_option, static_cast<uint32_t>(settings->rt_quality));
 -            }
@@ -65,38 +138,48 @@
 -                config.update_option_value(graphics::options::hdr_picture, static_cast<uint32_t>(settings->hdr_picture));
              }
              syncing_preset = false;
-@@ -437,5 +457,5 @@
+@@ -437,5 +433,5 @@
              }
 
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Temporary), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Temporary);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset, OptionChangeContext::Temporary)) {
                  syncing_preset = true;
-@@ -448,5 +468,5 @@
+@@ -448,5 +444,5 @@
          // the file can be edited by hand), through the same set/apply calls as the fullscreen toggle.
          static void reconcile_saved_preset() {
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Permanent), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Permanent);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
                  syncing_preset = true;
-@@ -479,4 +499,9 @@
-                 get_graphics_enum_value<int>(graphics::options::ds_option), get_graphics_enum_value<int>(graphics::options::ss_option));
+@@ -468,9 +464,14 @@
+             new_config.rr_option = get_graphics_enum_value<ultramodern::renderer::RefreshRate>(graphics::options::rr_option);
+             new_config.hpfb_option = get_graphics_enum_value<ultramodern::renderer::HighPrecisionFramebuffer>(graphics::options::hpfb_option);
+-            new_config.rr_manual_value = get_graphics_number_value<int>(graphics::options::rr_manual_value);
+-
+-            // [wcw hfr] Only Original, the game's fixed smooth rate or twice it (framerate_rules.h).
+-            recompui::framerate::apply_choice(new_config.rr_option, new_config.rr_manual_value,
+-                recompui::programconfig::get_frame_interpolation().smooth_rate);
++            using ultramodern::renderer::RefreshRate;
++            const nomercy::FrameRate rate{
++                new_config.rr_option == RefreshRate::Manual,
++                get_graphics_enum_value<nomercy::Interpolation>(nomercy::interpolationKey)
++            };
++            nomercy::smoothRequested.store(rate.smooth);
++            new_config.rr_option = rate.target() == 30 ? RefreshRate::Original : RefreshRate::Manual;
++            new_config.rr_manual_value = rate.target();
++            std::fprintf(stderr, "[linux graphics] base=%u interpolation=%s target=%u\n",
++                rate.base(), rate.interpolation == nomercy::Interpolation::Double ? "2X" : "Off", rate.target());
 
-+            const bool nativeMatch = nomercy::native60Enabled();
-+            if (nativeMatch) {
-+                new_config.rr_option = ultramodern::renderer::RefreshRate::Manual;
-+                new_config.rr_manual_value = 60;
-+            }
-             ultramodern::renderer::set_graphics_config(new_config);
-
-@@ -485,4 +510,6 @@
+             // [wcw] How many times the output size the game renders at: Downsampling Quality at Original and
+@@ -485,4 +486,6 @@
 
              // [wcw rt] Takes effect on the next frame (no renderer restart needed).
 +            RT64::setVulkanSampling(get_graphics_enum_value<RT64::RtUpdates>(rt_updates_id),
-+                nativeMatch ? 60 : new_config.rr_option == ultramodern::renderer::RefreshRate::Manual ? new_config.rr_manual_value : 30);
++                rate.target());
              RT64::WcwRaytracer::setUserSettings(
                  get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option) == RayTracingOption::On,
-@@ -507,4 +534,15 @@
+@@ -507,4 +510,15 @@
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
 +            // Called after RT64 creates the Vulkan device and its renderer.
@@ -112,7 +195,7 @@
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
-@@ -532,6 +570,6 @@
+@@ -532,6 +546,6 @@
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
 -            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
@@ -121,7 +204,7 @@
 +            "Graphics presets keep your HDR choice."
              "<br />"
              "<br />"
-@@ -627,11 +665,22 @@
+@@ -627,11 +641,22 @@
 
          void graphics::update_hdr_status(bool requested, bool active) {
 +            // This reflects the live swap chain, which can differ from the saved option until restart.
@@ -147,7 +230,20 @@
 +                    "Enable HDR in your compositor and restart the game.";
              }
 
-@@ -692,10 +741,10 @@
+@@ -641,12 +666,5 @@
+
+         void graphics::update_refresh_rate(uint32_t refresh_rate) {
+-            recomp::config::Config& config = get_graphics_config();
+             preset_display_rate = refresh_rate;
+-            std::string framerate_text = get_framerate_text(refresh_rate);
+-            // [wcw hfr] The smooth-rate option describes itself; only the locked option shows the display rate.
+-            if (recompui::programconfig::get_frame_interpolation().smooth_rate == 0) {
+-                config.update_option_description(graphics::options::rr_option, framerate_text);
+-                config.update_option_description(graphics::options::rr_manual_value, framerate_text);
+-            }
+         }
+
+@@ -692,10 +710,10 @@
                  "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
                  "<br />"
 -                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
@@ -160,41 +256,89 @@
 +                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
                  preset_options,
                  presets::Preset::Enhanced
-@@ -824,6 +873,9 @@
+@@ -818,46 +836,31 @@
+             );
+
+-            // [wcw hfr] Framerate: games that declare frame interpolation (programconfig::set_frame_interpolation)
+-            // offer "30 (Original)" / "<rate> (Smooth)", defaulting to Original. Games that don't stay locked to
+-            // Original: these engines submit only combined matrices, which RT64 can't interpolate on its own.
+-            static EnumOptionVector framerate_options = (smooth_rate > 0) ? smooth_rate_options(smooth_rate) : refresh_rate_options;
              config.add_enum_option(
                  graphics::options::rr_option,
 -                (smooth_rate > 0) ? "Framerate (Experimental)" : "Framerate",
 -                (smooth_rate > 0) ? smooth_rate_description(smooth_rate) : get_framerate_text(60),
-+                nomercy::native60Enabled() ? "Saved framerate (60 FPS test active)" :
-+                    (smooth_rate > 0) ? "Framerate (Experimental)" : "Framerate",
-+                nomercy::native60Enabled() ? "Matches target 60 draws per second. Menus and entrances use interpolation up to 60 FPS. "
-+                    "Restart without --native-60 to use the saved framerate." :
-+                    (smooth_rate > 0) ? smooth_rate_description(smooth_rate) : get_framerate_text(60),
++                "Framerate",
++                "<recomp-color primary>30 (Original)</recomp-color> draws a match 30 times per second."
++                "<br /><br /><recomp-color primary>60 (Smooth)</recomp-color> calculates a halfway pose from joint angles, hips and camera movement, "
++                "then draws the match again. The old 60 FPS mode filled the gap in the renderer after the game had built each scene."
++                "<br /><br />Controls, AI and match timing stay at 30 Hz. Menus and entrances use renderer interpolation for smoother motion.",
                  framerate_options,
                  enhanced.framerate
-@@ -837,4 +889,7 @@
              );
-             {
-+                if (nomercy::native60Enabled()) {
-+                    config.update_option_disabled(graphics::options::rr_option, true);
-+                }
-                 if (smooth_rate > 0) {
-                     // The rate box never applies: the smooth rate is fixed per game. (A hidden dependency
-@@ -964,5 +1019,5 @@
+
+-            config.add_number_option(
+-                graphics::options::rr_manual_value,
+-                "",
+-                get_framerate_text(60),
+-                20.0, 240.0, 1.0, 0, false, 60.0
+-            );
+-            {
+-                if (smooth_rate > 0) {
+-                    // The rate box never applies: the smooth rate is fixed per game. (A hidden dependency
+-                    // would show it again whenever the option is Manual.)
+-                    config.update_option_hidden(graphics::options::rr_manual_value, true);
+-                }
+-                else {
+-                    config.add_option_hidden_dependency(
+-                        graphics::options::rr_manual_value,
+-                        graphics::options::rr_option,
+-                        ultramodern::renderer::RefreshRate::Original,
+-                        ultramodern::renderer::RefreshRate::Display
+-                    );
+-                    config.update_option_disabled(graphics::options::rr_option, true);
+-                }
+-
+-                // Only a saved Smooth choice (stored as Manual) survives, and only when the game has a smooth
+-                // rate. Everything else loads as Original, including Display: older builds coerced the option
+-                // to Original at load without rewriting the file, so a stale Display must not turn on
+-                // interpolation by itself.
+-                config.on_json_parse_option(graphics::options::rr_option, [smooth_rate](const nlohmann::json &j) -> recomp::config::ConfigValueVariant {
+-                    return static_cast<uint32_t>(recompui::framerate::parse_saved_option(j, smooth_rate));
+-                });
+-            }
++            config.add_enum_option(
++                nomercy::interpolationKey,
++                "Interpolation",
++                "<recomp-color primary>Off</recomp-color> keeps your chosen framerate."
++                "<br /><br /><recomp-color primary>30 + 2X</recomp-color> uses the original renderer interpolation for 60 FPS. "
++                "Wrestlers can look less smooth than in 60 (Smooth)."
++                "<br /><br /><recomp-color primary>60 + 2X</recomp-color> adds one frame between each pair of Smooth match draws for 120 FPS. "
++                "Use a 120 Hz or faster display. Ray tracing can cost more at 120 FPS.",
++                interpolation_options,
++                nomercy::Interpolation::Off
++            );
++
++            // Accept older numeric base choices. The multiplier is independent.
++            config.on_json_parse_option(graphics::options::rr_option, [smooth_rate](const nlohmann::json &j) -> recomp::config::ConfigValueVariant {
++                return static_cast<uint32_t>(recompui::framerate::parse_saved_option(j, smooth_rate));
++            });
+
+             config.add_enum_option(
+@@ -964,5 +967,5 @@
              config.add_enum_option(
                  graphics::options::hdr_option,
 -                "HDR (Experimental)",
 +                "HDR output (restart required)",
                  hdr_description,
                  hdr_options,
-@@ -1015,5 +1070,5 @@
+@@ -1015,5 +1018,5 @@
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
 +                "<recomp-color primary>Requires Vulkan ray queries and acceleration structures.</recomp-color> Start with Balanced for softer shadows.",
                  ray_tracing_options,
                  enhanced.rt
-@@ -1027,6 +1082,5 @@
+@@ -1027,6 +1030,5 @@
                  "(under arms, between the legs, where wrestlers touch the mat). "
                  "<recomp-color primary>Quality</recomp-color> traces every pixel up to 1440p (at 4K, two thirds of the lines) for sharper shadows and deeper ambient occlusion. "
 -                "<recomp-color primary>Ultra</recomp-color> keeps Quality's look with twice the rays and traces every pixel at any resolution, for the cleanest result; "
@@ -202,7 +346,7 @@
 +                "<recomp-color primary>Ultra</recomp-color> traces every pixel at any resolution with the largest sample budget.",
                  ray_tracing_quality_options,
                  enhanced.rt_quality
-@@ -1039,4 +1093,16 @@
+@@ -1039,4 +1041,16 @@
                  );
              }
 +

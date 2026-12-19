@@ -29,7 +29,7 @@ constexpr unsigned drawOrder = 0x60ba0, drawCount = 0x619b2;
 constexpr unsigned maxDraws = (drawCount - drawOrder) / 4;
 constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
 constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
-// Only the retrace interval crosses threads. The match thread owns all pose history.
+// The match thread owns all pose history.
 using nomercy::singleRetrace;
 thread_local uint32_t latchedInterval = 2;
 bool submittedExtra = false;
@@ -167,22 +167,29 @@ uint32_t nm_retraces_per_frame() { return latchedInterval; }
 
 void nm_end_match() {
     nomercy::matchActive = false;
+    nomercy::smoothMatch = false;
     singleRetrace = false;
     haveHistory = false;
+    submittedExtra = false;
     ticks = changed = 0;
 }
 
 void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
-    const bool enabled = nomercy::native60Enabled();
+    const bool enabled = nomercy::smoothRequested.load();
     if (!ticks) {
         start = Clock::now();
         logFrames = flag("NM_NATIVE_60_LOG");
-        if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 FPS experiment" : "Original");
+        if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 (Smooth)" : "30 (Original)");
     }
     nomercy::matchActive = true;
-    if (!enabled) return;
     submittedExtra = false;
     midHash = 0;
+    if (nomercy::smoothMatch.load() != enabled) {
+        haveHistory = false;
+        singleRetrace = false;
+        nomercy::smoothMatch = enabled;
+    }
+    if (!enabled) return;
     const unsigned count = half(ram, drawCount);
     const unsigned index = read<uint32_t>(ram, taskIndex);
     const Sample current = capture(ram);

@@ -1,19 +1,25 @@
 #pragma once
 
 #include <atomic>
-#include <cstdlib>
-#include <cstring>
+#include <cstdint>
 
 namespace nomercy {
-    inline bool native60Enabled() {
-        static const bool enabled = [] {
-            const char* value = std::getenv("NM_NATIVE_60");
-            return value && std::strcmp(value, "1") == 0;
-        }();
-        return enabled;
-    }
+    enum class Interpolation : uint32_t { Off, Double };
 
-    // Match rendering owns the cadence even on pauses, cuts and skipped draws.
+    struct FrameRate {
+        bool smooth;
+        Interpolation interpolation;
+
+        constexpr unsigned base() const { return smooth ? 60 : 30; }
+        constexpr unsigned target() const {
+            return base() * (interpolation == Interpolation::Double ? 2 : 1);
+        }
+    };
+
+    // Apply changes on a match tick boundary. The graphics thread must read
+    // the cadence of the game draw, even during a pause, cut or skipped draw.
+    inline std::atomic<bool> smoothRequested{false};
+    inline std::atomic<bool> smoothMatch{false};
     inline std::atomic<bool> matchActive{false};
     // Written by the match thread, sampled by the graphics scheduler and VI.
     inline std::atomic<bool> singleRetrace{false};

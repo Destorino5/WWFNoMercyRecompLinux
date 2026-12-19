@@ -41,7 +41,11 @@ endif()
 
 # Vulkan can present scRGB on supporting compositors.
 linux_patch(rt64 src/render/rt64_hdr_output.cpp)
+linux_patch(recompui src/config/ui_config.cpp)
 linux_patch(recompui src/config/ui_config_tab_graphics.cpp)
+if (TARGET recompui_wcw_tests)
+    target_sources(recompui_wcw_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/test_frame_rate.cpp")
+endif()
 linux_patch(recompui src/config/ui_config_option.cpp)
 linux_patch(recompui src/config/ui_config_page_options_menu.cpp)
 linux_patch(recompui src/elements/ui_radio.cpp)

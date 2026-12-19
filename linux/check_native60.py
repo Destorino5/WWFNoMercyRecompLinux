@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the first CPU demo in isolated Original and 60 FPS profiles."""
+"""Compare game state and renderer cadence across isolated Quick Match profiles."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ import tempfile
 from build import BUILD, check_rom
 
 
-def run_match(binary, rom, seconds, enabled):
+def run_match(binary, rom, seconds, enabled, doubled=False):
     with tempfile.TemporaryDirectory(prefix="nomercy-60-") as tmp:
         profile = Path(tmp)
         env = {k: v for k, v in os.environ.items()
@@ -26,13 +26,15 @@ def run_match(binary, rom, seconds, enabled):
             "mod_id": "aki_quickmatch", "mod_version": "0.1.0",
             "storage": {"enabled": True, "venue": "No Mercy",
                         "match": "Singles A", "length": "1 minute (game)"}}))
-        # Check that the experiment takes precedence over an existing 120 FPS profile.
-        rate = "Smooth2x" if enabled else "Original"
+        rate = "Manual" if enabled else "Original"
+        base = 60 if enabled else 30
+        multiplier = "2X" if doubled else "Off"
+        target = base * (2 if doubled else 1)
         settings = profile / "graphics.json"
         settings.write_text(json.dumps({
             "graphics_preset": "Custom", "rt_option": "Off", "rt_quality_option": "Balanced",
             "res_option": "Original", "wm_option": "Windowed", "ar_option": "Original",
-            "rr_option": rate, "rr_manual_value": 60, "msaa_option": "None",
+            "rr_option": rate, "rr_interpolation": multiplier, "msaa_option": "None",
             "ds_option": 0, "ss_option": 0, "api_option": "Auto", "hr_option": "Clamp16x9",
             "hpfb_option": "Off", "texture_edges_option": "Original", "developer_mode": False,
             "hdr_option": "Off", "hdr_custom_nits": 200, "hdr_picture": "Auto",
@@ -42,14 +44,17 @@ def run_match(binary, rom, seconds, enabled):
         if enabled:
             # Force every eligible extra draw, even on a software Vulkan device.
             env["NM_NATIVE_60_FIXED"] = "1"
-            env["WCW_HFR_LOG"] = "1"
-            args.append("--native-60")
+        env["WCW_HFR_LOG"] = "1"
         result = subprocess.run(args, env=env, cwd=profile, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", timeout=seconds + 90)
         if result.returncode or "recomp::start returned" not in result.stdout or "Validation Error:" in result.stdout:
             raise RuntimeError("Game failed to exit cleanly.\n" + result.stdout[-1800:])
-        if json.loads(settings.read_text())["rr_option"] != rate:
-            raise RuntimeError("Saved frame rate changed.")
+        saved = json.loads(settings.read_text())
+        if (saved["rr_option"], saved["rr_interpolation"]) != (rate, multiplier):
+            raise RuntimeError("Saved framerate or interpolation changed.")
+        expected = f"base={base} interpolation={multiplier} target={target}"
+        if expected not in result.stdout:
+            raise RuntimeError(f"Missing graphics configuration {expected}.")
         rows = []
         rates = []
         for line in result.stdout.splitlines():
@@ -61,13 +66,21 @@ def run_match(binary, rom, seconds, enabled):
                 rows.append(line.split())
         if len(rows) < 120:
             raise RuntimeError(f"Only {len(rows)} match updates. Increase --seconds or check Quick Match.")
-        if enabled:
-            # The first one-second sample can span the transition from the entrance.
-            if len(rates) < 2:
-                raise RuntimeError("No complete frame-rate sample during the match.")
-            for rate_line in rates[1:]:
-                if ", 0.0 interpolated/s, max 1 per game frame" not in rate_line:
-                    raise RuntimeError(f"Extra renderer frames during gameplay. {rate_line}")
+        # The first one-second sample can span the transition from the entrance.
+        if len(rates) < 2:
+            raise RuntimeError("No complete frame-rate sample during the match.")
+        generated = False
+        for line in rates[1:]:
+            if ", 0.0 interpolated/s, max 1 per game frame" in line:
+                continue
+            if not doubled or ", max 2 per game frame" not in line:
+                raise RuntimeError(f"Unexpected renderer cadence in {expected}. {line}")
+            generated |= ", 0.0 interpolated/s" not in line
+        if doubled and not generated:
+            raise RuntimeError(f"No generated frames for {expected}. Check the display refresh rate.")
+        if not enabled and any(row[4] != "2" for row in rows):
+            raise RuntimeError("Unexpected additional match draw at 30 FPS.")
+        print(f"{expected} passed ({len(rows)} game updates).")
         return rows
 
 
@@ -81,6 +94,8 @@ def main():
     parser.add_argument("rom", type=Path)
     parser.add_argument("--binary", type=Path, default=BUILD / "NoMercyRecompiled")
     parser.add_argument("--seconds", type=int, default=20, help="Wall time per run")
+    parser.add_argument("--all-modes", action="store_true",
+                        help="Also verify 30 + 2X and 60 + 2X on a 120 Hz or faster display.")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     if args.seconds < 10 or (binary.parent / "portable.txt").exists():
@@ -88,6 +103,12 @@ def main():
     rom = check_rom(args.rom)
     original = run_match(binary, rom, args.seconds, False)
     test = run_match(binary, rom, args.seconds, True)
+    if args.all_modes:
+        for enabled, baseline in ((False, original), (True, test)):
+            doubled = run_match(binary, rom, args.seconds, enabled, True)
+            for i, (a, b) in enumerate(zip(baseline, doubled)):
+                if game_state(a) != game_state(b) or a[4:6] != b[4:6]:
+                    raise RuntimeError(f"Interpolation changed update {i + 1}.\n{a}\n{b}")
     n = min(len(test), len(original))
     extra = distinct = 0
     for i, (a, b) in enumerate(zip(original, test)):

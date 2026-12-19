@@ -96,7 +96,8 @@ def main():
                 ("Original", "Adaptive", (4, 8)), ("Smooth2x", "Steady", (1, 2)),
                 ("Manual", "Steady", (2, 4)), ("Original", "Steady", (4, 8)),
             ):
-                graphics["rr_option"] = rate
+                graphics["rr_option"] = "Manual" if rate == "Smooth2x" else rate
+                graphics["rr_interpolation"] = "2X" if rate == "Smooth2x" else "Off"
                 graphics["rt_updates"] = mode
                 settings.write_text(json.dumps(graphics))
                 check(binary, rom, args.seconds, profile, True, sampling=mode, samples=counts, ultra=True)

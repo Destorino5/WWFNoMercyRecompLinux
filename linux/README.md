@@ -20,34 +20,29 @@ If the desktop file picker is unavailable, open a terminal in the extracted dire
 
 The first command imports and launches the game. The second is for future sessions. You can also run the executable without arguments to open the launcher. Run `chmod +x NoMercyRecompiled` if your extractor lost its executable permission.
 
-## 60 FPS test
+## Framerate and interpolation
 
-Extract the test build to a separate directory. Start with Quick Match disabled and ray tracing off. If you already imported the ROM, run this from the extracted folder.
+Extract Test 4 into a separate directory and open **Settings → Graphics** in the launcher. Select the graphics preset first, then choose the two options below and press **Apply**. Choose a 120 Hz or faster display for the 120 FPS test. Run the game normally, or use `--start` to go straight to the game with your saved settings.
 
-```sh
-./NoMercyRecompiled --native-60 --start
-```
+| Framerate | Interpolation | Match target | How the match is drawn |
+| --- | --- | ---: | --- |
+| 30 (Original) | Off | 30 FPS | One game draw per update |
+| 30 (Original) | 2X | 60 FPS | The earlier smooth mode. RT64 generates one intermediate frame between game draws |
+| 60 (Smooth) | Off | 60 FPS | Test 3 motion. The game builds an extra pose and draws the whole scene again |
+| 60 (Smooth) | 2X | 120 FPS | RT64 adds one intermediate frame between each pair of Smooth draws |
 
-In Steam, add `--native-60 --start` to the native executable's Launch Options. Omit `--start` to open the launcher. The saved frame rate stays in your profile. Restart without `--native-60` to restore it. Both builds share saves and mods by default. For a separate profile, set `APP_FOLDER_PATH` to a new directory and import the ROM there.
+**Smooth** calculates a halfway pose using joint angles, hip positions and camera motion. The game solves the skeleton and submits a second display list. This keeps body parts together better during complex moves than interpolating only in the renderer. All modes preserve the original 30 Hz controls, AI, collisions and match clock. Smooth can add up to one 60 Hz frame of visual delay.
 
-Matches target **60 game-rendered frames per second**. Each 30 Hz game update can supply two draws. For the extra draw the game interpolates joint angles, hip positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
+**Interpolation** controls the additional RT64 frames above the chosen base rate. Outside matches, Smooth continues to use RT64 to reach 60 or 120 FPS for 3D menus and entrances. Prerecorded clips, some effects and 2D animations keep their original timing. Pauses, camera cuts and late frames can reduce the number of intermediate frames. A GPU under sustained load can still slow the game.
 
-The experiment overrides the saved frame rate for this session. Adaptive and Steady use their 60 FPS sample budget. Full and Reuse have similar costs in matches because both trace each game draw. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down.
+**Saved settings.** The Authentic preset uses 30 with interpolation off. Enhanced, Enhanced RT and Max use Smooth with interpolation off. Selecting 2X changes the preset to Custom. Old 120 FPS profiles open as 60 + 2X. With the legacy `--native-60` switch, old profiles open as 60 + Off. Once you apply the two controls, their saved values take priority. You can remove the switch from Steam. Both builds share settings, saves and mods by default. Set `APP_FOLDER_PATH` to a new directory for a separate profile.
 
-### Test 3 changes
-
-- RT64 interpolates 3D menu models and entrances up to 60 FPS. It stops generating extra frames when the match takes over. Prerecorded clips and some 2D menu animations keep their original cadence.
-- The widescreen HUD anchors each tag partner's name, meter and command to the same side, even when “GET IN!” flashes beside the clock.
-- Arena lighting now tracks the layers drawn into the same buffer. This prevents a screen refresh between layers from applying the crowd darkening twice. All four RT sampling options are still available.
-
-### Test 2 changes
-
-- The renderer picks up the newly latched framebuffer during 60 FPS matches. Scanning out the previous buffer could show the arena background before the ring, wrestlers and HUD were finished.
-- Both draws keep the same visibility and draw order. The game restores the original model and camera data in RT64 after the extra draw. The extra pose follows the hips so a change of animation origin during a move cannot pull the wrestler sideways.
-- To try softer shadows, run `./NoMercyRecompiled --native-60`, open **Settings → Graphics**, turn on **Ray tracing**, choose **RT sampling → Steady** and press **Apply**. Choose **Adaptive** to compare using the same number of rays. The two builds share a profile by default. Switch back to Adaptive before returning to an older build that lacks Steady.
+**Ray tracing.** All four RT sampling options remain available. Try Steady for more stable shadows. Adaptive and Steady use the selected output target for their ray budget. Reuse can save more work at 120 FPS by reusing lighting on renderer-generated frames.
 
 ### Playtest checklist
 
+- [ ] In the same match, compare 60 + Off with 60 + 2X. Check frame times, camera motion and the ropes during fast moves. Restart and verify both selections were retained.
+- [ ] Compare 30 + 2X with 60 + Off. Both target 60 FPS. Check hands and feet during a grapple. Compare match speed against 30 + Off.
 - [ ] Watch the rotating model in character select, the entrance camera and the transition to the opening bell. Finish a match and check character select again.
 - [ ] With Steady RT, try a SmackDown tag match against the CPU. Call your partner in several times and watch all four meters and the clock. Pan past the stands, signs and stage, then compare with RT off.
 - [ ] In Exhibition, check one minute of uninterrupted match time. Compare running the ropes and the bell with the normal build.
@@ -160,7 +155,7 @@ The script also accepts uncompressed dumps in any of the three byte orders. It v
 - To include the optional CRT library, pass `--crt-package /path/to/librashader-0.12.1-1-x86_64.pkg.tar.zst` to the build script. Only the [Arch Linux x86-64 package](https://archive.archlinux.org/packages/l/librashader/) with SHA-256 `aa26136a93d307e42cb4c11471f74cd0277abec780063701123581d2847ef66c` is accepted. The library is [librashader 0.12.1](https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.1). See `licenses/librashader/` in bundles that include it. The DLL mentioned in `crt/NOTICE.md` is used by the Windows build.
 - The Linux patches apply to build-directory copies of the pinned submodules. The originals stay clean. After updating a submodule, check for patch failures during CMake configuration.
 - Run `python3 -B -m unittest discover -s linux` for the build helper tests. The game build also runs the upstream runtime, frontend, renderer and music tests.
-- Run `python3 -B linux/check_native60.py "/path/to/game.zip"` to compare two isolated Quick Match runs. Add `--binary /path/to/NoMercyRecompiled` to check a package. This forces every eligible extra draw with `NM_NATIVE_60_FIXED=1` and compares game updates and submitted poses using `NM_NATIVE_60_LOG=1`. Leave both off for regular play. Use a stopwatch or frame-time capture for actual speed.
+- Run `python3 -B linux/check_native60.py "/path/to/game.zip"` to compare 30 + Off and 60 + Off in isolated Quick Match runs. Add `--all-modes` on a 120 Hz or faster display to check both 2X modes as well. Add `--binary /path/to/NoMercyRecompiled` to check a package. This forces every eligible extra draw with `NM_NATIVE_60_FIXED=1` and compares game updates and submitted poses using `NM_NATIVE_60_LOG=1`. Leave both off for regular play. Use a stopwatch or frame-time capture for actual speed.
 - On a Vulkan ray query device with a desktop session, run `python3 -B linux/check_vulkan.py "/path/to/game.zip"`. It starts two automatic matches in a temporary profile, checks the Balanced trace dispatch and checks the raster override. Add `--sampling` to check the Ultra sample counts at 30, 60 and 120 FPS. You can pass `--binary /path/to/NoMercyRecompiled` to test an extracted package.
 
 [Port source and issue tracker](https://github.com/Destorino5/WWFNoMercyRecompLinux) · [Upstream project](https://github.com/jessetbh/WWFNoMercyRecomp) · The port retains the upstream license in `COPYING`.

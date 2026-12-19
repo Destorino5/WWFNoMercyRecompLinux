@@ -1192,7 +1192,7 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--help") == 0) {
 #ifdef __linux__
             puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics] [--native-60]\n"
-                 "  --native-60       Experimental match rendering at 60 Hz with original game timing.\n"
+                 "  --native-60       Start older profiles at 60 (Smooth), Interpolation Off. New settings take priority.\n"
                  "  --config-dir      Print the active profile folder and exit without changes.\n"
                  "  --reset-graphics  Move graphics settings and their backup aside before launch.\n"
                  "  --rom PATH  Start and remember a USA Rev 1 ROM (.z64, .n64, .v64 or ZIP).\n"
