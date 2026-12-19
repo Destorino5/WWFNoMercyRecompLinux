@@ -57,7 +57,7 @@ def main():
                         default=Path(__file__).resolve().parents[1] / "build-linux/NoMercyRecompiled")
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--sampling", action="store_true",
-                        help="Also check all three Ultra sampling modes at 120 FPS and Adaptive at 30 and 60.")
+                        help="Check all Ultra sampling modes at 120 FPS and both adaptive budgets at 30 and 60.")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     rom = args.rom.resolve(strict=True)
@@ -93,7 +93,8 @@ def main():
             for rate, mode, counts in (
                 ("Smooth2x", "Adaptive", (1, 2)), ("Smooth2x", "Full", (4, 8)),
                 ("Smooth2x", "Reuse", (4, 8)), ("Manual", "Adaptive", (2, 4)),
-                ("Original", "Adaptive", (4, 8)),
+                ("Original", "Adaptive", (4, 8)), ("Smooth2x", "Steady", (1, 2)),
+                ("Manual", "Steady", (2, 4)), ("Original", "Steady", (4, 8)),
             ):
                 graphics["rr_option"] = rate
                 graphics["rt_updates"] = mode

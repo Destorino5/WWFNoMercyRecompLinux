@@ -6,7 +6,7 @@ The original USA revision and other regions will fail validation.
 
 ## Play on Bazzite or desktop Linux
 
-1. Extract the entire `NoMercyRecompiled-Linux-x86_64.tar.gz` archive into a writable folder such as `~/Games`. Keep the files together.
+1. Extract the entire Linux `.tar.gz` archive into a writable folder such as `~/Games`. Keep the files together.
 2. In Desktop Mode, run **NoMercyRecompiled**, choose **Load ROM**, and select your `.z64`, `.n64`, `.v64` or `.zip` file. A ZIP must contain one 32 MiB ROM in one of those formats. Choose **Start Game** after import.
 3. For Gaming Mode, use Steam's **Add a Non-Steam Game** and browse to the extracted **NoMercyRecompiled** executable. Leave **Force the use of a specific Steam Play compatibility tool** unchecked. Set Launch Options to `--start` to skip the launcher once you have imported your ROM.
 4. Use a Gamepad layout in Steam Input. The D-pad moves your wrestler. Change bindings under **Controls**. Remove `--start` to get back to the launcher on the next run.
@@ -30,9 +30,15 @@ Extract the test build to a separate directory. Start with Quick Match disabled 
 
 In Steam, add `--native-60 --start` to the native executable's Launch Options. Omit `--start` to open the launcher. The saved frame rate stays in your profile. Restart without `--native-60` to restore it. Both builds share saves and mods by default. For a separate profile, set `APP_FOLDER_PATH` to a new directory and import the ROM there.
 
-Matches target **60 game-rendered frames per second**. Each 30 Hz game update supplies two draws. For the extra draw the game interpolates wrestler joint angles, root positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Menus, pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
+Matches target **60 game-rendered frames per second**. Each 30 Hz game update supplies two draws. For the extra draw the game interpolates joint angles, hip positions and the camera, solves the skeleton and builds another display list. Inputs, hit detection, AI and timers still advance at 30 Hz. This can add up to one 60 Hz frame of visual delay. Menus, pauses and camera cuts can fall back to the original cadence. Some effects, props and HUD animations still update at 30 Hz.
 
-This test disables RT64 frame interpolation for the session so the extra pose is easy to judge. A saved 120 FPS setting will be ignored. Adaptive ray tracing uses its 60 FPS sample budget. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down. Compare a minute of play with a stopwatch.
+This test disables RT64 frame interpolation for the session so the extra pose is easy to judge. A saved 120 FPS setting will be ignored. Adaptive and Steady ray tracing use their 60 FPS sample budget. If a frame is late, the game can skip the extra draw to preserve match speed. Sustained overload can still slow the game down. Compare a minute of play with a stopwatch.
+
+### Test 2 changes
+
+- The renderer picks up the newly latched framebuffer during 60 FPS matches. Scanning out the previous buffer could show the arena background before the ring, wrestlers and HUD were finished.
+- Both draws keep the same visibility and draw order. The game restores the original model and camera data in RT64 after the extra draw. The extra pose follows the hips so a change of animation origin during a move cannot pull the wrestler sideways.
+- To try softer shadows, run `./NoMercyRecompiled --native-60`, open **Settings → Graphics**, turn on **Ray tracing**, choose **RT sampling → Steady** and press **Apply**. Choose **Adaptive** to compare using the same number of rays. The two builds share a profile by default. Switch back to Adaptive before returning to an older build that lacks Steady.
 
 ### Playtest checklist
 
@@ -41,7 +47,8 @@ This test disables RT64 frame interpolation for the session so the extra pose is
 - [ ] Watch the hands, shoulders, feet, shadows, ropes and HUD during throws, pins and camera cuts. Pause and resume mid-move.
 - [ ] Try a tag or four-player match. Check every wrestler, partner changes and a crowd of bodies near a corner.
 - [ ] Leave the ring, check the count-out and switch to a backstage area where allowed. Finish, return to the menu, start a rematch and check the save.
-- [ ] Repeat a short match with Ultra RT and Adaptive sampling. Record the venue, move, RT setting and whether restarting without the flag fixes any problem.
+- [ ] With RT off, climb a corner and dive outside. Watch for frames where the nameplates, models or ring disappear. Try a grapple as the camera changes angle.
+- [ ] With Ultra RT, compare Adaptive and Steady in the same venue. Stand still, then walk along the ropes and perform a throw. Look for shimmer near the feet, trails after contact and changes in frame time. Record the venue, move, RT setting and whether restarting without the flag fixes any problem.
 
 ### Saves and mods
 
@@ -101,15 +108,20 @@ the preset's trace resolution and the frame rate target alone.
 - **Full** uses the full sample count for every pose. This is the most demanding option.
 - **Reuse** can skip tracing interpolated frames and reuse the previous lighting.
   This saves work but shadows can trail moving objects.
+- **Steady** uses Adaptive's ray count for each pose. It keeps the sampling
+  pattern fixed, softens shadows and contact shading, and filters the current
+  frame without blending in previous poses. This reduces shimmer and leaves
+  lighter shadows. A little static grain can remain. Moving geometry can still
+  change the shadow edges.
 
 | Ultra sampling | Base shadow samples per light | Ambient occlusion samples |
 | --- | ---: | ---: |
-| Adaptive at 30 FPS | 4 | 8 |
-| Adaptive at 60 FPS | 2 | 4 |
-| Adaptive at 120 FPS | 1 | 2 |
+| Adaptive or Steady at 30 FPS | 4 | 8 |
+| Adaptive or Steady at 60 FPS | 2 | 4 |
+| Adaptive or Steady at 120 FPS | 1 | 2 |
 | Full or Reuse, per traced frame | 4 | 8 |
 
-Light weights can multiply the shadow counts. Adaptive keeps at least one sample
+Light weights can multiply the shadow counts. Adaptive and Steady keep at least one sample
 for each enabled effect. Primary rays, geometry updates and filtering still cost
 time on each traced frame. If Ultra is slow, try Reuse or lower the RT quality.
 

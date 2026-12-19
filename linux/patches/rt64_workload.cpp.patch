@@ -1,0 +1,11 @@
+--- a/rt64/src/hle/rt64_workload.cpp
++++ b/rt64/src/hle/rt64_workload.cpp
+@@ -222,4 +222,8 @@
+             { drawData.rdpParams.data(), drawRanges.rdpParams, sizeof(interop::RDPParams), RenderBufferFlag::STORAGE, { }, &drawBuffers.rdpParamsBuffer },
+             { drawData.renderParams.data(), drawRanges.renderParams, sizeof(interop::RenderParams), RenderBufferFlag::STORAGE, { }, &drawBuffers.renderParamsBuffer },
++            // The Vulkan raster shader statically references GPUTiles, including
++            // on a first draw without textures. A zero-length upload reserves a
++            // binding for both render paths. The tile uploader owns the data.
++            { nullptr, { 0, 0 }, sizeof(interop::GPUTile), RenderBufferFlag::STORAGE, {}, &drawBuffers.gpuTilesBuffer },
+             { drawData.rdpTiles.data(), drawRanges.rdpTiles, sizeof(interop::RDPTile), RenderBufferFlag::STORAGE, {}, &drawBuffers.rdpTilesBuffer },
+             { drawData.rspViewports.data(), drawRanges.rspViewports, sizeof(interop::RSPViewport), RenderBufferFlag::STORAGE, { }, &drawBuffers.rspViewportsBuffer },

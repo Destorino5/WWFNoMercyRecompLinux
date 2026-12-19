@@ -1,0 +1,33 @@
+--- a/N64ModernRuntime/ultramodern/src/events.cpp
++++ b/N64ModernRuntime/ultramodern/src/events.cpp
+@@ -19,4 +19,5 @@
+ #include "ultramodern/rsp.hpp"
+ #include "ultramodern/renderer_context.hpp"
++#include "native60_timing.h"
+
+ static ultramodern::events::callbacks_t events_callbacks{};
+@@ -268,12 +269,16 @@
+         }
+
+-        // Queue a screen update for the graphics thread with the current VI register state.
+-        // Doing this before the VI update is equivalent to updating the screen after the previous frame's scanout finished.
+-        events_context.action_queue.enqueue(ScreenUpdateAction{
+-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() / 1000.0,
+-            events_context.vi.regs });
+-
+-        // Update VI registers and swap VI modes.
+-        events_context.vi.update_vi();
++        // With only one retrace between draws, the game can already be
++        // rebuilding the previous buffer when RT64 receives its scanout.
++        // Sample the newly latched VI before notifying the game. Keep the
++        // original scanout phase for menus and two-retrace gameplay.
++        {
++            std::lock_guard lock{ events_context.message_mutex };
++            const auto previous = events_context.vi.regs;
++            events_context.vi.update_vi();
++            events_context.action_queue.enqueue(ScreenUpdateAction{
++                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() / 1000.0,
++                nomercy::singleRetrace.load() ? events_context.vi.regs : previous });
++        }
+
+         { // [wcw] DIAGNOSTIC: 1/s health line (game frame rate + external-message backlog).

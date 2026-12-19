@@ -11,3 +11,35 @@
 +[[vk::image_format("rgba16f")]] RWTexture2D<float4> gCurrent : register(u6);
  // Shadow mode: the primary hit distance (0 = no hit), beside gCurrent.
  RWTexture2D<float> gCurrentDist : register(u13);
+@@ -498,11 +498,14 @@
+     // Heavier lights cast proportionally darker shadows, so their sampling noise shows more:
+     // each light gets samples in proportion to its preset weight (key light 2 -> twice the rays).
++    const bool steady = gParams.noiseMode == 2;
+     uint i = 0;
+     for (uint l = 0; l < lightCount; l++)
+     for (uint s = 0, samples = max(gParams.samplesPerLight, 1) * uint(clamp(round(gParams.lights[l].w), 1.0f, 4.0f)); s < samples; s++, i++) {
+-        // Area light: jittered samples on the light's panel (soft penumbrae, refined over
+-        // frames by the resolve pass).
+-        const float2 jitter = float2(sampleNoise(pixel, i * 2, uint2(0, 0)), sampleNoise(pixel, i * 2 + 1, uint2(37, 113))) - 0.5f;
+-        const float2 offset = jitter * gParams.lightSize;
++        // In Steady mode each pair samples opposite sides of this light.
++        // Use the per-light index for parity, even after a one-sample light.
++        const bool mirror = steady && ((s & 1u) != 0);
++        const uint dim = (mirror ? i - 1u : i) * 2u;
++        const float2 jitter = float2(sampleNoise(pixel, dim, uint2(0, 0)), sampleNoise(pixel, dim + 1u, uint2(37, 113))) - 0.5f;
++        const float2 offset = (mirror ? -jitter : jitter) * gParams.lightSize;
+         const float3 weight = (whiteLight(pixel) ? float3(1.0f, 1.0f, 1.0f) : gParams.lightColors[l].rgb) * (lightWeights[l] / max(weightSum, 1e-6f) / float(samples));
+         const float3 lightPos = gParams.lights[l].xyz + float3(offset.x, 0.0f, offset.y);
+@@ -605,6 +608,10 @@
+         float occluded = 0.0f;
+         for (uint a = 0; a < gParams.aoSamples; a++) {
+-            const float u = sampleNoise(pixel, 40 + a * 2, uint2(71, 29));
+-            const float v = sampleNoise(pixel, 41 + a * 2, uint2(13, 97));
++            // Cover the hemisphere within this frame when there is no temporal averaging.
++            const uint dim = steady ? 40u : 40u + a * 2u;
++            const float radial = sampleNoise(pixel, dim, uint2(71, 29));
++            const float angular = sampleNoise(pixel, dim + 1u, uint2(13, 97));
++            const float u = steady ? (float(a) + radial) / float(gParams.aoSamples) : radial;
++            const float v = steady ? frac(angular + float(a) * 0.6180339887f) : angular;
+             const float r = sqrt(u);
+             const float phi = 6.2831853f * v;

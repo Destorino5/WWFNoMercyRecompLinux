@@ -2,9 +2,9 @@
 // Run the game's joint solver and submit an extra scene after HUD setup
 // and before the normal submission. Never advance inputs, AI, hit detection, RNG or audio here.
 #include "native60.h"
+#include "native60_timing.h"
 
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -14,8 +14,8 @@
 extern "C" {
 void func_80012BE0(uint8_t*, recomp_context*); // joint angles -> local part transforms
 void func_80002268(uint8_t*, recomp_context*); // actor hierarchy -> world
-void func_800022D8(uint8_t*, recomp_context*); // projection and draw depths
-void func_80002400(uint8_t*, recomp_context*); // sort
+void func_80001E08(uint8_t*, recomp_context*); // world x camera -> clip
+void wcw_interp_process_multiply(uint32_t, uint32_t, uint32_t, const float*, const float*);
 void func_80003050(uint8_t*, recomp_context*); // synchronous handoff to the graphics scheduler
 }
 
@@ -30,7 +30,7 @@ constexpr unsigned maxDraws = (drawCount - drawOrder) / 4;
 constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
 constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
 // Only the retrace interval crosses threads. The match thread owns all pose history.
-std::atomic<bool> singleRetrace{false};
+using nomercy::singleRetrace;
 thread_local uint32_t latchedInterval = 2;
 bool submittedExtra = false;
 Clock::time_point nextTick;
@@ -54,6 +54,7 @@ using AnglesAndPosition = std::array<float, 6>;
 struct Wrestler {
     uint16_t id;
     Matrix root;
+    std::array<float, 3> pelvis;
     std::array<AnglesAndPosition, 19> pose;
 };
 struct Sample {
@@ -85,7 +86,9 @@ Sample capture(const uint8_t* ram) {
         auto& s = scene.slots[i];
         s.id = half(ram, slotIds + i * 2);
         if (s.id >= 0x8000) continue;
-        s.root = read<Matrix>(ram, actors + i * slotBytes + local);
+        const unsigned base = actors + i * slotBytes;
+        s.root = read<Matrix>(ram, base + local);
+        s.pelvis = read<decltype(s.pelvis)>(ram, base + actorBytes + world + 12 * sizeof(float));
         for (unsigned j = 0; j < s.pose.size(); ++j) {
             s.pose[j] = read<AnglesAndPosition>(ram, joints + i * poseBytes + (j + 1) * jointBytes);
         }
@@ -95,10 +98,6 @@ Sample capture(const uint8_t* ram) {
 
 // Root orientation is a scaled yaw. Retain the row lengths when turning.
 bool root_half(const Matrix& a, Matrix& b) {
-    for (unsigned j = 12; j < 15; ++j) {
-        if (std::abs(a[j] - b[j]) > 100.f) return false;
-        b[j] = (a[j] + b[j]) * .5f;
-    }
     for (unsigned j : {0u, 4u, 8u}) {
         float len2 = 0.f, sum2 = 0.f;
         for (unsigned k = j; k < j + 3; ++k) {
@@ -116,10 +115,12 @@ bool root_half(const Matrix& a, Matrix& b) {
 void sample_wrestler(uint8_t* ram, recomp_context& scratch, unsigned i,
                      const Wrestler& from, const Wrestler& to) {
     if (from.id != to.id || to.id >= 0x8000) return;
+    for (unsigned j = 0; j < 3; ++j) {
+        if (!(std::abs(from.pelvis[j] - to.pelvis[j]) <= 100.f)) return;
+    }
     Matrix root = to.root;
     if (!root_half(from.root, root)) return;
     const unsigned base = actors + i * slotBytes;
-    write(ram, base + local, root);
     for (unsigned j = 0; j < to.pose.size(); ++j) {
         const auto& a = from.pose[j];
         const auto& b = to.pose[j];
@@ -140,6 +141,17 @@ void sample_wrestler(uint8_t* ram, recomp_context& scratch, unsigned i,
     }
     scratch.r4 = i;
     func_80012BE0(ram, &scratch);
+
+    // A move can rebase the model's origin by a body length while the
+    // pelvis barely moves. Interpolating that offset separately from the
+    // turn makes the entire wrestler jump sideways for one draw. Place
+    // joint 1 at the midpoint of its two world positions instead.
+    const auto hip = read<Matrix>(ram, base + actorBytes + local);
+    for (unsigned j = 0; j < 3; ++j) {
+        const float offset = hip[12] * root[j] + hip[13] * root[4 + j] + hip[14] * root[8 + j];
+        root[12 + j] = (from.pelvis[j] + to.pelvis[j]) * .5f - offset;
+    }
+    write(ram, base + local, root);
     scratch.r4 = (int32_t)(0x80000000u + base);
     func_80002268(ram, &scratch);
 }
@@ -199,38 +211,36 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
         previous = current;
         return;
     }
-    // These routines also write cached coordinates and actor transforms. Keep
-    // the changes private to the extra draw and preserve the game's sort order.
+    // The game already finalized visibility, depth order and HUD commands.
+    // Only replace the matrix multiply from 800022D8. Running its culling
+    // pass or sorting again can change the draw list on alternate frames.
     struct Projection {
-        uint32_t object;
-        uint32_t actor;
+        unsigned actor;
         Matrix mvp;
-        std::array<uint32_t, 5> depth;
     };
     static std::array<Projection, maxDraws> projections;
+    unsigned projected = 0;
     for (unsigned i = 0; i < count; ++i) {
-        auto& entry = projections[i];
-        entry.object = read<uint32_t>(ram, drawOrder + i * 4) - 0x80000000u;
-        if (entry.object > 0x800000 - 44) {
+        const unsigned object = read<uint32_t>(ram, drawOrder + i * 4) - 0x80000000u;
+        if (object > 0x800000 - 44 || (object & 3)) {
             singleRetrace = false;
             haveHistory = false;
             return;
         }
-        entry.actor = read<uint32_t>(ram, entry.object + 4) - 0x80000000u;
-        if (entry.actor > 0x800000 - actorBytes) {
+        const unsigned actor = read<uint32_t>(ram, object + 4) - 0x80000000u;
+        if (actor > 0x800000 - actorBytes || (actor & 3)) {
             singleRetrace = false;
             haveHistory = false;
             return;
         }
-        entry.mvp = read<Matrix>(ram, entry.actor + clip);
-        entry.depth = read<decltype(entry.depth)>(ram, entry.object + 24);
+        // Match the projection guard at 8000231C, including hidden parts.
+        if (read<uint32_t>(ram, actor + 0x18) & 0x80ff0000u) continue;
+        projections[projected++] = {actor, read<Matrix>(ram, actor + clip)};
     }
     std::array<uint8_t, slotBytes * 4> savedActors;
     std::array<uint8_t, poseBytes * 4> savedJoints;
-    std::array<uint32_t, maxDraws> order;
     std::memcpy(savedActors.data(), ram + actors, savedActors.size());
     std::memcpy(savedJoints.data(), ram + joints, savedJoints.size());
-    std::memcpy(order.data(), ram + drawOrder, count * 4);
     recomp_context scratch = *ctx;
     for (unsigned i = 0; i < 4; ++i) {
         sample_wrestler(ram, scratch, i, previous.slots[i], current.slots[i]);
@@ -238,9 +248,13 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
     Matrix view;
     for (unsigned i = 0; i < 16; ++i) view[i] = (previous.vp[i] + current.vp[i]) * .5f;
     write(ram, camera, view);
-    func_800022D8(ram, &scratch);
-    scratch.r4 = 1;
-    func_80002400(ram, &scratch);
+    for (unsigned i = 0; i < projected; ++i) {
+        const uint32_t base = 0x80000000u + projections[i].actor;
+        scratch.r4 = (int32_t)(base + world);
+        scratch.r5 = (int32_t)(0x80000000u + camera);
+        scratch.r6 = (int32_t)(base + clip);
+        func_80001E08(ram, &scratch);
+    }
     submittedExtra = true;
     if (logFrames) midHash = pose_hash(ram);
     scratch.r4 = (int32_t)(0x80158eb0u + (index ^ 1u) * 8u);
@@ -248,11 +262,15 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
     write(ram, camera, current.vp);
     std::memcpy(ram + actors, savedActors.data(), savedActors.size());
     std::memcpy(ram + joints, savedJoints.data(), savedJoints.size());
-    std::memcpy(ram + drawOrder, order.data(), count * 4);
-    for (unsigned i = 0; i < count; ++i) {
+    for (unsigned i = 0; i < projected; ++i) {
         const auto& entry = projections[i];
         write(ram, entry.actor + clip, entry.mvp);
-        write(ram, entry.object + 24, entry.depth);
+        // guMtxF2L forwards RT64's model and camera by address. Restoring
+        // guest memory alone leaves the extra pose attached to the normal draw.
+        const uint32_t base = 0x80000000u + entry.actor;
+        const auto model = read<Matrix>(ram, entry.actor + world);
+        wcw_interp_process_multiply(base + clip, 0x80000000u + camera,
+                                    base + world, model.data(), current.vp.data());
     }
     previous = current;
 }

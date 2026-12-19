@@ -169,14 +169,31 @@
 +        params.aoSamples = uint32_t(envFloat(getenv("WCW_RT_AO_SAMPLES"), float(sampling.samples(ao.samples))));
          params.aoRadius = envFloat(getenv("WCW_RT_AO_RADIUS"), ao.radius);
          params.aoStrength = envFloat(getenv("WCW_RT_AO"), ao.strength);
-@@ -1250,5 +1289,5 @@
+@@ -1181,4 +1220,16 @@
+             params.aoCycleOff = WcwLogic::aoCycleOn(unixMs, aoCyclePeriodMs) ? 0u : 1u;
+         }
++        if (sampling.mode == RtUpdates::Steady) {
++            // Keep the same blue noise pattern for a given pixel. Resolve only
++            // this pose so last frame's moving occluders cannot leave a trail.
++            params.noiseMode = 2;
++            params.frameIndex = 0;
++            params.historyValid = 0;
++            params.shadowFilterRadius = std::max(params.shadowFilterRadius, 3u);
++            params.shadowStrength *= 0.80f;
++            params.characterShadowStrength *= 0.65f;
++            params.aoStrength *= 0.75f;
++            params.aoCharacterStrength *= 0.65f;
++        }
+         params.traceScale = float(traceWidth) / float(outputWidth);
+
+@@ -1250,5 +1301,5 @@
          // Same scene already traced this present with the same camera: composite that result again.
          static const bool noReuse = getenv("WCW_RT_NO_REUSE") != nullptr;
 -        if (!noReuse && (slot.tracedPresent == lastPresentId) && (memcmp(&slot.tracedViewProj, &viewProj, sizeof(viewProj)) == 0) &&
 +        if (!traceGenerated && !noReuse && passHaveTrace && (slot.tracedPresent == lastPresentId) && (memcmp(&slot.tracedViewProj, &viewProj, sizeof(viewProj)) == 0) &&
              (memcmp(slot.tracedRect, traceRect, sizeof(traceRect)) == 0) && (slot.tracedMeshes == uint32_t(meshes.size())))
          {
-@@ -1317,4 +1356,18 @@
+@@ -1317,4 +1368,19 @@
          const uint32_t rectHeight = traceRect[3] - traceRect[1];
          worker->commandList->dispatch((rectWidth + 7) / 8, (rectHeight + 7) / 8, 1);
 +        static bool firstInterpolatedTrace = true;
@@ -190,12 +207,13 @@
 +            fprintf(stderr, "[wcw rt] Vulkan trace dispatched (%ux%u, %zu meshes, quality %u).\n",
 +                rectWidth, rectHeight, meshes.size(), userQuality());
 +            fprintf(stderr, "[wcw rt] Vulkan sampling %s (shadow %u, AO %u).\n",
-+                sampling.mode == RtUpdates::Adaptive ? "Adaptive" : traceGenerated ? "Full" : "Reuse",
++                sampling.mode == RtUpdates::Adaptive ? "Adaptive" :
++                sampling.mode == RtUpdates::Steady ? "Steady" : traceGenerated ? "Full" : "Reuse",
 +                params.samplesPerLight, params.aoSamples);
 +        }
          if (timingPool != nullptr) {
              worker->commandList->writeTimestamp(timingPool.get(), StampTraceEnd);
-@@ -1356,4 +1409,5 @@
+@@ -1356,4 +1422,5 @@
              worker->commandList->setPipeline(resolvePipeline.get());
              worker->commandList->setComputePipelineLayout(resolveLayout.get());
 +            worker->commandList->setComputePushConstants(0, previousRect);

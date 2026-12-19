@@ -28,6 +28,9 @@ function(linux_patch target source)
     target_sources(${target} PRIVATE "${output}")
 endfunction()
 
+# Present the newly latched framebuffer during one-retrace match draws.
+linux_patch(ultramodern src/events.cpp)
+
 # GCC's standard library requires explicit function-pointer conversions.
 linux_patch(librecomp src/mods.cpp)
 linux_patch(librecomp src/recomp.cpp)
@@ -50,6 +53,7 @@ linux_patch(plume plume_vulkan.cpp)
 set_source_files_properties(
     "${RT64DIR}/src/gui/rt64_inspector.cpp" "${RT64DIR}/src/render/rt64_crt_filter.cpp"
     TARGET_DIRECTORY rt64 PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/linux")
+linux_patch(rt64 src/hle/rt64_workload.cpp)
 linux_patch(rt64 src/hle/rt64_workload_queue.cpp)
 linux_patch(rt64 src/render/rt64_transform_processor.cpp)
 linux_patch(rt64 src/render/rt64_wcw_raytracer.cpp)
