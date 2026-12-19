@@ -1,0 +1,63 @@
+--- a/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -531,7 +531,7 @@
+
+         static const std::string hdr_description =
+             "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
+-            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
++            "Uses HDR when the Vulkan surface supports linear scRGB. Recommended with the CRT filter: it uses the display's extra "
+             "brightness for a stronger, more authentic phosphor mask without dimming the picture."
+             "<br />"
+             "<br />"
+@@ -631,8 +631,8 @@
+                 status = "<br /><br /><recomp-color success>HDR is active.</recomp-color>";
+             }
+             else if (requested) {
+-                status = "<br /><br /><recomp-color warning>Windows HDR is off for this display, so the game is using SDR.</recomp-color> "
+-                    "Turn on \"Use HDR\" in Windows display settings, then restart the game.";
++                status = "<br /><br /><recomp-color warning>The Vulkan surface did not offer scRGB, so the game is using SDR.</recomp-color> "
++                    "Enable HDR in your compositor and restart the game.";
+             }
+
+             get_graphics_config().update_option_description(graphics::options::hdr_option, hdr_description + status);
+@@ -689,18 +689,17 @@
+                 "<br />"
+                 "<recomp-color primary>Enhanced</recomp-color> (default): widescreen, smooth motion, MSAA 4x."
+                 "<br />"
+-                "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
+-                "<br />"
+-                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
+-                "<br />"
+                 "<recomp-color primary>Custom</recomp-color>: your own mix (shown when no preset matches)."
+                 "<br />"
+                 "<br />"
+-                "Ray tracing needs an RTX-class GPU with D3D12; HDR needs Windows HDR and a game restart.",
++                "Enhanced RT and Max require DirectX ray tracing and are unavailable on Linux.",
+                 preset_options,
+                 presets::Preset::Enhanced
+             );
+             {
++                for (auto preset : {presets::Preset::EnhancedRayTracing, presets::Preset::Max}) {
++                    config.update_enum_option_disabled(graphics::options::preset, static_cast<uint32_t>(preset), true);
++                }
+                 // Custom is only ever shown, never picked: a locked value (radio_rules.h), drawn as selected when current.
+                 config.update_enum_option_disabled(graphics::options::preset, static_cast<uint32_t>(presets::Preset::Custom), true);
+                 config.add_option_change_callback(
+@@ -1016,7 +1015,7 @@
+                 "<br />"
+                 "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
+                 ray_tracing_options,
+-                enhanced.rt
++                enhanced.rt, true  // Keep the config key, hide the DirectX-only control.
+             );
+
+             config.add_enum_option(
+@@ -1029,7 +1028,7 @@
+                 "<recomp-color primary>Ultra</recomp-color> keeps Quality's look with twice the rays and traces every pixel at any resolution, for the cleanest result; "
+                 "it costs the most and suits fast GPUs.",
+                 ray_tracing_quality_options,
+-                enhanced.rt_quality
++                enhanced.rt_quality, true
+             );
+             {
+                 config.add_option_hidden_dependency(

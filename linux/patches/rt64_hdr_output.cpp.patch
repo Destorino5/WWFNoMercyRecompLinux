@@ -1,0 +1,13 @@
+--- a/rt64/src/render/rt64_hdr_output.cpp
++++ b/rt64/src/render/rt64_hdr_output.cpp
+@@ -147,6 +147,10 @@
+
+         factory->Release();
+         info.sdrWhiteNits = querySdrWhiteNits(monitor);
++#   elif defined(__linux__)
++        // When requested, let the Vulkan surface negotiate scRGB. Application::setup
++        // retries SDR if the surface cannot present that format and colour space.
++        info.hdrEnabled = true;
+ #   endif
+         if (envForced()) {
+             info.hdrEnabled = true;

@@ -1,0 +1,27 @@
+--- a/N64ModernRuntime/librecomp/src/mods.cpp
++++ b/N64ModernRuntime/librecomp/src/mods.cpp
+@@ -910,6 +910,11 @@
+                 const std::filesystem::path folder = mod_path.path();
+                 std::vector<size_t> types = folder_rules::manifestless_folder_types(folder_containers, content_filenames,
+                     [&folder](const std::string& name) { std::error_code file_ec; return std::filesystem::is_regular_file(folder / name, file_ec); });
++                // The game's bundled .akimodel collection has its own loader.
++                if (types.empty() && folder.filename() == "models" &&
++                    std::filesystem::is_regular_file(folder / ".bundled", exists_ec)) {
++                    continue;
++                }
+                 if (!types.empty()) {
+                     for (size_t type : types) {
+                         folder_content_types.emplace_back(ModContentTypeId{ .value = type });
+@@ -2258,7 +2263,11 @@
+
+     // [wcw fullconv] The port's entry prologues go with the static functions they belong to (aki-roadmap#76).
+     if (!entry_prologue_of.empty()) {
+-        std::vector<const void*> replaced(regenlist.func_ptrs.begin(), regenlist.func_ptrs.end());
++        std::vector<const void*> replaced;
++        replaced.reserve(regenlist.func_ptrs.size());
++        for (auto* func : regenlist.func_ptrs) {
++            replaced.push_back(reinterpret_cast<const void*>(func));
++        }
+         const size_t kept = entry_prologues::add_to_entry_hooks(replaced, entry_prologue_of, regenlist.entry_func_hooks);
+         if (kept != 0) {
+             fprintf(stderr, "[live recompiler] %zu regenerated function(s) keep the port's entry prologue\n", kept);

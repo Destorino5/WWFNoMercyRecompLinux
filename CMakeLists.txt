@@ -33,9 +33,19 @@ if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.24.0")
 endif()
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set(NOMERCY_GENERATED_DIR "${CMAKE_SOURCE_DIR}" CACHE PATH
+    "Directory with RecompiledFuncs and rsp/nomercy_audio.cpp")
 
 set(NMR ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime)
 set(RT64DIR ${CMAKE_SOURCE_DIR}/lib/rt64)
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # RT64, the frontend and main must agree on the SDL window handle type.
+    find_package(SDL2 2.26 CONFIG REQUIRED)
+    find_package(Threads REQUIRED)
+    option(NFD_PORTAL "Use the desktop portal for file selection" ON)
+    add_compile_definitions(RT64_SDL_WINDOW_VULKAN PLUME_SDL_VULKAN_ENABLED)
+endif()
 
 # --- RT64 (renderer) ---
 set(RT64_STATIC TRUE)
@@ -59,13 +69,13 @@ set(RECOMP_INCLUDES
 add_library(RecompiledFuncs STATIC)
 target_compile_options(RecompiledFuncs PRIVATE -Wno-everything)
 target_include_directories(RecompiledFuncs PRIVATE ${RECOMP_INCLUDES})
-file(GLOB FUNC_C_SOURCES ${CMAKE_SOURCE_DIR}/RecompiledFuncs/*.c)
+file(GLOB FUNC_C_SOURCES "${NOMERCY_GENERATED_DIR}/RecompiledFuncs/*.c")
 target_sources(RecompiledFuncs PRIVATE ${FUNC_C_SOURCES})
 
 # --- [wcw romhack] Functions the post-recompile pipeline repaired (aki-roadmap#29) ---
 # tools/romhack/list_repaired_functions.py writes RecompiledFuncs/repaired_functions.txt; the runtime warns when a
 # ROM-patch mod changes one of them (the live recompiler has none of the repairs). Regenerated when the list changes.
-set(REPAIRED_LIST ${CMAKE_SOURCE_DIR}/RecompiledFuncs/repaired_functions.txt)
+set(REPAIRED_LIST "${NOMERCY_GENERATED_DIR}/RecompiledFuncs/repaired_functions.txt")
 set(REPAIRED_CPP ${CMAKE_CURRENT_BINARY_DIR}/repaired_functions.cpp)
 set(REPAIRED_NAMES "")
 if (EXISTS ${REPAIRED_LIST})
@@ -113,6 +123,9 @@ set(DXC_GS_OPTS "${DXC_COMMON_OPTS}" "-E" "GSMain" "-T gs_6_0")
 set(DXC_RT_OPTS "${DXC_COMMON_OPTS}" "-D" "RT_SHADER" "-T" "lib_6_3" "-fspv-target-env=vulkan1.1spirv1.4" "-fspv-extension=SPV_KHR_ray_tracing" "-fspv-extension=SPV_EXT_descriptor_indexing")
 if (WIN32)
     set(DXC "${RT64DIR}/src/contrib/dxc/bin/x64/dxc.exe")
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Reuse RT64's architecture-specific Linux DXC and its library search path.
+    get_directory_property(DXC DIRECTORY "${RT64DIR}" DEFINITION DXC)
 endif()
 
 # --- SDL2 (recompui/recompinput expect sdl2_SOURCE_DIR on Windows) ---
@@ -131,6 +144,23 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/lib/RecompFrontend)
 
 # --- Main executable ---
 add_executable(NoMercyRecompiled)
+target_include_directories(NoMercyRecompiled PRIVATE "${NOMERCY_GENERATED_DIR}/RecompiledFuncs")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(linux/Dependencies.cmake)
+    target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2 Threads::Threads ${CMAKE_DL_LIBS})
+    set_target_properties(NoMercyRecompiled PROPERTIES
+        BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN/lib")
+    # Only conversion music packs use this optional decoder. Stock audio uses the RSP.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SNDFILE IMPORTED_TARGET sndfile>=1.2.0)
+    if (SNDFILE_FOUND)
+        target_link_libraries(NoMercyRecompiled PRIVATE PkgConfig::SNDFILE)
+        target_compile_definitions(NoMercyRecompiled PRIVATE NOMERCY_SNDFILE)
+    endif()
+    add_custom_command(TARGET NoMercyRecompiled POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${RT64DIR}/src/contrib/crt" "$<TARGET_FILE_DIR:NoMercyRecompiled>/crt")
+endif()
 
 # [wcw fullconv] aki-roadmap#322: the music-pack decisions (src/main/music_policy.h), built and run before the game
 # links (a failing test fails the build, like the lib forks' suites); reruns only when the test binary changes.
@@ -174,7 +204,7 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/src/game/raytracing.cpp
     ${CMAKE_SOURCE_DIR}/src/game/entry_prologues.cpp
     ${CMAKE_SOURCE_DIR}/src/ra/ra_client.cpp
-    ${CMAKE_SOURCE_DIR}/rsp/nomercy_audio.cpp
+    "${NOMERCY_GENERATED_DIR}/rsp/nomercy_audio.cpp"
 )
 
 # RetroAchievements prototype: vendored rcheevos (see src/ra/rcheevos/VENDORED.txt)

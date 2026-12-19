@@ -1,0 +1,44 @@
+--- a/rt64/src/contrib/nativefiledialog-extended/src/nfd_portal.cpp
++++ b/rt64/src/contrib/nativefiledialog-extended/src/nfd_portal.cpp
+@@ -1124,6 +1124,7 @@
+                               const nfdnfilteritem_t* filterList,
+                               nfdfiltersize_t filterCount,
+                               const nfdnchar_t* defaultPath) {
++    if (!dbus_conn) return NFD_ERROR;
+     const char* handle_token_ptr;
+     char* handle_obj_path = MakeUniqueObjectPath(&handle_token_ptr);
+     Free_Guard<char> handle_obj_path_guard(handle_obj_path);
+@@ -1206,6 +1207,7 @@
+                               nfdfiltersize_t filterCount,
+                               const nfdnchar_t* defaultPath,
+                               const nfdnchar_t* defaultName) {
++    if (!dbus_conn) return NFD_ERROR;
+     const char* handle_token_ptr;
+     char* handle_obj_path = MakeUniqueObjectPath(&handle_token_ptr);
+     Free_Guard<char> handle_obj_path_guard(handle_obj_path);
+@@ -1280,6 +1282,7 @@
+ }
+
+ nfdresult_t NFD_DBus_GetVersion(dbus_uint32_t& outVersion) {
++    if (!dbus_conn) return NFD_ERROR;
+     DBusError err;  // need a separate error object because we don't want to mess with the old one
+                     // if it's stil set
+     dbus_error_init(&err);
+@@ -1350,6 +1353,7 @@
+     dbus_conn = dbus_bus_get(DBUS_BUS_SESSION, &dbus_err);
+     if (!dbus_conn) {
+         NFDi_SetError(dbus_err.message);
++        fprintf(stderr, "No desktop file picker (%s). Use --rom <path> to load your ROM.\n", dbus_err.message);
+         return NFD_ERROR;
+     }
+     dbus_unique_name = dbus_bus_get_unique_name(dbus_conn);
+@@ -1360,7 +1364,8 @@
+     return NFD_OKAY;
+ }
+ void NFD_Quit(void) {
+-    dbus_connection_unref(dbus_conn);
++    if (dbus_conn) dbus_connection_unref(dbus_conn);
++    dbus_conn = nullptr;
+     // Note: We do not free dbus_error since NFD_Init might set it.
+     // To avoid leaking memory, the caller should explicitly call NFD_ClearError after reading the
+     // error.

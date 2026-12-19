@@ -4,6 +4,7 @@ build-cmake/
 build-coretest/
 build-msvc/
 build-*/
+__pycache__/
 out/
 *.obj
 *.o
@@ -42,6 +43,7 @@ file_to_c.exe
 *.z64
 *.n64
 *.v64
+/*.zip
 nomercy.z64
 
 # Disassembly project — generated/large; keep configs + symbol files only

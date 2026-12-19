@@ -1,8 +1,7 @@
 # Building Guide
 
-**Building is NOT required to play** — download a release zip instead (see the
-README). This guide is for contributors building from source on Windows (the beta
-is Windows-only; CI in `.github/workflows/validate.yml` runs these exact steps).
+For Linux, follow the [native Linux build and packaging instructions](linux/README.md#build-from-source).
+The steps below cover the upstream Windows toolchain and Windows CI.
 
 The pipeline has two halves:
 

@@ -1,5 +1,5 @@
 // [wcw fullconv] aki-roadmap#322: the active conversion's music pack, played by the port (see conversion_music.h).
-// Decoding: Windows Media Foundation (built into Windows: no decoder of our own, nothing shipped). It is delay-loaded
+// Decoding: libsndfile on Linux, Windows Media Foundation on Windows. The latter is delay-loaded
 // and probed first, so a Windows without it (N editions with no Media Feature Pack) still runs the game, without the
 // pack's music. Output: a second SDL audio device at 44.1 kHz, opened on the game's audio thread (where the game's own
 // device is opened too), so the music keeps its quality instead of going through the game's ~22 kHz stream; files at
@@ -26,6 +26,8 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mferror.h>
+#elif defined(NOMERCY_SNDFILE)
+#include <sndfile.h>
 #endif
 
 namespace {
@@ -110,12 +112,48 @@ struct Reader {
     }
 };
 
+#elif defined(NOMERCY_SNDFILE)
+struct Reader {
+    SNDFILE* file = nullptr;
+    int rate = 0, channels = 0;
+    ~Reader() { close(); }
+    void close() {
+        if (file) sf_close(file);
+        file = nullptr;
+    }
+    bool open(const std::filesystem::path& path) {
+        close();
+        SF_INFO info{};
+        file = sf_open(path.c_str(), SFM_READ, &info);
+        if (!file || info.samplerate <= 0 || info.channels < 1 || info.channels > 2) {
+            close();
+            return false;
+        }
+        rate = info.samplerate;
+        channels = info.channels;
+        return true;
+    }
+    bool rewind() { return sf_seek(file, 0, SEEK_SET) == 0; }
+    music_policy::Read read(std::vector<int16_t>& out) {
+        int16_t pcm[2048];
+        const auto count = sf_readf_short(file, pcm, 1024);
+        if (count <= 0) return sf_error(file) ? music_policy::Read::Error : music_policy::Read::End;
+        if (channels == 2) out.insert(out.end(), pcm, pcm + count * 2);
+        else for (sf_count_t i = 0; i < count; ++i) out.insert(out.end(), 2, pcm[i]);
+        return music_policy::Read::Data;
+    }
+};
+#endif
+
+#if defined(_WIN32) || defined(NOMERCY_SNDFILE)
 void run() {
+#ifdef _WIN32
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
         std::fprintf(stderr, "[music] Media Foundation didn't start: no pack music this session\n");
         return;
     }
+#endif
     Reader reader;
     music_policy::LoopGuard guard;
     SDL_AudioStream* conv = nullptr;          // the file's rate -> 44.1 kHz (null when it is 44.1 kHz)
@@ -189,6 +227,9 @@ void run() {
     // (no exit: the thread ends with the process, as the game's own audio does)
 }
 
+#endif
+
+#ifdef _WIN32
 // Media Foundation is delay-loaded (CMakeLists /DELAYLOAD): only call into it once both DLLs are known to load.
 bool media_foundation_present() {
     HMODULE a = LoadLibraryW(L"mfplat.dll"), b = LoadLibraryW(L"mfreadwrite.dll");
@@ -204,7 +245,7 @@ bool media_foundation_present() {
 namespace conversion_music {
 
 void init(const std::filesystem::path& music_dir) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(NOMERCY_SNDFILE)
     std::error_code ec;
     if (music_dir.empty() || !std::filesystem::is_directory(music_dir, ec)) return;
     for (auto it = std::filesystem::directory_iterator(music_dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
@@ -214,10 +255,12 @@ void init(const std::filesystem::path& music_dir) {
     }
     std::fprintf(stderr, "[music] pack %s: %zu tracks\n", path_u8(music_dir).c_str(), g_files.size());
     if (g_files.empty()) return;
+#ifdef _WIN32
     if (!media_foundation_present()) {
         std::fprintf(stderr, "[music] this Windows has no Media Foundation (an N edition without the Media Feature Pack?): no pack music\n");
         return;
     }
+#endif
     // Opened here, on the game's audio thread, like the game's own device (SDL's open isn't safe from two threads).
     SDL_AudioSpec want{}, have{};
     want.freq = kRate; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;

@@ -1,0 +1,55 @@
+# WWF No Mercy Recompiled for Linux
+
+This is the native x86-64 Linux fork of [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp).
+It runs through SDL2 and Vulkan. Bring your own **WWF No Mercy (USA) Rev 1** ROM.
+The original USA revision and other regions will fail validation.
+
+## Play on Bazzite or desktop Linux
+
+1. Extract the entire `NoMercyRecompiled-Linux-x86_64.tar.gz` archive into a writable folder such as `~/Games`. Keep the files together.
+2. In Desktop Mode, run **NoMercyRecompiled**, choose **Load ROM**, and select your `.z64`, `.n64`, `.v64` or `.zip` file. A ZIP must contain one 32 MiB ROM in one of those formats. Choose **Start Game** after import.
+3. For Gaming Mode, use Steam's **Add a Non-Steam Game** and browse to the extracted **NoMercyRecompiled** executable. Leave **Force the use of a specific Steam Play compatibility tool** unchecked. Set Launch Options to `--start` to skip the launcher once you have imported your ROM.
+4. Use a Gamepad layout in Steam Input. The D-pad moves your wrestler. Change bindings under **Controls**. Remove `--start` to get back to the launcher on the next run.
+
+If the desktop file picker is unavailable, open a terminal in the extracted directory and supply the path directly.
+
+```sh
+./NoMercyRecompiled --rom "$HOME/Downloads/WWF No Mercy (USA) (Rev 1).zip"
+./NoMercyRecompiled --start
+```
+
+The first command imports and launches the game. The second is for future sessions. You can also run the executable without arguments to open the launcher. Run `chmod +x NoMercyRecompiled` if your extractor lost its executable permission.
+
+### Saves and mods
+
+The default folder is `~/.config/NoMercyRecompiled/` or `$XDG_CONFIG_HOME/NoMercyRecompiled/`. The game keeps the validated local copy of your ROM here. Back up `saves/` before moving to another PC. User mods go in `mods/`. Use `APP_FOLDER_PATH` to choose a different directory, or create `portable.txt` beside the executable to keep everything there. Portable mode takes priority.
+
+### Graphics and sound
+
+- Use a Vulkan 1.2 driver. The Linux build uses RT64's Vulkan renderer. The upstream DirectX ray tracing modes are Windows-only.
+- HDR is experimental. Enable it in your compositor and in the game, then restart. The game requests linear scRGB and falls back to SDR on unsupported Vulkan surfaces.
+- The optional CRT filter needs `librashader.so`. It can be bundled in `lib/` or installed on the system. Game audio uses the recompiled RSP. Optional MP3 conversion packs use libsndfile 1.2 or newer with MPEG support.
+- This build uses the system SDL2 runtime (2.26+ or an SDL2 compatibility library), FreeType, D-Bus, libsndfile, libstdc++ and glibc. A desktop portal provides the file chooser. For missing libraries, run `ldd ./NoMercyRecompiled` from the game directory. A recent Linux distribution is recommended.
+- For a short diagnostic run, use `WCW_HEALTH_LOG=1 WCW_AUDIO_LOG=1 ./NoMercyRecompiled --start >nomercy.log 2>&1`. Logs can include local filenames.
+
+## Build from source
+
+Use a Git checkout with submodules. The GitHub source ZIP omits the pinned dependencies. On Debian 13 the build dependencies can be installed with these commands.
+
+```sh
+sudo apt install build-essential git clang cmake ninja-build python3 pkg-config patch \
+    libsdl2-dev libdbus-1-dev libfreetype6-dev libsndfile1-dev libvulkan-dev zstd
+git clone --recursive https://github.com/Destorino5/WWFNoMercyRecompLinux.git
+cd WWFNoMercyRecompLinux
+python3 -B linux/build.py "/path/to/your/WWF No Mercy (USA) (Rev 1).zip"
+```
+
+The script also accepts uncompressed dumps in any of the three byte orders. It verifies the big-endian SHA-1 `91cee3d096f4a76644d8b35b9aead6448909abd1` before building. It fetches the pinned N64Recomp source, builds both recompiler tools, regenerates the game and audio code locally, runs the required repairs and audits, builds the native executable and creates the player archive. Use `-j 2` on machines with limited RAM.
+
+- Run `build-linux/NoMercyRecompiled` to test the build. The distributable is `build-linux/NoMercyRecompiled-Linux-x86_64.tar.gz`.
+- The package includes the executable, project assets, controller mappings, CRT presets, notices and this guide. Keep your ROM, generated sources and saves private. The build uses a temporary ROM copy and keeps generated code under the ignored `build-linux/generated/` directory.
+- To include the optional CRT library, pass `--crt-package /path/to/librashader-0.12.1-1-x86_64.pkg.tar.zst` to the build script. Only the [Arch Linux x86-64 package](https://archive.archlinux.org/packages/l/librashader/) with SHA-256 `aa26136a93d307e42cb4c11471f74cd0277abec780063701123581d2847ef66c` is accepted. The library is [librashader 0.12.1](https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.1). See `licenses/librashader/` in bundles that include it. The DLL mentioned in `crt/NOTICE.md` is used by the Windows build.
+- The Linux patches apply to build-directory copies of the pinned submodules. The originals stay clean. After updating a submodule, check for patch failures during CMake configuration.
+- Run `python3 -B -m unittest discover -s linux` for the build helper tests. The game build also runs the upstream runtime, frontend, renderer and music tests.
+
+[Port source and issue tracker](https://github.com/Destorino5/WWFNoMercyRecompLinux) · [Upstream project](https://github.com/jessetbh/WWFNoMercyRecomp) · The port retains the upstream license in `COPYING`.

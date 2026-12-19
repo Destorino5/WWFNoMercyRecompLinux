@@ -1,4 +1,11 @@
-# WWF No Mercy: Recompiled
+# WWF No Mercy Recompiled for Linux
+
+**[Linux setup, Steam and build instructions](linux/README.md)**
+
+This fork brings [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp)
+to x86-64 Linux with SDL2 and Vulkan. Use **Load ROM** to import your own USA Rev 1 dump
+or a ZIP containing it. Add the native executable to Steam with `--start` for Gaming Mode.
+The screenshots below are from upstream.
 
 WWF No Mercy: Recompiled is a project that uses
 [N64Recomp](https://github.com/N64Recomp/N64Recomp) to **statically recompile** the
@@ -42,8 +49,8 @@ sequel, so that project is this one's closest reference.
 
 ## System Requirements
 
-Currently a **Windows** build is targeted; other operating systems may be supported
-later.
+On **Linux x86-64**, use SDL2 and Vulkan 1.2. See the [Linux guide](linux/README.md) for dependencies.
+The upstream Windows build also supports Direct3D 12.
 
 A GPU supporting Direct3D 12.0 (Shader Model 6) or Vulkan 1.2 is required. A CPU
 supporting the SSE4.1 instruction set is also required (Intel Core 2 Penryn series or
@@ -59,7 +66,7 @@ AMD Bulldozer and newer).
 * Default mappings tailored to the AKI control scheme (d-pad movement, analog taunts)
 * Flash cartridge save emulation with automatic persistence, plus rumble
 * Smoother motion (Experimental): 60 and 120 fps through frame interpolation (Settings → Graphics → Framerate)
-* Ray tracing (Experimental): real shadows from the arena lights, ambient occlusion, and a lighting rig for
+* Ray tracing (Windows only, experimental): real shadows from the arena lights, ambient occlusion, and a lighting rig for
   every arena, every entrance stage and the five backstage areas, which you can change yourself (see [Lighting](#lighting-ray-tracing)); needs D3D12 and a DirectX
   Raytracing 1.1 GPU
 * CRT filter (Experimental): Composite, S-Video, RF or RGB signal, USA or Japan TV colors, and an optional CRT Beam
@@ -83,10 +90,6 @@ What the port takes care of that emulator setups for this game often need fiddli
 * **ROM hacks without a special setup.** Many hacks run as patch mods on top of your clean ROM, switched on in
   the Mods menu, instead of needing a particular emulator version, plugin and settings (see
   [Mods and ROM Hacks](#mods-and-rom-hacks)).
-
-## Planned Features
-
-* Linux support
 
 ## FAQ
 
@@ -116,6 +119,7 @@ which shipped the infamous save-erasure bug) and other regions are **not** accep
 
 #### Where is the savefile stored?
 
+- On Linux, use `~/.config/NoMercyRecompiled/saves/` or `$XDG_CONFIG_HOME/NoMercyRecompiled/saves/`.
 - Windows: `%LOCALAPPDATA%\NoMercyRecompiled\saves\`
 
 No Mercy saves everything — game progress, unlocks ("SmackDown Mall" purchases), and
@@ -151,6 +155,8 @@ This is a beta. Known rough edges:
 Please report anything else through the issue tracker.
 
 ## Lighting (Ray Tracing)
+
+The following section applies to Windows builds with DirectX Raytracing.
 
 With Ray Tracing on, the lights come from `assets\rt_lights.json` in the game's folder (next to
 `NoMercyRecompiled.exe`; for AKI Launcher installs, the game's install folder). You can edit it with any text editor while
@@ -218,6 +224,7 @@ game puts it back).
 Copy the `.nrm` file into the game's mods folder, or use **Install Mods** in the Mods menu (or drag the file onto
 the window):
 
+- On Linux, use `~/.config/NoMercyRecompiled/mods/` or `$XDG_CONFIG_HOME/NoMercyRecompiled/mods/`.
 - Windows: `%LOCALAPPDATA%\NoMercyRecompiled\mods\` (or `mods\` next to the executable in portable mode)
 
 New mods are switched on by default. Mods are applied when the game starts, so restart after changing them. To
@@ -354,7 +361,7 @@ Known results for No Mercy:
 
 ## Building
 
-See [BUILDING.md](BUILDING.md).
+Follow the [Linux build guide](linux/README.md#build-from-source) or the [upstream Windows guide](BUILDING.md).
 
 ## Libraries Used and Projects Referenced
 

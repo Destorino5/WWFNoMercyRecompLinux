@@ -1,0 +1,23 @@
+--- a/N64ModernRuntime/librecomp/src/recomp.cpp
++++ b/N64ModernRuntime/librecomp/src/recomp.cpp
+@@ -18,2 +18,3 @@
+ #include "recomp.h"
++#include "rom_input.h"
+ #include "librecomp/stall_rules.hpp"
+@@ -353,4 +354,4 @@
+     out_file.write(reinterpret_cast<const char*>(data.data()), data.size());
+-
+-    return true;
++    out_file.close();
++    return out_file.good();
+ }
+@@ -529,3 +530,3 @@
+
+-    std::vector<uint8_t> rom_data = read_file(rom_path);
++    std::vector<uint8_t> rom_data = nomercy::read_rom(rom_path);
+
+@@ -569 +570,3 @@
+-    write_file(config_path / game_entry.stored_filename(), rom_data);
++    if (!write_file(config_path / game_entry.stored_filename(), rom_data)) {
++        return recomp::RomValidationError::FailedToOpen;
++    }

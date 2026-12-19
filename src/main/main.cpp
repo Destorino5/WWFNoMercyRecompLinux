@@ -1,8 +1,8 @@
 // Entry point for WWF No Mercy: Recompiled.
-// Minimal launcher: sets up SDL + RT64 (via recompui) + the runtime callbacks, registers
-// the game, auto-loads the ROM (no UI launcher yet), and calls recomp::start.
+// Configure SDL, RT64, input and saves, then start the launcher or a validated ROM.
 // Adapted from Bomberman Hero: Recompiled's src/main/main.cpp.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cassert>
 #include <vector>
@@ -18,7 +18,9 @@
 
 #define SDL_MAIN_HANDLED
 #include "SDL.h"
+#ifdef _WIN32
 #include "SDL_syswm.h"
+#endif
 #include "nfd.h"
 
 #include "ultramodern/ultra64.h"
@@ -201,7 +203,7 @@ std::vector<recomp::GameEntry> supported_games;
 ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) > 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) < 0) {
         exit_error("Failed to initialize SDL2: %s\n", SDL_GetError());
     }
     fprintf(stdout, "SDL Video Driver: %s\n", SDL_GetCurrentVideoDriver());
@@ -219,10 +221,10 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     if (window == nullptr) {
         exit_error("Failed to create window: %s\n", SDL_GetError());
     }
+#if defined(_WIN32)
     SDL_SysWMinfo wmInfo;
     SDL_VERSION(&wmInfo.version);
     SDL_GetWindowWMInfo(window, &wmInfo);
-#if defined(_WIN32)
     return ultramodern::renderer::WindowHandle{ wmInfo.info.win.window, GetCurrentThreadId() };
 #else
     return ultramodern::renderer::WindowHandle{ window };
@@ -499,11 +501,8 @@ size_t get_frames_remaining() {
 }
 
 // ---------------- RSP ucode (audio) ----------------
-// The audio ucode (located at runtime via the OSTask log: ucode=0x8002BD10 ->
-// ROM 0x2C910, ucode_data=0x8003A5C0 -> ROM 0x3B1C0) is recompiled by RSPRecomp
-// (rsp/revenge_audio.toml -> rsp/revenge_audio.cpp). It is NOT WT's aspMain (newer
-// revision, text 0xC54); its jump table was extracted from the ucode's own data
-// section. Never return nullptr here: that makes recomp::rsp::run_task return false,
+// RSPRecomp generates the audio implementation from rsp/nomercy_audio.toml.
+// Never return nullptr here: that makes recomp::rsp::run_task return false,
 // which task_thread_func (events.cpp) treats as FATAL (ULTRAMODERN_QUICK_EXIT). For
 // unexpected task types, hand back a no-op ucode that reports a clean RSP break so
 // the task "completes" and the game keeps running.
@@ -518,65 +517,27 @@ extern RspUcodeFunc nomercy_audio_ucode;
 // acmd opcodes/arguments can be compared against the aspMain ABI (silent-audio debug).
 static uint32_t dbg_acmd_ptr, dbg_acmd_size;
 static RspExitReason nomercy_audio_traced(uint8_t* rdram, uint32_t ucode_addr) {
-    static int n = 0;
-    if (n++ < 2 && dbg_acmd_ptr >= 0x80000000) {
-        uint32_t off = dbg_acmd_ptr - 0x80000000;
-        fprintf(stderr, "[rsp][acmd] list @0x%08X size=0x%X:\n", dbg_acmd_ptr, dbg_acmd_size);
-        for (uint32_t i = 0; i < dbg_acmd_size && i < 0x140; i += 8) {
-            uint32_t w0 = *(uint32_t*)(rdram + off + i);
-            uint32_t w1 = *(uint32_t*)(rdram + off + i + 4);
-            fprintf(stderr, "  %02X %06X %08X\n", w0 >> 24, w0 & 0xFFFFFF, w1);
-        }
-    }
-    // Opcode histogram across ALL audio tasks (printed every ~256 tasks ≈ 6s):
-    // discriminates "voice opcodes never submitted" (game-side silence) from
-    // "voice opcodes mis-executed" (ucode bug).
-    // TODO(rom): every hardcoded vram probe below (0x80104DB0.., 0x800604xx,
-    // 0x80036F54..) is WM2000's audio-pipeline layout — meaningless for No Mercy
-    // until re-derived from this ROM's disasm. Env-gated (WCW_AUDIO_LOG), harmless.
-    static uint32_t histo[16] = {};
-    if (dbg_acmd_ptr >= 0x80000000) {
-        uint32_t off = dbg_acmd_ptr - 0x80000000;
-        for (uint32_t i = 0; i < dbg_acmd_size; i += 8) {
-            histo[(*(uint32_t*)(rdram + off + i)) >> 28 == 0 ? ((*(uint32_t*)(rdram + off + i)) >> 24) & 0xF : 15]++;
-        }
-    }
-    if ((n & 0xFF) == 0) {
-        fprintf(stderr, "[rsp][acmd-histo] ");
-        for (int i = 0; i < 16; i++) if (histo[i]) fprintf(stderr, "%02X:%u ", i, histo[i]);
-        // Probe the mixer's LOADBUFF source DRAM buffers: nonzero = a CPU-side synth
-        // (or earlier RSP pass) is producing input; all-zero = the voice path is dead.
-        auto probe = [&](uint32_t addr) {
-            uint32_t s = 0;
-            for (int k = 0; k < 64; k += 4) s |= *(uint32_t*)(rdram + (addr - 0x80000000) + k);
-            return s;
-        };
-        fprintf(stderr, "| in104DB0=%08X in105850=%08X in106610=%08X\n",
-            probe(0x80104DB0), probe(0x80105850), probe(0x80106610));
-        // Voice-pipeline stage probe (stage map from the 1050.s disasm; this is how
-        // the 2026-07-07 silent-audio bug was localized — see rsp/README.md):
-        // overlay -> func_8000E55C(track) -> func_8001381C (alloc voices, handle ctr
-        // D_800604E8) -> event queue (w=D_80060508 r=D_80060504) -> handler
-        // func_80014500 (client D_800604A0 on alGlobals D_80036F54) -> alSyn* ->
-        // func_80018C24 event post -> RSP voice opcodes. Game voices at D_800604D0
-        // (count D_800604C8, stride 0x158, active = voice+4 != 0). rdram u32 loads at
-        // 4-aligned offsets return the BE word's value, so halfwords live in the
-        // high/low 16 bits of their containing word.
-        auto w32 = [&](uint32_t addr) { return *(uint32_t*)(rdram + (addr - 0x80000000)); };
-        uint32_t vcnt = w32(0x800604C8), vbase = w32(0x800604D0);
-        uint32_t active = 0, flagged = 0;
-        if (vbase >= 0x80000000 && vcnt <= 64) {
-            for (uint32_t i = 0; i < vcnt; i++) {
-                if (w32(vbase + i * 0x158 + 0x4)) active++;
-                if (w32(vbase + i * 0x158) & 1) flagged++;
+    // Only inspect this game's command list. The old WM2000 mixer addresses
+    // resolve to unrelated data in No Mercy and following them can crash the game.
+    static uint32_t n = 0, histo[16] = {};
+    const uint32_t off = dbg_acmd_ptr - 0x80000000u;
+    constexpr uint32_t memory_size = 8 * 1024 * 1024;
+    if (off < memory_size && dbg_acmd_size <= memory_size - off) {
+        if (n < 2) fprintf(stderr, "[rsp][acmd] list @0x%08X size=0x%X:\n", dbg_acmd_ptr, dbg_acmd_size);
+        for (uint32_t i = 0; i + 8 <= dbg_acmd_size; i += 8) {
+            uint32_t words[2];
+            std::memcpy(words, rdram + off + i, sizeof(words));
+            const auto opcode = words[0] >> 24;
+            ++histo[std::min(opcode, 15u)];
+            if (n < 2 && i < 0x140) {
+                fprintf(stderr, "  %02X %06X %08X\n", opcode, words[0] & 0xFFFFFF, words[1]);
             }
         }
-        uint32_t alg = w32(0x80036F54);
-        uint32_t head = alg >= 0x80000000 ? w32(alg) : 0;
-        uint32_t handler = head >= 0x80000000 ? w32(head + 0x8) : 0;
-        fprintf(stderr, "[voice] qw=%u qr=%u handles=%u track=%u hmus=%08X voices=%u act=%u flag=%u alhead=%08X handler=%08X\n",
-            w32(0x80060508), w32(0x80060504), w32(0x800604E8),
-            w32(0x80036748) >> 16, w32(0x8002EED0), vcnt, active, flagged, head, handler);
+    }
+    if ((++n & 0xFF) == 0) {
+        fprintf(stderr, "[rsp][acmd-histo] ");
+        for (int i = 0; i < 16; i++) if (histo[i]) fprintf(stderr, "%02X:%u ", i, histo[i]);
+        fprintf(stderr, "\n");
     }
     return nomercy_audio_ucode(rdram, ucode_addr);
 }
@@ -983,12 +944,12 @@ static void aki_models_list(uint8_t* rdram, recomp_context* ctx) {
         std::error_code ec;
         for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
             // Names outside ASCII can't be pack ids: skip them without converting (that throws on Windows).
-            const std::wstring wide = entry.path().filename().wstring();
-            if (std::any_of(wide.begin(), wide.end(), [](wchar_t c) { return (c < 0x20) || (c > 0x7E); })) {
+            const auto filename = entry.path().filename().native();
+            if (std::any_of(filename.begin(), filename.end(), [](auto c) { return (c < 0x20) || (c > 0x7E); })) {
                 continue;
             }
 
-            const std::string name(wide.begin(), wide.end());
+            const std::string name(filename.begin(), filename.end());
             const std::string ext = ".akimodel";
             std::error_code dir_ec;
             if (entry.is_directory(dir_ec) && (name.size() > ext.size()) && (name.compare(name.size() - ext.size(), ext.size(), ext) == 0)) {
@@ -1153,6 +1114,8 @@ static void register_texture_packs(const std::filesystem::path& app_folder, bool
 int main(int argc, char** argv) {
     bool show_console = false;
     bool dump_textures = false;
+    bool start_stored = false;
+    std::filesystem::path startup_rom;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--show-console") == 0) {
             show_console = true;
@@ -1160,8 +1123,62 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--dump-textures") == 0) {
             dump_textures = true;
         }
+        else if (strcmp(argv[i], "--rom") == 0) {
+            if (++i == argc || !*argv[i]) {
+                fprintf(stderr, "--rom requires a path to a USA Rev 1 ROM.\n");
+                return 2;
+            }
+            startup_rom = argv[i];
+        }
+        else if (strcmp(argv[i], "--start") == 0) {
+            start_stored = true;
+        }
+        else if (strcmp(argv[i], "--help") == 0) {
+#ifdef __linux__
+            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures]\n"
+                 "  --rom PATH  Start and remember a USA Rev 1 ROM (.z64, .n64, .v64 or ZIP).\n"
+                 "  --start     Start the stored ROM, or open the launcher if missing.");
+#else
+            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--show-console]\n"
+                 "  --rom PATH  Validate, remember and start a USA Rev 1 ROM.\n"
+                 "  --start     Start the stored ROM, or open the launcher if missing.");
+#endif
+            return 0;
+        }
     }
     (void)show_console;
+    if (!startup_rom.empty() && start_stored) {
+        fprintf(stderr, "Choose either --rom PATH or --start.\n");
+        return 2;
+    }
+    if (startup_rom.empty() && !start_stored) {
+        if (const char* path = getenv("WCW_AUTOBOOT")) {
+            startup_rom = (*path && strcmp(path, "1") != 0) ? path : "nomercy.z64";
+        }
+    }
+
+#ifdef __linux__
+    // Steam and desktop shortcuts may supply a different working directory.
+    // Resolve relative inputs first. RT64 and the UI look for files beside the binary.
+    if (!startup_rom.empty()) startup_rom = std::filesystem::absolute(startup_rom);
+    if (const char* path = getenv("APP_FOLDER_PATH"); path && *path) {
+        setenv("APP_FOLDER_PATH", std::filesystem::absolute(path).c_str(), 1);
+    }
+    else if (const char* config = getenv("XDG_CONFIG_HOME"); config && config[0] == '/') {
+        setenv("APP_FOLDER_PATH", (std::filesystem::path(config) / "NoMercyRecompiled").c_str(), 1);
+    }
+    else {
+        unsetenv("APP_FOLDER_PATH");
+    }
+    std::error_code location_error;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", location_error);
+    if (!location_error) std::filesystem::current_path(exe.parent_path(), location_error);
+    if (location_error || !std::filesystem::is_regular_file("assets/InterVariable.ttf")) {
+        fprintf(stderr, "Cannot find launcher assets. Extract the entire folder alongside NoMercyRecompiled.\n");
+        return 1;
+    }
+    SDL_SetHint(SDL_HINT_APP_NAME, "WWF No Mercy: Recompiled");
+#endif
 
     // Program identity. The program id names the config/save folder
     // (%LOCALAPPDATA%\NoMercyRecompiled on Windows) — keep it matched to the exe name.
@@ -1245,7 +1262,10 @@ int main(int argc, char** argv) {
     SDL_setenv("SDL_AUDIODRIVER", "wasapi", true);
 #endif
     SDL_SetMainReady();
+#ifndef __linux__
+    // On Linux, RT64 owns the desktop portal connection for the lifetime of the UI.
     NFD_Init();
+#endif
 
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     reset_audio(32000);
@@ -1300,13 +1320,17 @@ int main(int argc, char** argv) {
     supported_games.push_back(game);
     recomp::register_game(supported_games[0]);
 
-    // Config/saves/stored-ROM location: %LOCALAPPDATA%\WCWRecompiled (or next to the exe
+    // Config/saves/stored-ROM location: the platform app folder (or next to the exe
     // if a portable.txt file exists in the working dir — handled by get_app_folder_path).
     // librecomp doesn't create the folder itself, and select_rom's stored-ROM write plus
     // the json config writes all assume it exists.
     std::filesystem::path app_folder = recompui::file::get_app_folder_path();
     std::error_code app_folder_ec;
     std::filesystem::create_directories(app_folder, app_folder_ec);
+    if (app_folder_ec) {
+        fprintf(stderr, "Cannot create the save folder: %s\n", app_folder_ec.message().c_str());
+        return 1;
+    }
     recomp::register_config_path(app_folder);
     install_bundled_mods(app_folder);
     // [wcw fullconv] Codes in a conversion (AKI_CONVERSION) only run when written for this ROM revision.
@@ -1400,21 +1424,19 @@ int main(int argc, char** argv) {
 
     // ROM intake. Default: the recompui launcher menu — first run shows "Load ROM" (nfd
     // file dialog, validated against the registered hash, then stored/remembered in the
-    // config path); later runs show "Start Game" (librecomp's check_all_stored_roms, run
-    // inside recomp::start, revalidates the stored copy). WCW_AUTOBOOT=<path|1> bypasses
-    // the launcher for dev iteration (tools/cycle.ps1, capture scripts): loads the given
-    // ROM path ("1" = wcw.z64 in the working dir) and boots immediately.
+    // config path). --rom and WCW_AUTOBOOT use the same validation as the UI.
     std::u8string game_id = u8"wwf.nomercy.us";
-    const char* autoboot = getenv("WCW_AUTOBOOT");
-    if (autoboot != nullptr) {
-        std::filesystem::path autoboot_rom = (autoboot[0] != '\0' && strcmp(autoboot, "1") != 0)
-            ? std::filesystem::path(autoboot) : std::filesystem::path("nomercy.z64");
-        auto rom_err = recomp::select_rom(autoboot_rom, game_id);
+    if (!startup_rom.empty()) {
+        auto rom_err = recomp::select_rom(startup_rom, game_id);
         if (rom_err != recomp::RomValidationError::Good) {
-            exit_error("WCW_AUTOBOOT ROM validation failed (err=%d) for %ls.\n", (int)rom_err, autoboot_rom.c_str());
+            fprintf(stderr, "Cannot load USA Rev 1 ROM (error %d): %s\n", (int)rom_err,
+                    reinterpret_cast<const char*>(startup_rom.u8string().c_str()));
+            return 1;
         }
     }
-    else {
+    if (start_stored) recomp::check_all_stored_roms();
+    const bool autoboot = !startup_rom.empty() || (start_stored && recomp::is_rom_valid(game_id));
+    if (!autoboot) {
         // Launcher menu options. The Mods entry is live: librecomp already calls
         // initialize_mods() + scan_mods() unconditionally from recomp::start
         // (recomp.cpp), so the live recompiler, the mods/ folder under the config path
@@ -1494,9 +1516,9 @@ int main(int argc, char** argv) {
     ultramodern::error_handling::callbacks_t error_callbacks{ .message_box = recompui::message_box };
     ultramodern::threads::callbacks_t threads_callbacks{ .get_game_thread_name = [](const OSThread*) -> std::string { return "game"; } };
 
-    // Dev auto-boot only: kick off the game once the runtime is up. In the normal flow the
+    // Auto-boot: kick off the game once the runtime is up. In the normal flow the
     // launcher's Start Game option calls recomp::start_game from its click handler.
-    if (autoboot != nullptr) {
+    if (autoboot) {
         std::thread starter([game_id]() {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
             std::u8string gid = game_id;
@@ -1630,6 +1652,8 @@ int main(int argc, char** argv) {
         input_callbacks, gfx_callbacks, events_callbacks, error_callbacks, threads_callbacks);
     fprintf(stderr, "[wcw] recomp::start returned\n");
 
+#ifndef __linux__
     NFD_Quit();
+#endif
     return 0;
 }
