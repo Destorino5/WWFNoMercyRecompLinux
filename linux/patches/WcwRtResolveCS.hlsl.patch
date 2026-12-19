@@ -1,9 +1,53 @@
 --- a/rt64/src/shaders/WcwRtResolveCS.hlsl
 +++ b/rt64/src/shaders/WcwRtResolveCS.hlsl
-@@ -19,5 +19,5 @@
+@@ -3,5 +3,5 @@
+ //
+
+-// [wcw rt] Temporal resolve for the hybrid ray tracing shadows (D3D12 only).
++// [wcw rt] Temporal resolve for the hybrid ray tracing shadows.
+ // The trace pass samples each area light and the AO hemisphere a few times per pixel per frame; this
+ // pass filters the shadow and AO terms separately (a tight filter keeps shadow edges crisp, a wide one
+@@ -12,4 +12,7 @@
+
+ ConstantBuffer<WcwRtParams> gParams : register(b0);
++// Only this part of the history texture belongs to the previous pose.
++struct HistoryBounds { uint2 start; uint2 end; };
++[[vk::push_constant]] ConstantBuffer<HistoryBounds> gPrevious : register(b1);
+ // (shadow factor RGB, AO factor) and the hit distance (0 = no hit) from the trace pass.
+ Texture2D<float4> gCurrent : register(t1);
+@@ -19,5 +22,5 @@
  // the slot's history, which the composite reads (aki-roadmap#72). u4 is unused.
  Texture2D<float4> gHistoryIn : register(t2);
 -RWTexture2D<float4> gHistoryOut : register(u3);
 +[[vk::image_format("rgba16f")]] RWTexture2D<float4> gHistoryOut : register(u3);
 
  // A depth-aware tent filter's running sums for one term (RGB for the colored shadow term, x only for AO).
+@@ -131,14 +134,18 @@
+             const float2 prevLocal = float2(prevNdc.x * 0.5f + 0.5f, 0.5f - prevNdc.y * 0.5f);
+             const float2 prevPixel = (gParams.viewport.xy + prevLocal * gParams.viewport.zw) * gParams.traceScale;
+-            if (all(prevPixel >= 0.0f) && all(prevPixel < float2(gParams.resolution))) {
+-                float4 history = gHistoryIn[int2(prevPixel)];
+-                if (history.a < WCW_RT_HISTORY_MISS_BELOW) {
+-                    history = float4(1.0f, 1.0f, 1.0f, 1.0f);
+-                }
+-
+-                const float shadowAlpha = combined ? gParams.temporalAlpha : gParams.shadowTemporalAlpha;
+-                shadowResult = lerp(clamp(history.rgb, shadowStats.low, shadowStats.high), shadowStats.mean, shadowAlpha);
+-                if (!combined) {
+-                    aoResult = lerp(clamp(history.a, aoStats.low.x, aoStats.high.x), aoStats.mean.x, gParams.aoTemporalAlpha);
++            if (all(prevPixel >= float2(gPrevious.start)) && all(prevPixel < float2(gPrevious.end))) {
++                const float4 history = gHistoryIn[int2(prevPixel)];
++                // A newly uncovered surface has no history. Use the current filtered
++                // lighting there. Reject large changes independently for AO and shadows.
++                if (history.a >= WCW_RT_HISTORY_MISS_BELOW && all(isfinite(history))) {
++                    const float shadowAlpha = combined ? gParams.temporalAlpha : gParams.shadowTemporalAlpha;
++                    const float3 clipped = clamp(history.rgb, shadowStats.low, shadowStats.high);
++                    const float3 change = smoothstep(0.08f, 0.35f, abs(history.rgb - shadowStats.mean));
++                    shadowResult = lerp(clipped, shadowStats.mean, max(shadowAlpha, change));
++                    if (!combined) {
++                        const float aoChange = smoothstep(0.08f, 0.35f, abs(history.a - aoStats.mean.x));
++                        aoResult = lerp(clamp(history.a, aoStats.low.x, aoStats.high.x), aoStats.mean.x,
++                            max(gParams.aoTemporalAlpha, aoChange));
++                    }
+                 }
+             }

@@ -22,9 +22,16 @@
 +#include "shaders/WcwRtResolveCS.hlsl.spirv.h"
 
  namespace RT64 {
-@@ -44,4 +44,9 @@
+@@ -44,4 +44,16 @@
      static float envFloat(const char *text, float fallback) {
          return (text != nullptr) ? float(atof(text)) : fallback;
++    }
++
++    // A single game frame can produce several interpolated poses. A matching
++    // projection and triangle count do not imply matching vertex positions.
++    bool vulkanTraceEveryPose() {
++        static const bool enabled = envFloat(getenv("WCW_RT_TRACE_GENERATED"), 1.0f) != 0.0f;
++        return enabled;
 +    }
 +
 +    static std::atomic<bool> vkRayQueriesReady = false;
@@ -32,14 +39,14 @@
 +        return vkRayQueriesReady.load();
      }
 
-@@ -58,5 +63,5 @@
+@@ -58,5 +70,5 @@
          static const char *envText = getenv("WCW_RT");
          static const int forced = (envText == nullptr) ? -1 : ((atoi(envText) != 0) ? 1 : 0);
 -        return (forced >= 0) ? (forced == 1) : wcwRtUserEnabled.load();
 +        return vulkanRayTracingAvailable() && ((forced >= 0) ? (forced == 1) : wcwRtUserEnabled.load());
      }
 
-@@ -74,16 +79,16 @@
+@@ -74,16 +86,16 @@
          }
 
 -        const RenderDeviceCapabilities capabilities = device->getCapabilities();
@@ -67,21 +74,26 @@
 +
          // Trace pass: b0 params, t1 scene, t2 world positions, t3 face indices, t4 mesh index starts, u5 output,
          // u6 current factors, t7-t10 tiles/texcoords/mesh tiles, t11 world normals.
-@@ -115,5 +120,5 @@
+@@ -115,5 +127,5 @@
          traceLayout = layoutBuilder.create(device);
 
 -        std::unique_ptr<RenderShader> traceShader = device->createShader(WcwRtTraceCSBlobDXIL, std::size(WcwRtTraceCSBlobDXIL), "CSMain", RenderShaderFormat::DXIL);
 +        std::unique_ptr<RenderShader> traceShader = device->createShader(WcwRtTraceCSBlobSPIRV, std::size(WcwRtTraceCSBlobSPIRV), "CSMain", RenderShaderFormat::SPIRV);
          tracePipeline = device->createComputePipeline(RenderComputePipelineDesc(traceLayout.get(), traceShader.get(), 8, 8, 1));
 
-@@ -135,5 +140,5 @@
+@@ -131,9 +143,10 @@
+
+         layoutBuilder.begin();
++        layoutBuilder.addPushConstant(0, 0, sizeof(uint32_t) * 4, RenderShaderStageFlag::COMPUTE);
+         layoutBuilder.addDescriptorSet(resolveBuilder);
+         layoutBuilder.end();
          resolveLayout = layoutBuilder.create(device);
 
 -        std::unique_ptr<RenderShader> resolveShader = device->createShader(WcwRtResolveCSBlobDXIL, std::size(WcwRtResolveCSBlobDXIL), "CSMain", RenderShaderFormat::DXIL);
 +        std::unique_ptr<RenderShader> resolveShader = device->createShader(WcwRtResolveCSBlobSPIRV, std::size(WcwRtResolveCSBlobSPIRV), "CSMain", RenderShaderFormat::SPIRV);
          resolvePipeline = device->createComputePipeline(RenderComputePipelineDesc(resolveLayout.get(), resolveShader.get(), 8, 8, 1));
 
-@@ -151,7 +156,14 @@
+@@ -151,7 +164,14 @@
          compositeLayout = layoutBuilder.create(device);
 
 -        fullScreenVS = device->createShader(FullScreenVSBlobDXIL, std::size(FullScreenVSBlobDXIL), "VSMain", RenderShaderFormat::DXIL);
@@ -99,7 +111,16 @@
 +        fprintf(stderr, "[wcw rt] Vulkan inline ray queries ready (mode %u).\n", mode);
 
          if (getenv("WCW_GPU_LOG") != nullptr) {
-@@ -1010,4 +1022,11 @@
+@@ -765,6 +785,6 @@
+         // [wcw rt] Whether this pass traces is decided here (recordTrace did it after the build), so a pass that
+         // composites its slot's latest trace doesn't build structures it won't read (WcwLogic::buildForPass,
+-        // aki-roadmap#36). WCW_RT_TRACE_GENERATED=1 traces every displayed frame (the old cost).
+-        static const bool traceGenerated = getenv("WCW_RT_TRACE_GENERATED") != nullptr;
++        // aki-roadmap#36). WCW_RT_TRACE_GENERATED=0 opts into stale lighting on generated frames.
++        const bool traceGenerated = vulkanTraceEveryPose();
+         passTriangleCounts.clear();
+         for (const RenderBottomLevelASMesh &mesh : meshes) {
+@@ -1010,4 +1030,11 @@
              pipelineDesc.renderTargetBlend[0].renderTargetWriteMask = uint8_t(RenderColorWriteEnable::RED) | uint8_t(RenderColorWriteEnable::GREEN) | uint8_t(RenderColorWriteEnable::BLUE);
              compositePipeline = device->createGraphicsPipeline(pipelineDesc);
 +            if (!static_cast<plume::VulkanGraphicsPipeline *>(compositePipeline.get())->vk) {
@@ -111,9 +132,40 @@
 +            }
          }
 
-@@ -1317,4 +1336,10 @@
+@@ -1015,5 +1042,5 @@
+         // decision (and the pass's signature and darkening choice) was made in recordBuild, which skipped the build
+         // for it (WcwLogic::buildForPass).
+-        static const bool traceGenerated = getenv("WCW_RT_TRACE_GENERATED") != nullptr;
++        const bool traceGenerated = vulkanTraceEveryPose();
+         const uint64_t signature = passSignatureValue;
+         const bool darkenMisses = passDarkens;
+@@ -1144,5 +1171,10 @@
+         params.frameIndex = frameIndex++;
+         params.prevViewProj = slot.prevViewProj;
+-        params.historyValid = slot.historyValid ? 1 : 0;
++        // Don't carry a previous scene through cuts, invalidated slots or
++        // changed mesh sets. Interpolated poses can share a present ID.
++        const bool recent = slot.tracedPresent <= lastPresentId && lastPresentId - slot.tracedPresent <= 1;
++        params.historyValid = slot.historyValid && passHaveTrace && recent ? 1 : 0;
++        uint32_t previousRect[4];
++        memcpy(previousRect, slot.tracedRect, sizeof(previousRect));
+         params.samplesPerLight = std::max(uint32_t(envFloat(getenv("WCW_RT_SAMPLES"), float(presetSamples))), 1u);
+         // Ambient occlusion: the quality level's look and rays (WcwLogic::aoSettings), each overridable from the environment.
+@@ -1250,5 +1282,5 @@
+         // Same scene already traced this present with the same camera: composite that result again.
+         static const bool noReuse = getenv("WCW_RT_NO_REUSE") != nullptr;
+-        if (!noReuse && (slot.tracedPresent == lastPresentId) && (memcmp(&slot.tracedViewProj, &viewProj, sizeof(viewProj)) == 0) &&
++        if (!traceGenerated && !noReuse && passHaveTrace && (slot.tracedPresent == lastPresentId) && (memcmp(&slot.tracedViewProj, &viewProj, sizeof(viewProj)) == 0) &&
+             (memcmp(slot.tracedRect, traceRect, sizeof(traceRect)) == 0) && (slot.tracedMeshes == uint32_t(meshes.size())))
+         {
+@@ -1317,4 +1349,15 @@
          const uint32_t rectHeight = traceRect[3] - traceRect[1];
          worker->commandList->dispatch((rectWidth + 7) / 8, (rectHeight + 7) / 8, 1);
++        static bool firstInterpolatedTrace = true;
++        if (firstInterpolatedTrace && generatedRender && getenv("WCW_RT_LOG")) {
++            firstInterpolatedTrace = false;
++            fprintf(stderr, "[wcw rt] Vulkan interpolated pose traced (per-pose %s).\n", traceGenerated ? "on" : "off");
++        }
 +        static bool firstTrace = true;
 +        if (firstTrace) {
 +            firstTrace = false;
@@ -122,3 +174,9 @@
 +        }
          if (timingPool != nullptr) {
              worker->commandList->writeTimestamp(timingPool.get(), StampTraceEnd);
+@@ -1356,4 +1399,5 @@
+             worker->commandList->setPipeline(resolvePipeline.get());
+             worker->commandList->setComputePipelineLayout(resolveLayout.get());
++            worker->commandList->setComputePushConstants(0, previousRect);
+             worker->commandList->setComputeDescriptorSet(resolveSet.get(), 0);
+             worker->commandList->dispatch((rectWidth + 7) / 8, (rectHeight + 7) / 8, 1);

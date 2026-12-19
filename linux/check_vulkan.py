@@ -12,7 +12,7 @@ import tempfile
 def check(binary, rom, duration, profile, enabled):
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith(("WCW_RT", "WCW_SETTINGS_STRESS", "WCW_VPADS")) or key == "AKI_CONVERSION":
+        if key.startswith(("WCW_RT", "WCW_HDR", "WCW_SETTINGS_STRESS", "WCW_VPADS")) or key == "AKI_CONVERSION":
             del env[key]
     env.update(APP_FOLDER_PATH=str(profile), WCW_QUIT_AFTER=str(duration), WCW_RT_LOG="1")
     if not enabled:
@@ -23,14 +23,20 @@ def check(binary, rom, duration, profile, enabled):
                             stderr=subprocess.STDOUT, text=True, errors="replace", timeout=duration + 90)
     log = result.stdout
     for line in log.splitlines():
-        if line.startswith(("[wcw rt] Vulkan", "Device Name:", "[wcw rt] venue:", "Validation Error:")):
+        if line.startswith(("[linux graphics]", "[wcw rt] Vulkan", "Device Name:", "[wcw rt] venue:", "Validation Error:")):
             print(mode, line)
     if result.returncode or "recomp::start returned" not in log or "Validation Error:" in log:
         raise RuntimeError(mode + " failed.\n" + log[:1800] + "\n" + log[-900:])
     dispatched = "Vulkan trace dispatched" in log
+    if "Vulkan output=SDR, HDR requested=no" not in log:
+        raise RuntimeError(mode + " did not preserve the saved SDR output.")
+    if "StorageImage-FormatMismatch" in log:
+        raise RuntimeError(mode + " used an incompatible Vulkan image or buffer view.")
     if enabled:
         if not dispatched or "[wcw rt] build #" not in log or "quality 1)" not in log:
             raise RuntimeError("The saved Enhanced RT preset did not trace the scene at Balanced quality.")
+        if "lighting=ray tracing (every pose)" not in log:
+            raise RuntimeError("The default Vulkan path reused old lighting.")
     elif dispatched or "Vulkan ray queries disabled by WCW_RT=0" not in log:
         raise RuntimeError("Raster override failed.")
 
@@ -50,6 +56,10 @@ def main():
         parser.error("Allow at least 10 seconds for each run.")
     with tempfile.TemporaryDirectory(prefix="nomercy-vulkan-") as directory:
         profile = Path(directory)
+        env = dict(os.environ, APP_FOLDER_PATH=str(profile))
+        actual = subprocess.check_output([binary, "--config-dir"], env=env, cwd=profile, text=True)
+        if Path(actual.strip()) != profile:
+            raise RuntimeError("The test profile did not resolve to the temporary directory.")
         (profile / "mod_config").mkdir()
         (profile / "mod_config/aki_quickmatch.json").write_text(json.dumps({
             "mod_id": "aki_quickmatch", "mod_version": "0.1.0",

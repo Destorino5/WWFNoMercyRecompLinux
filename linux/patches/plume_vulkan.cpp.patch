@@ -206,7 +206,10 @@
 +        if (accelerationFound) {
              accelerationStructureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
              accelerationStructureFeatures.pNext = featuresChain;
-@@ -3928,4 +3981,11 @@
+@@ -3926,6 +3979,14 @@
+         deviceFeatures.pNext = featuresChain;
+         vkGetPhysicalDeviceFeatures2(physicalDevice, &deviceFeatures);
++        storageWriteWithoutFormat = deviceFeatures.features.shaderStorageImageWriteWithoutFormat;
 
          // Check for properties.
 +        if (accelerationFound) {
@@ -218,7 +221,7 @@
 +        }
          if (rayTracingFound) {
              rtPipelineProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
-@@ -3949,14 +4009,22 @@
+@@ -3949,14 +4010,22 @@
          // Build the device creation chain.
          void *createDeviceChain = nullptr;
 -        const bool rayTracingSupported = rayTracingPipelineFeatures.rayTracingPipeline && accelerationStructureFeatures.accelerationStructure;
@@ -245,14 +248,14 @@
 -        const bool descriptorIndexingSupported = indexingFeatures.descriptorBindingPartiallyBound && indexingFeatures.descriptorBindingVariableDescriptorCount && indexingFeatures.runtimeDescriptorArray;
          if (descriptorIndexingSupported) {
              indexingFeatures.pNext = createDeviceChain;
-@@ -4147,5 +4215,5 @@
+@@ -4147,5 +4216,5 @@
          // Fill capabilities.
          capabilities.geometryShader = deviceFeatures.features.geometryShader;
 -        capabilities.raytracing = rayTracingSupported;
 +        capabilities.raytracing = rayPipeline || inlineRayQueries;
          capabilities.raytracingStateUpdate = false;
          capabilities.sampleLocations = (sampleLocationProperties.sampleLocationSampleCounts != 0);
-@@ -4258,6 +4326,8 @@
+@@ -4258,6 +4327,8 @@
          geometryPrimitiveCounts.resize(meshCount);
 
 -        buildInfo.buildData.resize(sizeof(VkAccelerationStructureGeometryKHR) * meshCount);
@@ -262,20 +265,20 @@
 +        auto *ranges = reinterpret_cast<VkAccelerationStructureBuildRangeInfoKHR *>(geometries + meshCount);
          for (uint32_t i = 0; i < meshCount; i++) {
              const RenderBottomLevelASMesh &mesh = meshes[i];
-@@ -4302,4 +4372,5 @@
+@@ -4302,4 +4373,5 @@
              }
 
 +            ranges[i] = { geometryPrimitiveCounts[i], 0, 0, 0 };
              primitiveCount += geometryPrimitiveCounts[i];
          }
-@@ -4321,5 +4392,5 @@
+@@ -4321,5 +4393,5 @@
          buildInfo.preferFastBuild = preferFastBuild;
          buildInfo.preferFastTrace = preferFastTrace;
 -        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, AccelerationStructureBufferAlignment);
 +        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, uint64_t(accelerationProperties.minAccelerationStructureScratchOffsetAlignment));
          buildInfo.accelerationStructureSize = roundUp(buildSizesInfo.accelerationStructureSize, AccelerationStructureBufferAlignment);
      }
-@@ -4344,8 +4415,6 @@
+@@ -4344,8 +4416,6 @@
              memcpy(bufferInstance.transform.matrix, instance.transform.m, sizeof(bufferInstance.transform.matrix));
 
 -            VkBufferDeviceAddressInfo blasAddressInfo = {};
@@ -286,7 +289,7 @@
 +            bufferInstance.accelerationStructureReference = interfaceBottomLevelAS->blasAddress;
          }
 
-@@ -4373,5 +4442,5 @@
+@@ -4373,5 +4443,5 @@
          buildInfo.preferFastBuild = preferFastBuild;
          buildInfo.preferFastTrace = preferFastTrace;
 -        buildInfo.scratchSize = roundUp(buildSizesInfo.buildScratchSize, AccelerationStructureBufferAlignment);

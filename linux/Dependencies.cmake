@@ -39,6 +39,10 @@ endif()
 # Vulkan can present scRGB on supporting compositors.
 linux_patch(rt64 src/render/rt64_hdr_output.cpp)
 linux_patch(recompui src/config/ui_config_tab_graphics.cpp)
+linux_patch(recompui src/config/ui_config_option.cpp)
+linux_patch(recompui src/config/ui_config_page_options_menu.cpp)
+linux_patch(recompui src/elements/ui_radio.cpp)
+linux_patch(recompui src/elements/ui_modal.cpp)
 
 # Use a single Vulkan backend header for Plume and both direct RT64 consumers.
 linux_patch_file(plume plume_vulkan.h vk_header)
@@ -47,6 +51,7 @@ set_source_files_properties(
     "${RT64DIR}/src/gui/rt64_inspector.cpp" "${RT64DIR}/src/render/rt64_crt_filter.cpp"
     TARGET_DIRECTORY rt64 PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/linux")
 linux_patch(rt64 src/render/rt64_wcw_raytracer.cpp)
+linux_patch(rt64 src/render/rt64_shader_library.cpp)
 
 # Only the two AKI compute passes need Shader Model 6.5. The rest of RT64
 # keeps its original SPIR-V target. Reuse the pinned DXC and file_to_c.
@@ -59,8 +64,20 @@ function(linux_rt_shader name)
 endfunction()
 linux_rt_shader(WcwRtTraceCS)
 linux_rt_shader(WcwRtResolveCS)
+# Match the two framebuffer views RT64 binds to a single pixel texture.
+# Keep the upstream -O0 workaround for the N64 endian conversion.
+function(linux_fb_shader name)
+    linux_patch_file(rt64 "src/shaders/${name}.hlsl" input)
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/Linux${name}.hlsl")
+    build_shader_spirv_impl(rt64 "${input}" "Linux${name}" "${output}"
+        ${DXC_COMMON_OPTS} "-I${RT64DIR}/src/shaders" -E CSMain -T cs_6_0 -O0)
+endfunction()
+linux_fb_shader(FbReadAnyFullCS)
+linux_fb_shader(FbReadAnyChangesCS)
 # The custom commands live in this directory, whereas rt64 is a subdirectory target.
 add_custom_target(linux_rt_shaders DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/LinuxFbReadAnyFullCS.hlsl.spirv.c"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/LinuxFbReadAnyChangesCS.hlsl.spirv.c"
     "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtTraceCS.hlsl.spirv.c"
     "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtResolveCS.hlsl.spirv.c")
 add_dependencies(rt64 linux_rt_shaders)

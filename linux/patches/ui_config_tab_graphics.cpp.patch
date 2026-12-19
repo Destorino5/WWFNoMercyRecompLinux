@@ -6,7 +6,66 @@
 +#include "vulkan_rt.h"
  #include "render/rt64_wcw_texture_edges.h"
 
-@@ -507,4 +508,14 @@
+@@ -371,5 +372,4 @@
+                 graphics::options::crt_filter_option, graphics::options::crt_signal_option,
+                 graphics::options::rt_option, graphics::options::rt_quality_option,
+-                graphics::options::hdr_option, graphics::options::hdr_picture,
+             };
+             return ids;
+@@ -393,11 +393,26 @@
+             settings.rt = get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option, change_context);
+             settings.rt_quality = get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option, change_context);
+-            settings.hdr = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option, change_context);
+-            settings.hdr_picture = get_graphics_enum_value<HdrPictureOption>(graphics::options::hdr_picture, change_context);
+             return settings;
+         }
+
++        // Linux display output is independent of rendering presets. Use each
++        // candidate's own HDR fields when comparing against the shared rules.
++        static presets::Preset rendering_preset(OptionChangeContext change_context) {
++            auto settings = preset_settings(change_context);
++            const auto limits = preset_limits();
++            for (auto preset : {presets::Preset::Authentic, presets::Preset::Enhanced,
++                                presets::Preset::EnhancedRayTracing, presets::Preset::Max}) {
++                const auto defaults = presets::settings_for(preset, limits).value();
++                settings.hdr = defaults.hdr;
++                settings.hdr_picture = defaults.hdr_picture;
++                if (presets::matches(preset, settings, limits)) {
++                    return preset;
++                }
++            }
++            return presets::Preset::Custom;
++        }
++
+         // Picking a preset sets its options in the menu through set_option_value, like any change; Apply keeps them.
+-        // Sub-options of something the preset turns off (CRT signal, RT quality, HDR picture) keep the player's choice.
++        // Sub-options of something the preset turns off (CRT signal, RT quality) keep the player's choice.
+         static void stage_preset(presets::Preset preset) {
+             const presets::Limits limits = preset_limits();
+@@ -421,8 +436,4 @@
+             if (settings->rt == RayTracingOption::On) {
+                 config.update_option_value(graphics::options::rt_quality_option, static_cast<uint32_t>(settings->rt_quality));
+-            }
+-            config.update_option_value(graphics::options::hdr_option, static_cast<uint32_t>(settings->hdr));
+-            if (settings->hdr == HdrOption::On) {
+-                config.update_option_value(graphics::options::hdr_picture, static_cast<uint32_t>(settings->hdr_picture));
+             }
+             syncing_preset = false;
+@@ -437,5 +448,5 @@
+             }
+
+-            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Temporary), preset_limits());
++            const presets::Preset matched = rendering_preset(OptionChangeContext::Temporary);
+             if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset, OptionChangeContext::Temporary)) {
+                 syncing_preset = true;
+@@ -448,5 +459,5 @@
+         // the file can be edited by hand), through the same set/apply calls as the fullscreen toggle.
+         static void reconcile_saved_preset() {
+-            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Permanent), preset_limits());
++            const presets::Preset matched = rendering_preset(OptionChangeContext::Permanent);
+             if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
+                 syncing_preset = true;
+@@ -507,4 +518,14 @@
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
 +            // Called after RT64 creates the Vulkan device and its renderer.
@@ -21,14 +80,33 @@
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
-@@ -532,5 +543,5 @@
+@@ -532,6 +553,6 @@
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
 -            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
-+            "Uses HDR when the Vulkan surface supports linear scRGB. Recommended with the CRT filter: it uses the display's extra "
-             "brightness for a stronger, more authentic phosphor mask without dimming the picture."
+-            "brightness for a stronger, more authentic phosphor mask without dimming the picture."
++            "Requires a Vulkan surface that supports linear scRGB. Turn this off if highlights look grey. "
++            "Graphics presets keep your HDR choice."
              "<br />"
-@@ -632,6 +643,6 @@
+             "<br />"
+@@ -627,11 +648,22 @@
+
+         void graphics::update_hdr_status(bool requested, bool active) {
++            // This reflects the live swap chain, which can differ from the saved option until restart.
++            const char *output = active ? "HDR (scRGB)" : "SDR";
++            get_graphics_config().update_option_enum_details(graphics::options::hdr_option,
++                std::string("Active: ") + output);
++            const char *lighting = !RT64::WcwRaytracer::active() ? "raster" :
++                (RT64::vulkanTraceEveryPose() ? "ray tracing (every pose)" : "ray tracing (reuse)");
++            fprintf(stderr, "[linux graphics] Vulkan output=%s, HDR requested=%s, lighting=%s.\n",
++                output, requested ? "yes" : "no", lighting);
+             std::string status;
+-            if (active) {
++            if (const char *overrideValue = getenv("WCW_HDR"); overrideValue && std::string_view(overrideValue) == "0") {
++                status = "<br /><br /><recomp-color warning>SDR forced for this session by WCW_HDR=0.</recomp-color>";
++            }
++            else if (active) {
+                 status = "<br /><br /><recomp-color success>HDR is active.</recomp-color>";
              }
              else if (requested) {
 -                status = "<br /><br /><recomp-color warning>Windows HDR is off for this display, so the game is using SDR.</recomp-color> "
@@ -37,14 +115,27 @@
 +                    "Enable HDR in your compositor and restart the game.";
              }
 
-@@ -697,5 +708,5 @@
+@@ -692,10 +724,10 @@
+                 "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
+                 "<br />"
+-                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
++                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing and smooth motion."
+                 "<br />"
+                 "<recomp-color primary>Custom</recomp-color>: your own mix (shown when no preset matches)."
                  "<br />"
                  "<br />"
 -                "Ray tracing needs an RTX-class GPU with D3D12; HDR needs Windows HDR and a game restart.",
-+                "Ray tracing needs Vulkan ray queries. HDR needs an scRGB surface and a game restart.",
++                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
                  preset_options,
                  presets::Preset::Enhanced
-@@ -1015,5 +1026,5 @@
+@@ -964,5 +996,5 @@
+             config.add_enum_option(
+                 graphics::options::hdr_option,
+-                "HDR (Experimental)",
++                "HDR output (restart required)",
+                 hdr_description,
+                 hdr_options,
+@@ -1015,5 +1047,5 @@
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",

@@ -1,0 +1,58 @@
+--- a/RecompFrontend/recompui/src/config/ui_config_option.cpp
++++ b/RecompFrontend/recompui/src/config/ui_config_option.cpp
+@@ -111,11 +111,9 @@
+     ContextId context = recompui::get_current_context();
+     Element *wrapper = context.create_element<Element>(this, 0, "div", false);
+     wrapper->set_display(Display::Flex);
+-    wrapper->set_flex_direction(FlexDirection::Row);
+-    wrapper->set_align_items(AlignItems::Center);
+-    wrapper->set_justify_content(JustifyContent::FlexStart);
++    wrapper->set_flex_direction(FlexDirection::Column);
++    wrapper->set_align_items(AlignItems::FlexStart);
+     wrapper->set_width(100.0f, Unit::Percent);
+-    wrapper->set_gap(12.0f);
+
+     // Negates the extra padding that radio tabs automatically add.
+     name_label->set_margin_bottom(4.0f);
+@@ -134,11 +132,40 @@
+     });
+
+     details_label = context.create_element<Label>(wrapper, "", theme::Typography::LabelXS);
+-    details_label->set_color(theme::color::Primary);
++    details_label->set_color(theme::color::PrimaryL);
+
+     auto &enum_opt = config->get_option_config<recomp::config::ConfigOptionEnum>(this->option_index);
++    // A single row of shrinking radio buttons can be narrower than the words
++    // inside it. Keep short choices inline and give larger sets a wrapping grid.
++    size_t letters = 0;
++    for (const auto &option : enum_opt.options) {
++        letters += option.name.size();
++    }
++    const bool grid = enum_opt.options.size() >= 6 || letters > 48;
++    radio->set_width(100.0f, Unit::Percent);
++    radio->set_flex_wrap(FlexWrap::Wrap);
++    radio->set_align_items(AlignItems::Stretch);
++    radio->set_gap(8.0f);
++    if (grid) {
++        radio->set_as_navigation_container(NavigationType::Auto);
++        name_label->set_margin_bottom(10.0f);
++    }
+     for (uint32_t i = 0; i < enum_opt.options.size(); i++) {
+         radio->add_option(enum_opt.options[i].name);
++        auto *choice = radio->get_option_element(i);
++        choice->set_flex_shrink(0.0f);
++        choice->set_text_align(TextAlign::Center);
++        choice->set_text_transform(TextTransform::None);
++        const float width = grid || enum_opt.options.size() == 4 ? 23.5f : 31.5f;
++        choice->set_width(width, Unit::Percent);
++        choice->set_min_width(grid ? 193.0f : 100.0f);
++        if (grid) {
++            choice->set_padding_left(6.0f);
++            choice->set_padding_right(6.0f);
++            choice->set_border_radius(5.0f);
++            choice->set_padding_top(7.0f);
++            choice->set_padding_bottom(5.0f);
++        }
+     }
+
+     update_value();

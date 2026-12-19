@@ -1,0 +1,91 @@
+--- a/rt64/src/render/rt64_shader_library.cpp
++++ b/rt64/src/render/rt64_shader_library.cpp
+@@ -3,5 +3,7 @@
+ //
+
++#include "plume_vulkan.h"
+ #include "rt64_shader_library.h"
++#include "vulkan_formats.h"
+
+ #include "common/rt64_common.h"
+@@ -12,6 +14,6 @@
+ #include "shaders/FbChangesDrawColorPS.hlsl.spirv.h"
+ #include "shaders/FbChangesDrawDepthPS.hlsl.spirv.h"
+-#include "shaders/FbReadAnyChangesCS.hlsl.spirv.h"
+-#include "shaders/FbReadAnyFullCS.hlsl.spirv.h"
++#include "shaders/LinuxFbReadAnyChangesCS.hlsl.spirv.h"
++#include "shaders/LinuxFbReadAnyFullCS.hlsl.spirv.h"
+ #include "shaders/FbReinterpretCS.hlsl.spirv.h"
+ #include "shaders/FbWriteColorCS.hlsl.spirv.h"
+@@ -60,6 +62,6 @@
+ #   include "shaders/FbChangesDrawColorPS.hlsl.dxil.h"
+ #   include "shaders/FbChangesDrawDepthPS.hlsl.dxil.h"
+-#   include "shaders/FbReadAnyChangesCS.hlsl.dxil.h"
+-#   include "shaders/FbReadAnyFullCS.hlsl.dxil.h"
++#   include "shaders/LinuxFbReadAnyChangesCS.hlsl.dxil.h"
++#   include "shaders/LinuxFbReadAnyFullCS.hlsl.dxil.h"
+ #   include "shaders/FbReinterpretCS.hlsl.dxil.h"
+ #   include "shaders/FbWriteColorCS.hlsl.dxil.h"
+@@ -107,6 +109,6 @@
+ #   include "shaders/FbChangesDrawColorPS.hlsl.metal.h"
+ #   include "shaders/FbChangesDrawDepthPS.hlsl.metal.h"
+-#   include "shaders/FbReadAnyChangesCS.hlsl.metal.h"
+-#   include "shaders/FbReadAnyFullCS.hlsl.metal.h"
++#   include "shaders/LinuxFbReadAnyChangesCS.hlsl.metal.h"
++#   include "shaders/LinuxFbReadAnyFullCS.hlsl.metal.h"
+ #   include "shaders/FbReinterpretCS.hlsl.metal.h"
+ #   include "shaders/FbWriteColorCS.hlsl.metal.h"
+@@ -387,8 +389,8 @@
+             fbReadAnyFull.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> anyChangesShader = device->createShader(CREATE_SHADER_INPUTS(FbReadAnyChangesCSBlobDXIL, FbReadAnyChangesCSBlobSPIRV, FbReadAnyChangesCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> anyChangesShader = createViewFormatShader(device, LinuxFbReadAnyChangesCSBlobSPIRV);
+             fbReadAnyChanges.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbReadAnyChanges.pipelineLayout.get(), anyChangesShader.get(), 8, 8, 1));
+
+-            std::unique_ptr<RenderShader> fullShader = device->createShader(CREATE_SHADER_INPUTS(FbReadAnyFullCSBlobDXIL, FbReadAnyFullCSBlobSPIRV, FbReadAnyFullCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> fullShader = createViewFormatShader(device, LinuxFbReadAnyFullCSBlobSPIRV);
+             fbReadAnyFull.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbReadAnyFull.pipelineLayout.get(), fullShader.get(), 8, 8, 1));
+         }
+@@ -421,11 +423,11 @@
+             fbWriteDepthMS.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> colorShader = device->createShader(CREATE_SHADER_INPUTS(FbWriteColorCSBlobDXIL, FbWriteColorCSBlobSPIRV, FbWriteColorCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> colorShader = createViewFormatShader(device, FbWriteColorCSBlobSPIRV);
+             fbWriteColor.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbWriteColor.pipelineLayout.get(), colorShader.get(), 8, 8, 1));
+
+-            std::unique_ptr<RenderShader> depthShader = device->createShader(CREATE_SHADER_INPUTS(FbWriteDepthCSBlobDXIL, FbWriteDepthCSBlobSPIRV, FbWriteDepthCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> depthShader = createViewFormatShader(device, FbWriteDepthCSBlobSPIRV);
+             fbWriteDepth.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbWriteDepth.pipelineLayout.get(), depthShader.get(), 8, 8, 1));
+
+-            std::unique_ptr<RenderShader> depthShaderMS = device->createShader(CREATE_SHADER_INPUTS(FbWriteDepthCSMSBlobDXIL, FbWriteDepthCSMSBlobSPIRV, FbWriteDepthCSMSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> depthShaderMS = createViewFormatShader(device, FbWriteDepthCSMSBlobSPIRV);
+             fbWriteDepthMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbWriteDepthMS.pipelineLayout.get(), depthShaderMS.get(), 8, 8, 1));
+         }
+@@ -509,5 +511,5 @@
+             rspModify.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> computeShader = device->createShader(CREATE_SHADER_INPUTS(RSPModifyCSBlobDXIL, RSPModifyCSBlobSPIRV, RSPModifyCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> computeShader = createViewFormatShader(device, RSPModifyCSBlobSPIRV);
+             RenderComputePipelineDesc pipelineDesc(rspModify.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
+             rspModify.pipeline = device->createComputePipeline(pipelineDesc);
+@@ -523,5 +525,5 @@
+             rspProcess.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> computeShader = device->createShader(CREATE_SHADER_INPUTS(RSPProcessCSBlobDXIL, RSPProcessCSBlobSPIRV, RSPProcessCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> computeShader = createViewFormatShader(device, RSPProcessCSBlobSPIRV);
+             RenderComputePipelineDesc pipelineDesc(rspProcess.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
+             rspProcess.pipeline = device->createComputePipeline(pipelineDesc);
+@@ -551,5 +553,5 @@
+             rspWorld.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> computeShader = device->createShader(CREATE_SHADER_INPUTS(RSPWorldCSBlobDXIL, RSPWorldCSBlobSPIRV, RSPWorldCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> computeShader = createViewFormatShader(device, RSPWorldCSBlobSPIRV);
+             RenderComputePipelineDesc pipelineDesc(rspWorld.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
+             rspWorld.pipeline = device->createComputePipeline(pipelineDesc);
+@@ -585,5 +587,5 @@
+             textureDecode.pipelineLayout = layoutBuilder.create(device);
+
+-            std::unique_ptr<RenderShader> computeShader = device->createShader(CREATE_SHADER_INPUTS(TextureDecodeCSBlobDXIL, TextureDecodeCSBlobSPIRV, TextureDecodeCSBlobMSL, "CSMain", shaderFormat));
++            std::unique_ptr<RenderShader> computeShader = createViewFormatShader(device, TextureDecodeCSBlobSPIRV);
+             RenderComputePipelineDesc pipelineDesc(textureDecode.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
+             textureDecode.pipeline = device->createComputePipeline(pipelineDesc);

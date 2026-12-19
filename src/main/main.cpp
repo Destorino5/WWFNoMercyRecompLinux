@@ -1111,7 +1111,52 @@ static void register_texture_packs(const std::filesystem::path& app_folder, bool
     }
 }
 
+#ifdef __linux__
+// The config reader falls back to graphics.json.bak. Keep both generations
+// together outside the loader's search path, including after repeated resets.
+static bool reset_graphics_files(const std::filesystem::path& folder) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> files;
+    for (const char* name : {"graphics.json", "graphics.json.bak"}) {
+        const auto file = folder / name;
+        std::error_code ec;
+        const auto state = fs::symlink_status(file, ec);
+        if (state.type() == fs::file_type::not_found) continue;
+        if (ec || !fs::is_regular_file(state)) {
+            fprintf(stderr, "Cannot safely move %s. Graphics settings unchanged.\n", file.c_str());
+            return false;
+        }
+        files.push_back(file);
+    }
+    if (files.empty()) return true;
+    std::string backup = (folder / "graphics-backup-XXXXXX").string();
+    if (!mkdtemp(backup.data())) {
+        perror("Cannot create graphics backup");
+        return false;
+    }
+    fprintf(stderr, "Graphics backup folder: %s\n", backup.c_str());
+    for (size_t i = 0; i < files.size(); ++i) {
+        std::error_code ec;
+        fs::rename(files[i], fs::path(backup) / files[i].filename(), ec);
+        if (ec) {
+            fprintf(stderr, "Cannot back up %s: %s\n", files[i].c_str(), ec.message().c_str());
+            while (i > 0) {
+                --i;
+                fs::rename(fs::path(backup) / files[i].filename(), files[i], ec);
+                if (ec) fprintf(stderr, "Restore %s from the backup folder.\n", files[i].c_str());
+            }
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 int main(int argc, char** argv) {
+#ifdef __linux__
+    bool reset_graphics = false;
+    bool print_config_dir = false;
+#endif
     bool show_console = false;
     bool dump_textures = false;
     bool start_stored = false;
@@ -1133,9 +1178,19 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--start") == 0) {
             start_stored = true;
         }
+#ifdef __linux__
+        else if (strcmp(argv[i], "--config-dir") == 0) {
+            print_config_dir = true;
+        }
+        else if (strcmp(argv[i], "--reset-graphics") == 0) {
+            reset_graphics = true;
+        }
+#endif
         else if (strcmp(argv[i], "--help") == 0) {
 #ifdef __linux__
-            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures]\n"
+            puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics]\n"
+                 "  --config-dir      Print the active profile folder and exit without changes.\n"
+                 "  --reset-graphics  Move graphics settings and their backup aside before launch.\n"
                  "  --rom PATH  Start and remember a USA Rev 1 ROM (.z64, .n64, .v64 or ZIP).\n"
                  "  --start     Start the stored ROM, or open the launcher if missing.");
 #else
@@ -1185,6 +1240,15 @@ int main(int argc, char** argv) {
     // Set before anything that resolves the app folder (logging below, config path later).
     recompui::programconfig::set_program_name("WWF No Mercy: Recompiled");
     recompui::programconfig::set_program_id(u8"NoMercyRecompiled");
+#ifdef __linux__
+    if (print_config_dir) {
+        puts(recompui::file::get_app_folder_path().c_str());
+        return 0;
+    }
+    if (reset_graphics && !reset_graphics_files(recompui::file::get_app_folder_path())) {
+        return 1;
+    }
+#endif
     // [wcw hfr] 60fps frame interpolation: hooks in the camera multiply (readd_hand_edits) give camera-independent object matrices.
     recompui::programconfig::FrameInterpolation frame_interpolation{};
     frame_interpolation.smooth_rate = 60;

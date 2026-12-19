@@ -24,6 +24,16 @@ The first command imports and launches the game. The second is for future sessio
 
 The default folder is `~/.config/NoMercyRecompiled/` or `$XDG_CONFIG_HOME/NoMercyRecompiled/`. The game keeps the validated local copy of your ROM here. Back up `saves/` before moving to another PC. User mods go in `mods/`. Use `APP_FOLDER_PATH` to choose a different directory, or create `portable.txt` beside the executable to keep everything there. Portable mode takes priority.
 
+Run `./NoMercyRecompiled --config-dir` to print the active folder. Quick Match has its own settings in `mod_config/aki_quickmatch.json`. Use **Mods → Quick Match (testing) → Configure** to choose a venue, match and demo length. Back saves the choices. Turn off **Enabled** for the normal title screen.
+
+### Washed-out picture after a restart
+
+Earlier builds could enable HDR when you selected Max. Linux presets now leave HDR alone. A previous HDR choice remains in `graphics.json`. If the picture looks grey, try `WCW_HDR=0 ./NoMercyRecompiled` from the extracted folder or `WCW_HDR=0 %command%` in Steam. The override lasts for that launch.
+
+For a permanent change, open **Settings → Graphics → HDR output**, select **Off**, press **Apply**, then quit and relaunch. The **Active** label shows the current Vulkan output. The game log also reports it on the `[linux graphics]` line. You can leave desktop HDR enabled and use ray tracing with SDR output.
+
+To reset all graphics, close the game and run `./NoMercyRecompiled --reset-graphics` once. It moves `graphics.json` and `graphics.json.bak` into a new `graphics-backup-*` folder and launches with defaults. Renaming just the main file can reload the old choices from the backup. Your saves, imported ROM, other settings and mods stay in place.
+
 ### Graphics and sound
 
 - Use a Vulkan 1.2 driver. The Linux build uses RT64's Vulkan renderer.
@@ -55,6 +65,12 @@ For a comparison, set Steam launch options to `WCW_RT=1 WCW_RT_SPLIT=1 %command%
 Only the right half receives the lighting pass. After testing, return to `--start`.
 For recovery, `WCW_RT=0 %command% --start` skips ray tracing pipeline creation even
 if your saved preset enables it.
+
+Vulkan now traces each interpolated pose so lighting follows motion and camera cuts.
+This costs extra GPU time, especially at 120 fps. Start with Balanced at 60 fps.
+If necessary, try Performance before lowering the game resolution.
+`WCW_RT_TRACE_GENERATED=0` restores the cheaper reuse path for comparisons. It can
+leave displaced shadows on moving objects. Remove the override for normal play.
 
 For diagnostics, run `WCW_RT_LOG=1 ./NoMercyRecompiled --start 2>rt.log` and enter a match.
 Look for `Vulkan trace dispatched` in the log to verify that a scene reached the GPU.

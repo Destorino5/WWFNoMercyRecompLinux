@@ -1,0 +1,25 @@
+--- a/RecompFrontend/recompui/src/config/ui_config_page_options_menu.cpp
++++ b/RecompFrontend/recompui/src/config/ui_config_page_options_menu.cpp
+@@ -18,4 +18,11 @@
+     set_as_navigation_container(NavigationType::Vertical);
+
++    if (!is_internal) {
++        // Mod choices use more space than their short help text.
++        body->get_left()->set_flex_basis(73.0f, Unit::Percent);
++        body->get_right()->set_flex_basis(27.0f, Unit::Percent);
++        body->get_right()->set_overflow_y(Overflow::Auto);
++        body->get_right()->set_background_color(theme::color::TextA5);
++    }
+     render_config_options();
+     description_container = context.create_element<Element>(body->get_right(), 0, "p", true);
+@@ -23,5 +30,9 @@
+     description_container->set_line_height(28.0f);
+     description_container->set_padding(8.0f);
+-    set_description_text("");
++    if (!is_internal && !config->get_config_schema().options.empty()) {
++        on_option_hover(config->get_config_schema().options.front().id);
++    } else {
++        set_description_text("");
++    }
+
+     if (config->requires_confirmation) {
