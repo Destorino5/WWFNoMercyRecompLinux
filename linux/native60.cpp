@@ -91,11 +91,15 @@ uint32_t pose_hash(const uint8_t* ram) {
     return value;
 }
 
+unsigned introActors(const uint8_t* ram) {
+    return read<uint32_t>(ram,0x106370)==0xffffffff ? 2u : 1u;
+}
+
 Sample capture(const uint8_t* ram, bool entrance) {
     Sample scene{};
     scene.vp = read<Matrix>(ram, camera);
     scene.venue = entrance ? 0 : read<uint32_t>(ram, venueId);
-    for (unsigned i = 0; i < (entrance ? 1 : scene.slots.size()); ++i) {
+    for (unsigned i = 0; i < (entrance ? introActors(ram) : scene.slots.size()); ++i) {
         auto& s = scene.slots[i];
         s.id = entrance ? 0 : half(ram, slotIds + i * 2);
         if (s.id >= 0x8000) continue;
@@ -304,7 +308,7 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     std::memcpy(savedActors.data(), ram + actors, savedActors.size());
     std::memcpy(savedJoints.data(), ram + joints, savedJoints.size());
     recomp_context scratch = *ctx;
-    for (unsigned i = 0; i < (entrance ? 1u : 4u); ++i) {
+    for (unsigned i = 0; i < (entrance ? introActors(ram) : 4u); ++i) {
         sample_wrestler(ram, scratch, i, previous.slots[i], current.slots[i]);
     }
     for (unsigned i=0;i<propCount;++i)

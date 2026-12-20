@@ -65,11 +65,11 @@
 +                    auto pixels = buildMatchHud(upload, hudAtlas);
 +                    unsigned s = hudAtlas.density;
 +                    bool video = false;
-+                    if (upload.decodeTMEM && upload.width == 64 && upload.height == 64 &&
++                    if (upload.decodeTMEM && megamix::panel::isMovie(upload.hash) &&
 +                        upload.tlut == WcwTexDump::TlutRGBA16 && upload.loadTile.fmt == WcwTexDump::FmtCI &&
-+                        upload.loadTile.siz == WcwTexDump::Siz4b && upload.loadTile.line == 4 &&
++                        upload.loadTile.siz == WcwTexDump::Siz4b && upload.loadTile.line == upload.width/16 &&
 +                        upload.loadTile.tmem == 0 && upload.bytesTMEM.size() == WcwTexDump::TmemBytes) {
-+                        pixels = megamix::panel::render(upload.hash);
++                        pixels = megamix::panel::render(upload.hash,upload.bytesTMEM);
 +                        s = megamix::panel::density;
 +                        video = true;
 +                    }
@@ -112,7 +112,7 @@
                      for (const ReplacementMapAddition &addition : replacementMapAdditions) {
 @@ -1369,4 +1435,5 @@
      void TextureCache::addResolvedPaths(uint64_t hash, uint32_t width, uint32_t height, uint32_t tlut, const LoadTile &loadTile, const std::vector<uint8_t> &bytesTMEM, bool decodeTMEM, const TextureNameKey &nameKey, std::vector<ReplacementResolvedPath> &resolvedPaths, uint64_t exclusiveDbHash) {
-+        if (width == 64 && height == 64 && megamix::panel::isMovie(hash)) return;
++        if (megamix::panel::isMovie(hash)) return;
          uint64_t hashes[TMEMHasher::CurrentHashVersion + 1] = {};
          for (uint32_t v : textureMap.replacementMap.resolvedHashVersions) {
              if (decodeTMEM && v < TMEMHasher::CurrentHashVersion) {

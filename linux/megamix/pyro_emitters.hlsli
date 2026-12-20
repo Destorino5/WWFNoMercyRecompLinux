@@ -1,6 +1,7 @@
 // The stage opener and post salute use arena space. The diamond pose
 // is shot on the local entrance set. Share its sources with the RT pass.
 static const uint KaneStage = 1, TazzStage = 2, KaneRing = 3, DiamondStage = 4;
+static const uint WaterStage = 5, WaterApron = 6, Canopy = 7;
 static const uint RigMask = 7u, Extended = 8u, FlatDeck = 32u;
 
 float3 blastBase(uint flags, uint n) {

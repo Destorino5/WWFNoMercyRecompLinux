@@ -8,10 +8,12 @@ namespace megamix::catalogue {
 // US Rev 1 identity table, 80047124. Each bit selects one of the four
 // attires. A named alternate has its own key even when the engine ID is shared.
 // Slugs are stable within an edition and never depend on the sort order.
+enum class Affiliation { Wcw, Nwo, Wolfpac };
 struct Entry {
     unsigned id, attire;
     const char *name, *slug, *aliases;
     bool wcw = false;
+    Affiliation affiliation=Affiliation::Wcw;
     std::string key() const { return (wcw ? "wcw-1998/" : "wwf-2000/") + std::string(slug); }
     std::string label() const { return std::string(name) + (wcw ? " (WCW 1998)" : " (WWF 2000)"); }
 };

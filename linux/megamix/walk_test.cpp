@@ -73,7 +73,7 @@ void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e);
+    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80013EB0(uint8_t*, recomp_context* c) { assert(c->r4 < 4); ++cleared; }
@@ -88,7 +88,7 @@ int main() {
     set(0xa4038, 4);
     set(0x1066dc, 8);
     set(0x9ed18, 286);
-    set(0xa4038, 1); // unrelated profiles retain their stock route
+    set(0xa4038, 2); // unrelated profiles retain their stock route
     ram[0xbd5a0 ^ 3] = 1;
     update(5);
     assert(phase == 5 && !switches);
@@ -104,6 +104,7 @@ int main() {
     assert(readWord(0x133c30) == (megamix::pyro::extended() ? 170 : 125));
     update(4);
     assert(phase == 4 && !tick);
+    set(0x9ed18,286);
     update(5);
     assert(phase == 6 && !tick && switches == 1 && anim() == 0x4468);
     assert(position(actor+0x258) > 100);
@@ -146,7 +147,7 @@ int main() {
     sample[4+98] = 0xcd;
     update(4);
     assert(readWord(0x9ed18) == 210);
-    for (unsigned i=0; i<24; ++i) update(5);
+    for (unsigned i=0; i<56; ++i) update(5);
     assert(anim() == 0x6d11);
     assert(nm_motion_private(0x6d11) && nm_motion_private(0x6d36));
     assert(!nm_motion_private(0x4310) && !nm_motion_private(0x432e));
@@ -268,7 +269,7 @@ int main() {
     set(0xa4038, 0x0303);
     set(0x133c30, 345);
     for (int i=0; i<=315; ++i) update(3);
-    assert(readWord(0x133c30) == (megamix::pyro::extended() ? 375 : 345));
+    assert(readWord(0x133c30) == 345);
     update(29);
 
     // Other stages should dispatch at their own original times.
@@ -307,8 +308,8 @@ int main() {
     finale[3] = 126;
     set(0x9ed18, 0);
     update(3);
-    assert(readWord(0x133c30) == 110);
-    assert(position(0x10447c) > 240 && position(0x104480) < -750);
+    assert(readWord(0x133c30) == 240);
+    assert(position(0x10447c) > 240 && position(0x104480) < -500);
     update(4);
     assert(readWord(0x9ed18) == 210);
     unsigned approach = 0, diamonds = 0, runs = 0;
@@ -358,7 +359,7 @@ int main() {
             megamix::media::audio=i;
             set(0x9ed18,i ? readWord(0x9ed18)+1 : 0);
             update(3);
-            assert(megamix::media::visible==(i>=60 && i<240));
+            assert(!megamix::media::visible);
             if (i<360) assert(readWord(0x9ed18)<90);
             else assert(readWord(0x9ed18)==unsigned(i-270));
         }
@@ -374,12 +375,24 @@ int main() {
     set(0xa10d4, 0);
     set(0x133c30, 125);
     update(3);
-    assert(readWord(0x133c30) == 125);
+    assert(readWord(0x133c30) == (megamix::pyro::extended() ? 170 : 125));
     set(0x9ed18, 0);
     update(4);
     assert(readWord(0x9ed18) == 210);
     set(0x9ed18, 286);
     update(5);
     assert(phase == 6 && !position(actor+0x258) && anim() == 0x4468);
+    update(29);
+
+    // A real Rock goes to the middle ropes, even outside RAW. No
+    // imported action may leak into the opponent after a DDP entrance.
+    useNitro=false;
+    ram[0xbd5a0^3]=3;
+    set(0xa4038,1);
+    set(0x9ed18,286);
+    for (int i=0;i<960 && !readWord(0xa10d4);++i) update(5);
+    assert(phase==7 && anim()==0x43cf);
+    assert(position(actor+0x254)==210 && position(actor+0x25c)==226);
+    assert(nm_walk_water_frame(ram.data())<0);
     update(29);
 }

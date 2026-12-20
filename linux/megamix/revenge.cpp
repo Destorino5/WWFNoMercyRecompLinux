@@ -1,6 +1,7 @@
 // Runtime import of DDP from the player's canonical NW2E image. No guest ROM,
 // wrestler table, CAW, save, or built-in animation slot is used as storage.
 #include "megamix/revenge.h"
+#include "megamix/entrance_frame.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/registry.h"
@@ -391,6 +392,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         vertices(i == hair ? headJoint : i, p.count - p.high - p.low);
         put(last ? 0xde010000 : 0xde000000, p.material);
     };
+    const bool trunk = megamix::layers::entrance.load(std::memory_order_relaxed);
     // Keep the game's draw order. Temporary node links are restored once
     // the game has emitted this group, before the simulation can use them.
     for (unsigned i = 1; i < nodes.size(); ++i) {
@@ -401,12 +403,17 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         write(ram, node + 8, 0);
         write(ram, node + 44, 0);
         write(ram, node + 48, 0);
-        const bool drawPart = i < hair && i != neck;
+        // The lower and upper trunk share a ring of eight vertices.
+        // Submit them together through the chest during entrances. Two
+        // independent sort centres used to let a raised arm split the
+        // logo, although both halves have the same seam coordinates.
+        const bool drawPart = i < hair && i != neck && !(trunk && i==2);
         write(ram, node + 52, drawPart ? 0x80000000 + pos : 0);
         if (!drawPart) continue;
         // The neck is entirely welded to head and chest. Submit the whole
         // assembly through the face node even when the stock costume omits
         // a connector or hair draw. No extra pose or interpolation state.
+        if (i==chest && trunk) mesh(2,false);
         if (i == headJoint) {
             mesh(neck, false);
             mesh(hair, false);

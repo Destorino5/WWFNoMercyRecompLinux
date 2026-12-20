@@ -2,6 +2,7 @@
 // threads. A single clock advances when the game queues audio, so pausing the
 // game also pauses a silent film, and 30/60/120 Hz presentation stays in sync.
 #include "media.h"
+#include "stage_movie.h"
 #include "library.h"
 #include "display.h"
 
@@ -262,8 +263,6 @@ void init(const fs::path& directory) {
         if (files[0].empty() && files[1].empty()) continue;
         Clip clip{entry.slug,files[0],files[1]};
         if (clip.soundtrack.empty()) clip.soundtrack = clip.movie;
-        // Old DDP installations used an MP4 as an audio-only theme.
-        if (clip.name == "ddp" && !settings.paths.contains(key)) clip.movie.clear();
         player.clips.push_back(clip);
         std::fprintf(stderr, "[megamix] %s video=%s sound=%s\n", clip.name.data(),
                      clip.movie.filename().c_str(), clip.soundtrack.filename().c_str());
@@ -368,10 +367,14 @@ void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t q
 
 std::shared_ptr<const Frame> frame(Surface surface) {
     auto s = player.current.load();
-    if (!s || !s->started.load()) return {};
+    if (!s || s->source.movie.empty() || (s->videoDone.load() && !s->pictureCount.load()))
+        return (surface==Surface::Titantron ? reels::wall : reels::viewer).load();
+    if (!s->started.load()) return {};
     if (!(surface == Surface::Titantron ? s->titantron.load() : s->visible.load())) return {};
     const uint64_t count = s->pictureCount.load(), target = s->pictureTarget.load();
-    if (!count || (target >= count && s->videoDone.load())) return {};
+    if (target >= count && s->videoDone.load())
+        return (surface==Surface::Titantron ? reels::wall : reels::viewer).load();
+    if (!count) return {};
     const uint64_t i = std::min(target, count - 1);
     if (target - i > videoRate / 2) return {};
     auto result = s->pictures[i % videoSlots].load();

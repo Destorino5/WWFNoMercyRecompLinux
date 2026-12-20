@@ -1,25 +1,24 @@
 # Entrance pyrotechnics
 
 Run `./NoMercyRecompiled --megamix raw` for Tazz followed by Kane.
-With a local Kane clip the full-screen video runs from 2 to 8 seconds.
-His stage fire follows at about 12 seconds. Tazz keeps his original order. Kane also
-fires all four ring posts on the hand drop. Kane and Tazz use their original stage commands in every arena and
-mode that plays those entrances. The music-synchronised RAW edit stays
-on RAW. Record timing differences on stages without video walls for a
-later pass. Nitro's emitters follow its flat deck. Other wrestlers and
-custom entrance patterns keep their own stage effects.
+Kane's stage fire follows at about 12 seconds in each venue. Tazz walks
+out after the central burst on the same timing as Nitro. Press N64 Z
+to watch the entrance video. The stage and music keep running behind it.
+Nitro's emitters follow its flat deck. Other wrestlers and custom entrance
+patterns keep their own stage effects.
 
 The first Kane group 0 dispatch starts the red house lighting.
 The same cue drives the native colour channels across the subsequent
-cuts. The post salute begins at tick 228. Once the flames finish, a
+cuts. Preset glow flicker is suspended while Kane owns the house lights.
+The post salute begins at tick 228. Once the flames finish, a
 24-tick smooth fade restores neutral lighting before the camera fades
 out. The lighting hook leaves the film, HUD, custom stage patterns and
 stock pyro mode alone. Skipping clears the cue.
 
 ## Comparing the timing
 
-- The default test holds the camera on the effects a little longer. The jet tails and the central burst last longer. Kane's edit holds the stage script before its original group 0 command so that both its flash and sound stay together.
-- `NM_PYRO_EXTENDED=0 ./NoMercyRecompiled --megamix raw` keeps the new effects and uses the shorter envelopes. The local Kane edit still follows the music.
+- The default test lengthens the jet tails and the central burst. Kane's edit holds the stage script before its original group 0 command so that both its flash and sound stay together.
+- `NM_PYRO_EXTENDED=0 ./NoMercyRecompiled --megamix raw` keeps the new effects and uses the shorter envelopes. Kane still waits for the music cue.
 - `NM_PYRO_STOCK=1 ./NoMercyRecompiled --megamix raw` uses the game's original stage sprites and timing, without the new sound cues or extra post salute. This also disables the extended preview if both options are set.
 
 ## What runs when
@@ -59,12 +58,22 @@ An in-game creator picker would need a save extension for them.
 4. `pyro_emitters.hlsli` defines locations and heat for both the visible effects and `pyro_rt.hlsli`. The latter traces to active hot sources through the existing Vulkan scene, testing cutouts, distance and surface orientation. The four venue glow slots stay available. Only the last volley can overlap the fifth light. The raster path needs no ray queries. Smoke is translucent raster geometry.
 5. The RAW preset lights the stage and ring separately. Its outside darkening also affected a section of the aisle, especially visible during Kane's red entrance. During phases 6 and 7, `pyro_WcwRtTraceCS.hlsl.patch` bridges those light pools in a narrow band centred on the walk. Darkness fades back in at the edges of the aisle. The effect ends at entrance teardown and leaves the match preset intact.
 
+## Water and overhead lights
+
+Triple H’s bottle action drives the pour and spray on the stage and apron.
+The renderer draws distinct streams, droplets and mist. The house lights
+cycle in the base game. With RT enabled, two moving coloured sources
+also illuminate the water shots. DDP’s opener uses cool overhead sources
+centred on the arena, independent of the ring fixtures.
+Check both the stage and apron against the bottle, face and foreground
+ropes. These effects do not change hit detection or consume equipment.
+
 ## Checks
 
-- At 30 Original, interpolation Off and RT Off, count Tazz's eleven four-jet volleys, then look for the distinct centre blast and listen for the game explosion. Check that the blast stays attached during the camera movement and clears on the video cut.
+- At 30 Original, interpolation Off and RT Off, count Tazz's eleven four-jet volleys, then look for the distinct centre blast and listen for the game explosion. Check that the blast stays attached during the camera movement and clears on the walkout.
 - Check Kane's stage burst and ring finale separately. Look for four post jets on the downward hand motion, one ignition sound, and clear foreground ropes and actors.
 - Repeat at 60 Smooth with 2× interpolation and RT on Steady. Check for a double flash, missing subframes, clipping or light persisting through a cut. Compare the middle of Kane's walk with the top of the ramp and with RT off. Check both widescreen and 4:3.
-- Skip before a volley, during the explosion, on the walk and at the post burst. No particles, sounds or aisle lighting should restart on the next entrance or in the match. Check the Nitro card for accidental activation.
+- Skip before a volley, during the explosion, on the walk and at the post burst. No particles, sounds or aisle lighting should restart on the next entrance or in the match. Check that the lighting resets between entrants on Nitro.
 - Compare the default, shorter and stock modes with the same graphics profile. The host tests in `pyro_test.cpp` cover registration, expiry, overlapping clocks, interpolation, projection selection and walk light state. `cue_test.cpp` checks script dispatch, gating and added sound counts.
 
 To exercise the script hooks without a ROM or a GPU, run the following

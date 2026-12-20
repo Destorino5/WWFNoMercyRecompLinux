@@ -2,9 +2,9 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**AKI Megamix Test 4.5** · [Setup and testing checklist](docs/megamix-test-4.5.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.6** · [Setup and testing checklist](docs/megamix-test-4.6.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
 
-Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find DDP in **WCW 1998 1**. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW** for Nitro. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Test 4.5 retires the launcher matches and the numbered stress test. DDP’s gameplay conversion remains partial.
+Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find DDP in **WCW 1998 1**. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW** for Nitro. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Press N64 **Z** during a stage entrance to watch the video full screen and press it again to return. Without a movie, the screen uses the wrestler’s No Mercy reel or a Revenge faction badge. To import a link, copy it and click **YouTube** on the wrestler’s row. DDP’s gameplay conversion remains partial.
 
 For the tested 30, 60 and 120 FPS build without Megamix, use [main](https://github.com/Destorino5/WWFNoMercyRecompLinux/tree/main). [How framerate and interpolation work](linux/README.md#framerate-and-interpolation)
 

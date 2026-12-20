@@ -42,6 +42,10 @@ Mesh IDs and joint IDs differ. All 19 vertices of neck mesh 4 belong to chest jo
 
 The Type 2 diamond print crosses two 128×32 CI4 pages. The lower page begins at upper row 22. In addition to the front UV offsets, the two encodings differ in their shared strip and palette. In 4.5 the importer copies the ten overlapping rows and the 16 chest colours into the lower material. Both pages use the chest coordinates across the front. The rear keeps the two U coordinates at the wrap and aligns the shared T. The rig test decodes the material commands and checks the strip, palette, joint, normals and UVs on both draw parities.
 
+Test 4.6 submits the two shirt sections in one chest draw during the entrance. Their common edge can still open if two independent draws receive different intermediate transforms. The ROM tests inspect both draw parities. Check the diamond pose on all four attires at full resolution before closing the issue.
+
+Revenge entrance badges also come from the local image. The WCW badge uses file `0x118`. The Hollywood and Wolfpac marks use the central shirt artwork in `0x5F4` and `0x5F6` with their preceding palettes. Set the affiliation in the catalogue for each future import. An assigned video takes priority.
+
 For another donor, compare the pivot, hierarchy, solve order and attachment runs before reusing the host rig. If they differ, preserve the donor bind pose and map each driven joint to a host pose with a bind-space correction. Keep render attachments separate from the joints used for hit detection. Verify both sides of paired grapples before extending that mapping to new moves.
 
 ## Verification

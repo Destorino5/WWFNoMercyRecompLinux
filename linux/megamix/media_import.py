@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install one local clip or opt in to fetching the three specified public videos.
+"""Install local media or fetch a video chosen in the launcher or CLI.
 
 Use the network option only for clips you have permission to download. No
 downloads run inside the game. If a source requires login or is restricted,
@@ -7,6 +7,7 @@ use a local copy instead. No browser profile or credentials are read.
 """
 import argparse
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,8 +37,8 @@ def existing(folder, name, extensions):
                  if (path := folder / (stem + ext)).exists()), None)
 
 
-def fetch(name, stage):
-    url = "https://www.youtube.com/watch?v=" + REFERENCES[name]
+def fetch(video_id, stage):
+    url = "https://www.youtube.com/watch?v=" + video_id
     cmd = ["yt-dlp", "--ignore-config", "--no-plugin-dirs", "--no-cache-dir",
            "--no-playlist", "--no-overwrites", "--abort-on-unavailable-fragments",
            "--retries", "1", "--fragment-retries", "1", "--socket-timeout", "20",
@@ -84,11 +85,10 @@ def install(folder, name, local):
             source = stage / ("clip" + local.suffix.lower())
             shutil.copyfile(local, source)
         else:
-            source = fetch(name, stage)
+            source = fetch(REFERENCES[name], stage)
         if not source.stat().st_size:
             raise ValueError("The selected file is empty.")
-        # DDP uses only a soundtrack, even from an existing movie container.
-        verify(source, audio_only or name == "ddp", not local)
+        verify(source, audio_only, not local)
         dest = folder / (name + source.suffix)
         # Staging on the same filesystem makes the final link atomic. An
         # existing destination always wins, even during simultaneous imports.
@@ -127,4 +127,25 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if len(sys.argv) == 4 and sys.argv[1] in ("--stage-clip", "--stage-music"):
+        # The launcher owns the staging directory, cancellation and commit.
+        video_id, directory = sys.argv[2], Path(sys.argv[3])
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id) or not directory.is_dir():
+            raise SystemExit(2)
+        if not all(shutil.which(tool) for tool in ("yt-dlp", "ffmpeg")):
+            raise SystemExit(3)
+        try:
+            source = fetch(video_id, directory)
+            if sys.argv[1] == "--stage-music":
+                song = directory / "clip.flac"
+                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-n",
+                                "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",
+                                "-vn", "-ac", "2", "-c:a", "flac", str(song)], check=True, timeout=90)
+                verify(song, True, False)
+            else:
+                verify(source, False, True)
+        except (ValueError, OSError, subprocess.SubprocessError) as err:
+            print(err, file=sys.stderr)
+            raise SystemExit(1)
+    else:
+        raise SystemExit(main())

@@ -33,6 +33,8 @@ struct Playback {
 struct HouseLights {
     bool active = false;
     bool ignited = false;
+    unsigned wash=0;
+    bool neutral=false;
     unsigned recovery = 0;
 } lights;
 
@@ -55,6 +57,7 @@ void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
 namespace megamix::cue {
 void clear() {
     lights = {};
+    steadyHouse.store(false,std::memory_order_relaxed);
     layers::entrance.store(false, std::memory_order_relaxed);
     playback = {};
     pyro::setCue(0, false, 0);
@@ -75,6 +78,19 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
             lights.recovery = tick > end ? std::min(tick - end, 24u) : 0;
         }
     } else lights = {};
+    // The stock palette and ray-traced bulbs have independent clocks.
+    // Hold preset bulb intensity only while Kane owns the house lights.
+    steadyHouse.store(lights.active,std::memory_order_relaxed);
+    // Keep late walkouts out of the stage script's last colour hold.
+    if (effect==0 && (phase==6 || phase==7)) lights.neutral=true;
+    if (!pyro::stockOnly() && (effect==kWater || (effect==kDiamond && phase==3))) {
+        playback={};
+        if (effect==kWater) {
+            lights.wash=phase>=3 && phase<=7 ? tick+1 : 0;
+            setCue(kWater,poseFrame>=0,poseFrame/30.f,phase==7);
+        } else setCue(kCanopy,true,tick/30.f);
+        return;
+    }
     const bool stage = phase == 3 && (effect == kTazz || effect == kKane);
     const bool posts = phase == 7 && effect == kKane;
     const bool diamond = phase == 5 && effect == kDiamond && poseFrame >= 0;
@@ -129,6 +145,15 @@ extern "C" void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx) {
 // Run after the stock flash updates and before the scene consumes its
 // three native halfword channels. Leave the movie, HUD and fades alone.
 extern "C" void nm_cue_house_lights(uint8_t* ram) {
+    if (lights.wash || lights.neutral) {
+        // Sweep the physical venue lights smoothly on non-RT displays too.
+        for (unsigned i=0; i<3; ++i) {
+            const float wave=std::cos(0.048f*lights.wash+2.0944f*i);
+            const uint16_t level=lights.neutral ? 127 : uint16_t(95+27*wave+(i==2?5:0));
+            std::memcpy(ram+((0x1056d4+2*i)^2),&level,sizeof level);
+        }
+        return;
+    }
     if (!lights.active) return;
     float t = float(lights.recovery) / 24.f;
     t = t*t*(3.f-2.f*t);

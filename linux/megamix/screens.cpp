@@ -1,6 +1,7 @@
 // Presentation-thread UI. No game RAM, filesystem calls or scanning on the render hot path.
 #include "screens.h"
 #include "library.h"
+#include "link_import.h"
 #include "media.h"
 #include "native60_timing.h"
 #include "SDL.h"
@@ -68,6 +69,8 @@ body {background-color:#0b101c;}
 .asset {width:36%; display:flex; align-items:center;}
 .path {flex:1; padding:13dp 12dp; background-color:#17253a; color:#e6efff; white-space:nowrap;
   overflow:hidden; cursor:pointer; border-radius:7dp; font-size:23dp;}
+.tube {font-size:21dp; padding:12dp 10dp; margin-right:9dp; color:#f5bd4b; background-color:#202e47; border-radius:7dp; cursor:pointer;}
+.tube:hover {background-color:#355882; color:#ffffff;}
 .clear {width:44dp; text-align:center; color:#91a5c4; padding:12dp 0dp; margin-right:8dp; cursor:pointer;}
 .empty {color:#a1b3cc;}
 .new {color:#73e1b7;}
@@ -85,7 +88,23 @@ struct Manager final : Rml::EventListener {
     Map original, edits;
     Scan result;
     std::future<Scan> pending;
-    std::stop_source cancel;
+    std::stop_source cancel, stopImport;
+    std::future<links::Result> incoming;
+    std::string destination, title, selectedID;
+    Track importing=Video;
+    void checkImport() {
+        if (!incoming.valid() || incoming.wait_for(0s)!=std::future_status::ready) return;
+        dirty=true;
+        if (stopImport.stop_requested()) { incoming={}; return; }
+        try {
+            auto result=incoming.get();
+            if (!result.file.empty()) {
+                edits.at(destination)[importing]=result.file;
+                changed=true;
+                message=std::string(importing==Video?"Assigned video to ":"Assigned music to ")+title+". Save to apply.";
+            } else message=result.error;
+        } catch (...) { message="Could not store the download. Check free space and permissions."; }
+    }
     bool discarding=false;
     void request(string cmd) {
         // Wheel events and pointer-up can arrive in the same poll as Back.
@@ -130,6 +149,8 @@ struct Manager final : Rml::EventListener {
     }
     void finish() {
         cancel.request_stop();
+        stopImport.request_stop();
+        selectedID.clear();
         if (!doc) return;
         doc->RemoveEventListener(Rml::EventId::Click,this);
         doc->RemoveEventListener(Rml::EventId::Mouseover,this);
@@ -171,9 +192,16 @@ struct Manager final : Rml::EventListener {
     }
     void process() {
         applyScan();
+        checkImport();
         if (action.empty()) return;
         string cmd=std::exchange(action,{});
         dirty=true;
+        if (cmd=="stop" || (cmd=="close" && !selectedID.empty())) {
+            selectedID.clear();
+            stopImport.request_stop();
+            message="Import cancelled. Existing assignments kept.";
+            return;
+        }
         if (cmd=="close" || cmd=="discard" || cmd=="save") {
             if (cmd=="close" && changed && !discarding) {
                 discarding=true;
@@ -181,6 +209,9 @@ struct Manager final : Rml::EventListener {
                 return;
             }
             if (cmd=="save") {
+                if (!selectedID.empty() || (incoming.valid() && !stopImport.stop_requested())) {
+                    message="Finish the import or cancel it first."; return;
+                }
                 if (pending.valid() && !cancel.stop_requested()) {message="Finishing folder scan...";return;}
                 for (auto& [key,pair]:edits) if (pair!=original[key]) config.paths[key]=pair;
                 if (!config.save(dir)) { message="Could not save entrances.json. Check your profile folder."; return; }
@@ -189,6 +220,33 @@ struct Manager final : Rml::EventListener {
             finish(); return;
         }
         if (discarding) {discarding=false; message="Editing assignments.";}
+        if (cmd.starts_with("yt")) {
+            if (pending.valid() || incoming.valid()) { message="Wait for the current task to finish.";return; }
+            const auto i=std::stoul(cmd.substr(2));
+            if (i>=std::size(catalogue::entries)) return;
+            auto& target=catalogue::entries[i];
+            char* pasted=SDL_GetClipboardText();
+            selectedID=links::videoId(pasted?pasted:"");
+            SDL_free(pasted);
+            if (selectedID.empty()) { message="Copy a YouTube video link, then click YouTube beside the wrestler."; return; }
+            destination=target.key();
+            title=target.label();
+            message="Import "+selectedID+" for "+title+"?";
+            return;
+        }
+        if ((cmd=="fetch" || cmd=="song") && !selectedID.empty() && !incoming.valid()) {
+            importing=cmd=="song"?Music:Video;
+            stopImport=std::stop_source{};
+            try {
+                const auto helper=fs::read_symlink("/proc/self/exe").parent_path()/"media_import.py";
+                incoming=std::async(std::launch::async,links::fetch,helper,dir/"downloads",selectedID,importing==Music,stopImport.get_token());
+                message="Downloading video for "+title+"...";
+            } catch (...) { message="Unable to launch the importer."; }
+            selectedID.clear();
+            return;
+        }
+        if (!selectedID.empty()) return;
+        if (cmd=="scan" && incoming.valid()) { message="Finish the download before scanning.";return; }
         if (cmd=="stats") {config.diagnostics=!config.diagnostics;changed=true;}
         if (cmd=="next") ++page;
         if (cmd=="prev" && page) --page;
@@ -212,6 +270,9 @@ struct Manager final : Rml::EventListener {
             unsigned i=std::stoul(cmd.substr(4)), track=unsigned(cmd[3]-'0');
             if (i>=std::size(catalogue::entries) || track>1) return;
             auto key=catalogue::entries[i].key();
+            if (incoming.valid() && key==destination && track==importing) {
+                message="Cancel this download before changing this slot.";return;
+            }
             auto& path=edits[key][track];
             if (cmd.starts_with("del")) {
                 path.clear();
@@ -259,7 +320,7 @@ struct Manager final : Rml::EventListener {
         button("scan",pending.valid()?"Scanning...":"Scan folder");
         button(discarding?"discard":"close",discarding?"Discard":"Back");
         button("save","Save &amp; close",true);
-        html<<"</div><div class='small'>Videos use their own audio unless you choose a music file. Nitro plays audio only.</div>"
+        html<<"</div><div class='small'>Choose a video or copy its link and click YouTube. A separate music file overrides video audio.</div>"
             <<"<div class='filters'><div class='query'>"<<(query.empty()?"Type to search all wrestlers":esc(query))<<"</div>";
         button("reset","Clear search");
         button("filter",assigned?"Show all":"Assigned only");
@@ -281,13 +342,27 @@ struct Manager final : Rml::EventListener {
                 const bool edited=p!=original.at(e.key())[k];
                 string fallback = !k ? "Choose video" : (pair[0].empty()?"Choose music":"Use video audio");
                 string label=p.empty()?fallback:(missing?"Missing · ":"")+p.filename().string();
-                html<<"<div class='asset'><div data-do='set"<<field<<"' class='path "
+                html<<"<div class='asset'>";
+                if (!k && !review)
+                    html<<"<div class='tube' data-do='yt"<<i<<"' data-path='Use a YouTube link from the clipboard'>YouTube</div>";
+                html<<"<div data-do='set"<<field<<"' class='path "
                     <<(missing?"warn":edited?"new":p.empty()?"empty":"")<<"' data-path=\""<<esc(p.string())<<"\">"
                     <<esc(label)<<"</div><div class='clear' data-do='del"<<field<<"'>"<<(p.empty()?"":"×")<<"</div></div>";
             }
             html<<"</div>";
         }
         html<<"</div><div class='footer'><div class='status'>";
+        if (incoming.valid() || !selectedID.empty()) {
+            html<<esc(message)<<"</div>";
+            button("stop","Cancel");
+            if (!selectedID.empty()) {
+                button("song","Music only");
+                button("fetch","Import video",true);
+            }
+            html<<"</div><div class='detail'>Only import videos you have permission to download. Requires yt-dlp, FFmpeg and Python 3.</div></div>";
+            doc->SetInnerRML(html.str());
+            return;
+        }
         if (review) html<<"Click the matching "<<(type(result.review[reviewIndex])==Video?"video":"music")<<" slot for "
                         <<esc(result.review[reviewIndex].filename().string());
         else html<<esc(message);
@@ -359,7 +434,7 @@ bool handle(const SDL_Event& event) {
 bool update(Rml::Context* context, bool inGame, bool paused) {
     if (!inGame && openLibrary.exchange(false) && !manager.doc) manager.start(context);
     if (manager.doc) { manager.process(); manager.render(); }
-    else if (manager.pending.valid()) manager.applyScan();
+    else { manager.applyScan(); manager.checkImport(); }
     if (!inGame || paused || !diagnostics) {
         close(hud);lastBits=~0u;return false;
     }

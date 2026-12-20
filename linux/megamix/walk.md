@@ -8,23 +8,20 @@ at 60 or 120 Hz does not advance the sequence or restart media.
 
 | Event phase | Presentation |
 | --- | --- |
-| 3 | Arena establishing shot. Nitro uses a high, centred view of the ring except for Kane and Tazz, who need the stage in shot. DDP's establishing shot lasts at most 110 ticks. |
-| 4 | Tazz keeps the normal RAW video window. Kane skips this phase after a local edit in phase 3. Nitro skips this window for every entrant. DDP skips the borrowed video on all cards. |
+| 3 | Arena opener. DDP takes eight seconds to pan across the ring and push towards the stage. Kane has three camera moves before the stage jets. Tazz follows the Nitro timing on each set. |
+| 4 | Finish the cartridge movie state without showing the automatic full-screen sequence. N64 Z controls the viewer separately. |
 | 5 | Local stage. On Nitro, DDP emerges from the towers, walks toward the camera and makes the diamond sign. |
-| 6 | Loaded arena, RAW ramp or level Nitro aisle, slide under the rope, walk to centre. |
-| 7 | Ring pose. Kane drops his arms near tick 228. |
+| 6 | Loaded arena. Take the ramp or level aisle. Close the viewer but leave the venue screen running. |
+| 7 | Ring pose or apron sequence. Kane drops his arms near tick 228. |
 | 0 | Clear the outgoing player's effects and media. |
 
-The Tazz RAW profile needs the original 345 ticks so its blast at tick 315
-can fire. Test 2 adds 30 ticks to that shot and 45 to Kane's 125-tick shot
-to inspect the effects. Set `NM_PYRO_EXTENDED=0` to keep the original lengths.
-Start and A/B still go through the original skip handler.
-
-With a playable local Kane track, hold the RAW script just before tick 90
-until the heard audio reaches tick 360 (12 seconds). The audible clock
-subtracts queued audio. The full-screen video runs from ticks 60 to 239
-and the Titantron keeps its original clock. Without usable local media
-Kane follows the original shot order. The hold releases even if audio stalls.
+Tazz uses the normal 345 ticks with his blast at 315. The old extra
+inspection time has been removed. Kane keeps his 12-second cue in all
+venues. Hold the script immediately before tick 90 until the audio reaches
+tick 360. Without local playback, count from the stage opening. A stalled
+clock releases the hold at 420. The default tail extends the stock
+125-tick sequence to 170 ticks. Start and A/B retain their skip behaviour.
+See [media.md](media.md) for Z, original reels and the optional viewer.
 
 Kane's 0x4468 travels three units per tick on RAW. Tazz's faster 0x4471
 travels 4.8 units per tick. The floor follows the four cross-sections of 0x576. A bounded
@@ -46,14 +43,27 @@ Previously the base rose while the pose still included the climb, lifting
 the feet a second time.
 
 Individual entrances on the RAW layout, including Nitro, use the extended
-walk. DDP, Kane and Tazz also follow it on other stages. At venues without
-video walls the original stage cue timing is retained for comparison.
-Group entrances keep the game's original choreography. There is no
-entrance simulation for match types that suppress the entrance overlay.
+walk. DDP, Kane, Tazz, The Rock and Triple H also follow it on other stages.
+Groups keep their original choreography except for the Triple H and
+Stephanie pair. Match types that suppress entrances keep that behaviour.
 The slide is shared, including Kane. His signature over-the-top-rope entry
 would need its own authored transition. He uses his original long in-ring
 pose (0x43E4) for the corner effect. Tazz uses 0x442E. Other solo walkers
 reuse an observed taunt if available, otherwise a short stance.
+
+## The Rock and Triple H
+
+After sliding in, The Rock walks to the corner. Motion `43CF` includes
+the climb, raised arm and dismount. Position the origin from the measured
+ankle offsets to put the boots on adjacent middle ropes at the apex.
+
+From the stage, Triple H rounds the post on the left. Stephanie follows
+a wider path on the floor when the script pairs them. During the apron
+shot, the bottle action and her clapping use private streams `6E00`
+and `6E01`. The game reads these from the local `43B0` and `43DC`
+keys at runtime. The second spray uses the same head snap as the stage.
+The clapping loops a short hands-together motion while he is on the
+apron. Check the pair against the post and steps at each venue.
 
 ## Stage camera cut
 
@@ -139,12 +149,11 @@ as well as the root because the limbs carry separate translations.
 
 Follow up on a real display.
 
-- Run RAW with Tazz and Kane in each player order. Check the two full-screen
-  videos, walking speed on the incline, one nameplate per entrant, rope
+- Run RAW with Tazz and Kane in each player order. Check Z viewing, walking speed on the incline, one nameplate per entrant, rope
   clearance, foot contact and the camera cuts. Look for a single burst at
   the end of Kane's arm drop.
 - Run Nitro with DDP. Check the steps and desk during the opening pan. Confirm
-  neither entrant shows a video. Watch for a single lower third, a level
+  the signs stay static even when the viewer opens. Watch for a single lower third, a level
   approach, diamond, run and slide, then a second pose inside the ropes.
   Listen for normal crowd audio through both poses.
 - Skip separately during video, stage, ramp, slide and ring pose. Verify the

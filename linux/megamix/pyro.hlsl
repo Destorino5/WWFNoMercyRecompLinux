@@ -41,12 +41,75 @@ float churn(float2 p) {
     return f + 0.15f * noise2(p);
 }
 
+// Emit on the neck and bottle keys of 43B0. Evaluate each parcel at its
+// birth time so the spray keeps travelling when the head comes down.
+Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
+    float a=hash(float2(instance,1.9f)), b=hash(float2(73.1f,instance));
+    float c=hash(float2(instance,81.5f)), k=hash(float2(35.1f,instance));
+    bool stream=instance<190u;
+    bool mist=instance>=420u;
+    float release=stream ? 98.0f+63.0f*a : 177.0f+13.0f*a;
+    float age=cb.rightTime.w-release/30.0f;
+    float life=stream ? 0.35f+0.20f*k : mist ? 0.56f+0.40f*k : 0.60f+0.50f*k;
+    if (age<0 || age>life) return o;
+
+    float3 at, velocity;
+    float shake=b*6.2831853f;
+    float3 radial=float3(cos(shake),0,sin(shake));
+    if (stream) {
+        float lift=smoothstep(117.0f,137.0f,release);
+        at=lerp(float3(2,170,-28),float3(3,179,-8),lift);
+        velocity=float3(0,-65,18)+radial*(8+21*c);
+        // The stream strikes the forehead, then fans around the shoulders.
+        float split=0.083f;
+        if (age>split) {
+            at+=split*velocity-float3(0,490*split*split,0);
+            age-=split;
+            velocity=radial*(24+72*k)+float3(0,-25+61*c,-18);
+        }
+    } else {
+        at=float3(0,172,0);
+        float cone=sqrt(c)*(mist?0.81f:0.49f);
+        float tilt=0.23f+0.29f*a;
+        float pressure=mist ? 236+205*k : 330+250*k;
+        velocity=normalize(float3(0,1,-tilt)+radial*cone)*pressure;
+    }
+    // Closed form of dv/dt = g - drag*v, in centimetres and seconds.
+    float drag=mist ? 4.3f : 0.94f;
+    float tau=(1.0f-exp(-drag*age))/drag;
+    float gravity=mist?337:981;
+    float3 pos=at+tau*velocity;
+    pos.y-=gravity*(age-tau)/drag;
+    if (pos.y<1.0f) return o;
+    velocity=velocity*(1-drag*tau)-float3(0,gravity*tau,0);
+    if (apron) {
+        pos=float3(-293,90,0)+float3(pos.z,pos.y,-pos.x);
+        velocity=float3(velocity.z,velocity.y,-velocity.x);
+    } else pos.z-=512;
+    float2 uv=float2((v==1u||v>=4u)?1.0f:-1.0f,(v==2u||v==3u||v==5u)?1.0f:-1.0f);
+    float3 right=normalize(cb.rightTime.xyz), up=normalize(cb.upRig.xyz);
+    float2 projected=float2(dot(velocity,right),dot(velocity,up));
+    float len=length(projected);
+    projected=len<0.01f ? float2(0,1) : projected/len;
+    float3 axis=right*projected.x+up*projected.y;
+    float3 across=up*projected.x-right*projected.y;
+    float radius=mist?2+age*(6+15*k):0.39f+0.51f*k;
+    pos+=across*(uv.x*radius)+axis*(uv.y*(radius+min(3.1f,len*0.008f)));
+    float fade=1-smoothstep(life*0.38f,life,age);
+    o.clip=mul(cb.viewProjection,float4(pos,1));
+    o.clip.z=0.5f*o.clip.w;
+    o.uv=uv;
+    o.params=float4(6,fade*(mist ? 0.12f : 0.81f),b,mist?1:0);
+    return o;
+}
+
 Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
+    if (rig==WaterStage || rig==WaterApron) return sprayVertex(v,instance,rig==WaterApron,o);
     bool diamond = rig == DiamondStage;
     bool blast = diamond || instance >= 320u;
     uint n = diamond ? instance / 112u : instance % 4u;
@@ -183,6 +246,15 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 }
 
 float4 PSMain(Fragment i) : SV_TARGET {
+    if (i.params.x==6) {
+        float rr=dot(i.uv,i.uv);
+        if (rr>=1) discard;
+        float rim=1-rr;
+        float alpha=i.params.y*rim*(i.params.w>0 ? rim : 1);
+        float glint=pow(saturate(1-abs(i.uv.x+0.25f)),5);
+        float3 hue=lerp(float3(0.36f,0.67f,0.96f),float3(0.93f,0.7f,1),i.params.z);
+        return float4((hue+0.79f*glint)*alpha,alpha);
+    }
     bool diamond = ((uint)cb.upRig.w & RigMask) == DiamondStage;
     float t = !diamond && i.params.x >= 4 ? cb.blast.x : cb.rightTime.w;
     bool gold = ((uint)cb.upRig.w & RigMask) == TazzStage;

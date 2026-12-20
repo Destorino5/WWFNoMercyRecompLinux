@@ -2,11 +2,14 @@
 #include "recomp.h"
 
 #ifdef __cplusplus
+#include <span>
+namespace megamix { void prepareEntranceActions(std::span<const uint8_t> rom); }
 extern "C" {
 #endif
 void nm_megamix_entrance(uint8_t* rdram, unsigned playerZeroBased, unsigned wrestlerID,
                           unsigned phase, unsigned tickInPhase, unsigned venue, const recomp_context* ctx);
 void nm_walk_begin(uint8_t* rdram, const recomp_context* ctx);
+int nm_walk_water_frame(const uint8_t* rdram);
 int nm_walk_diamond_frame(const uint8_t* rdram);
 void nm_walk_draw(uint8_t* rdram);
 void nm_walk_camera(uint8_t* rdram);

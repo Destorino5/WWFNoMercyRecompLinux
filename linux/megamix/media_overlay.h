@@ -44,8 +44,9 @@ public:
         if (!texture || !shown || width <= 0 || height <= 0) return;
         renderer.SetTransform(nullptr);
         renderer.EnableScissorRegion(false);
-        const float scale = std::min(width / shown->width, height / shown->height);
-        const float w = scale * shown->width, h = scale * shown->height;
+        const float displayWidth = shown->width==64 ? 64.f*4/3 : shown->width;
+        const float scale = std::min(width / displayWidth, height / shown->height);
+        const float w = scale * displayWidth, h = scale * shown->height;
         if (width - w > .1f || height - h > .1f)
             quad(renderer, 0, 0, width, height, 0, {0, 0, 0, 255});
         quad(renderer, (width - w) / 2, (height - h) / 2, w, h, texture, {255, 255, 255, 255});

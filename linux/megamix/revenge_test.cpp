@@ -1,8 +1,10 @@
+#include "entrance_frame.h"
 // Standalone ROM-pair verification. Build separately, without registry.cpp.
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
+#include "megamix/stage_movie.h"
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +28,40 @@ Data readImage(const char* path, unsigned length) {
     in.seekg(0);
     check(bool(in.read(reinterpret_cast<char*>(data.data()), length)), "Cartridge read failed");
     return data;
+}
+// Mirror the Rev 1 loader's word order for the native entrance scripts.
+// Every non-empty reel must play through Z without a second timeline.
+void checkReels(Bytes nm) {
+    constexpr unsigned first=0xf3eb8, table=0xf50cc, count=58;
+    Data ram(table);
+    for (unsigned p=first; p<table; p+=4) {
+        auto command=u32(nm,0x71868+p-first);
+        std::memcpy(ram.data()+p,&command,4);
+    }
+    unsigned present=0, cues=0;
+    auto& player=reels::player;
+    for (unsigned roll=0;roll<count;++roll) {
+        const auto script=u32(nm,0x72a7c+12*roll);
+        player.begin(nm,ram.data(),script,false);
+        if (!script) {
+            player.tick(true);
+            check(!reels::wall.load() && !reels::viewer.load(), "Empty reel retained a frame");
+            continue;
+        }
+        check(!player.sequence.empty(), "Invalid No Mercy entrance sequence");
+        ++present;
+        cues+=player.sequence.size();
+        for (unsigned tick=0;tick<900;++tick) {
+            player.fullscreen=(tick%100)<50;
+            player.tick(true);
+            const auto frame=reels::wall.load();
+            check(frame && frame->rgba.size()==64*64*4 &&
+                  (player.fullscreen ? reels::viewer.load()==frame : !reels::viewer.load()),
+                  "Viewer and stage frames disagree");
+        }
+    }
+    player.clear();
+    check(present==42 && cues==1115, "Incomplete native reel catalogue");
 }
 Data nativeFile(Bytes rom, unsigned id) {
     constexpr unsigned ft = 0x16c31d8, base = 0x1bd150;
@@ -143,6 +179,7 @@ void graphics(Data& ram) {
     for (unsigned mask : {0u, 1u, 2u, 8u, 15u}) {
       visible = mask;
       for (unsigned parity = 0; parity < 2; ++parity) {
+        megamix::layers::entrance=(parity!=0);
         nm_ddp_draw_begin(ram.data(), parity);
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
@@ -161,12 +198,12 @@ void graphics(Data& ram) {
                     check(dl == 0x80000018, "Another player's material changed");
                     continue;
                 }
-                if (part >= 20 || part == 4) { check(!dl, "Unexpected standalone attachment"); continue; }
+                if (part >= 20 || part == 4 || (parity && part==2)) { check(!dl, "Unexpected standalone attachment"); continue; }
                 unsigned address = dl - 0x80000000;
                 // Decode actual draw commands. A head draw must also submit
                 // the connector and hair without relying on optional nodes.
-                for (unsigned piece = 0; piece < (part == 5 ? 3u : 1u); ++piece) {
-                    const unsigned id = part == 5 ? std::array{4u, 20u, 5u}[piece] : part;
+                for (unsigned piece = 0; piece < (part == 5 ? 3u : parity && part==3 ? 2u : 1u); ++piece) {
+                    const unsigned id = part == 5 ? std::array{4u, 20u, 5u}[piece] : parity && part==3 ? 2+piece : part;
                     unsigned matrix = 0;
                     for (;;) {
                         check(address >= start && address < start+0x600, "Script outside active parity");
@@ -244,6 +281,7 @@ void graphics(Data& ram) {
               "High expansion memory changed");
       }
     }
+    megamix::layers::entrance=false;
     // A Championship close-up with the face behind the chest in the
     // sorted list. Both meshes still issue their own matrix loads.
     visible=1;
@@ -281,6 +319,12 @@ int main(int argc, char** argv) try {
     const auto donor = readImage(argv[1], 0x1000000);
     const auto nm = readImage(argv[2], 0x2000000);
     check(u32(nm, 0x3b) == 0x4e573445 && nm[0x3f] == 1, "Expected No Mercy USA Rev 1");
+    checkReels(nm);
+    const auto wcw = reels::emblem(donor, reels::Brand::Wcw);
+    const auto nwo = reels::emblem(donor, reels::Brand::Nwo);
+    const auto wolfpac = reels::emblem(donor, reels::Brand::Wolfpac);
+    check(wcw && nwo && wolfpac && wcw->rgba.size()==64*64*4 &&
+          nwo->rgba!=wolfpac->rgba && wcw->rgba!=nwo->rgba, "Missing or duplicate entrance badge");
     // Root plus 19 joints, signed XY bind pivots, solve order and parents.
     check(std::equal(donor.begin()+0x313c0, donor.begin()+0x31410, nm.begin()+0x48ad0),
           "Different bind skeleton, explicit retargeting required");

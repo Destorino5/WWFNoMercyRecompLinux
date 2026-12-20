@@ -10,6 +10,7 @@
 #include "walk.h"
 #include "cue.h"
 #include "media.h"
+#include "stage_movie.h"
 #include "nitro.h"
 #include "pyro.h"
 #include "revenge.h"
@@ -86,6 +87,8 @@ bool registerDonor(const std::vector<uint8_t>& donor) {
     if (installed) {
         display::portrait=decode(donor,0xa95,0xa97);
         roster::loadPortrait();
+        for (auto mark:{reels::Brand::Wcw,reels::Brand::Nwo,reels::Brand::Wolfpac})
+            reels::player.brands[unsigned(mark)]=reels::emblem(donor,mark);
     }
     return installed;
 }
@@ -229,6 +232,7 @@ unsigned ddpAttire(const uint8_t* ram, unsigned actor) {
 void finishEntrance() {
     if (entrant!=4) {
         nm_entrance_phase(0);
+        reels::player.clear();
         media::select("",false);
         pyro::setWalkLight(false);
         cue::clear();
@@ -250,6 +254,7 @@ extern "C" void nm_megamix_intro(uint8_t* ram) {
 extern "C" int nm_megamix_card(uint8_t* ram) {
     using namespace megamix;
     const unsigned screen=get<uint16_t>(ram,0x457a4);
+    if (screen==0x19 || screen==0x2a) initSurvivorScreen(recomp::get_rom());
     nomercy::storyScene = nomercy::storyScreen(screen);
     nomercy::matchupScene = screen==0x19;
     if (!privateExhibition) return 0;
@@ -310,6 +315,7 @@ extern "C" uint32_t nm_megamix_entrance_name(uint32_t original, int abbreviated)
     return 0x80097fe0u + 0x114u * entrant + (abbreviated ? 0xf1 : 0xdc);
 }
 
+extern "C" void func_8000BBD0(uint8_t*,recomp_context*);
 extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, unsigned phase,
                                       unsigned tick, unsigned venue, const recomp_context* ctx) {
     using namespace megamix;
@@ -317,23 +323,56 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     endMatchMusic();
     entrant=player;
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
+    const auto* entry=catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
-    const bool rawArena = venue==0 && !isNitro();
+    // Rev 1 reads the merged controller press edges here for A/B and Start.
+    // Z changes only the viewer. Keep the same audio and picture queues,
+    // including during the native movie state's one-tick exit.
+    auto& reel=reels::player;
+    if (phase==3 && !tick) {
+        // 8010C998 follows the roll selected by the attire, including
+        // alternate gimmicks which share an underlying wrestler ID.
+        if (id==0x101) prepareEntranceActions(recomp::get_rom());
+        unsigned roll=0;
+        if (!entry || !entry->wcw) {
+            auto args=*ctx;
+            args.r4=id;
+            args.r5=get<uint32_t>(ram,0xa8958+4*player);
+            func_8000BBD0(ram,&args);
+            roll=unsigned(args.r2);
+        }
+        const auto script=roll<58 ? get<uint32_t>(ram,0xf50cc+roll*12) : 0;
+        reel.begin(recomp::get_rom(),ram,script,entry && entry->wcw,
+                   entry ? entry->affiliation : reels::Brand::Wcw);
+        std::fprintf(stderr,"[megamix] Native reel %u (%zu cues)\n",roll,reel.sequence.size());
+    }
+    bool& viewer=reel.fullscreen;
+    if (phase > 5) viewer = false;
+    const bool toggle = phase <= 5 && (get<uint16_t>(ram,0x10663e) & 0x2000);
+    if (toggle) viewer = !viewer;
+    const bool panel = !isNitro() && (venue <= 5 || venue == 7);
+    reel.tick(panel);
     pyro::setWalkLight(phase==6 || phase==7);
-    if (!tick) {
-        // Only the solo overlay reuses the first match actor's joint layout.
+    if (!tick || toggle) {
+        // A manager follows in the adjacent match actor record.
         const bool solo = !get<uint32_t>(ram,0x106370);
-        nm_entrance_phase(solo ? phase : 0);
-        const auto* entry = catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
+        const auto primary=get<uint32_t>(ram,0x106128);
+        const bool pair = id==0x101 && get<uint32_t>(ram,0x106370)==0xffffffff &&
+            primary>=0x80001000 && primary<0x807ff000 &&
+            get<uint16_t>(ram,primary-0x80000000+0x318+0x264)==0x702;
+        nm_entrance_phase(solo || pair ? phase : 0);
         const char* clip = entry ? entry->slug : "";
-        const bool show = phase==4 && !isNitro() && get<uint32_t>(ram,0x9ed18)<210;
-        media::select(clip,show,rawArena,isNitro());
+        media::select(clip, viewer, panel);
+        if (toggle) std::fprintf(stderr,"[megamix] Stage viewer %s at audio tick %d\n",
+                                 viewer ? "on" : "off",media::clockTick());
         std::fprintf(stderr,"[megamix] Entrance P%u id=%08x phase=%u venue=%08x clip=%s\n",
                      player+1,unsigned(who),phase,isNitro()?unsigned(selected.venue):venue,clip);
     }
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
-                            who==Wrestler::Ddp ? pyro::kDiamond : 0;
-    cue::update(ram,ctx,effect,phase,tick,isNitro(),nm_walk_diamond_frame(ram));
+                            who==Wrestler::Ddp ? pyro::kDiamond :
+                            id==0x101 ? pyro::kWater : 0;
+    cue::update(ram,ctx,effect,phase,tick,isNitro(),
+                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram));
 }
 
 // Only 8011E128, the run-in floor probe, uses this predicate. Keep the

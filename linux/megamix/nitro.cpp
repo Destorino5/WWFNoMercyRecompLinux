@@ -3,6 +3,7 @@
 // Give the extension its own arrays and cache keys. The game ROM, ordinary
 // file table, RAW and save data remain unmodified.
 #include "nitro.h"
+#include "stage_movie.h"
 #include "venue.h"
 #include "registry.h"
 #include "revenge_files.h"
@@ -30,6 +31,9 @@ constexpr uint16_t badge = megamix::venue::badge;
 constexpr uint16_t pad = 0x70f0, post = 0x70f2, postLink = 0x70f4;
 constexpr uint16_t logo = vfile(0x36b);
 Files files;
+constexpr uint16_t survivor=0x7138;
+std::array<Blob,6> survivorParts;
+
 bool ready;
 bool tracing;
 std::array<uint8_t,4> rope{};
@@ -617,11 +621,40 @@ bool initNitroLocal(std::span<const uint8_t> rom) {
 }
 }
 
+// The distant Survivor Series screen uses a mirrored half image twice
+// per row. Give the two existing pieces a continuous U axis. Repack the
+// original CI4 fallback to match that axis when no wrestler is on stage.
+// The local stage uses different animated assets and already has full UVs.
+void megamix::initSurvivorScreen(std::span<const uint8_t> rom) {
+    if (!survivorParts[0].empty()) return;
+    std::array<Blob,6> parts;
+    for (unsigned row=0;row<2;++row) {
+        auto& mesh=parts[row];
+        mesh=reels::localFile(rom,0x5be + row);
+        if (mesh.size()<68 || mesh[1]!=6 || mesh[2]!=4) return;
+        for (unsigned n=8;n<56;n+=8)
+            mesh[n+3]=mesh[n]==53 ? 0 : mesh[n]==0 ? 32 : 63;
+        parts[2+row*2]=reels::localFile(rom,0x89b+row*2);
+        auto& tile=parts[3+row*2];
+        tile=reels::localFile(rom,0x89c+row*2);
+        if (tile.size()!=2056) return;
+        const auto halfTile=tile;
+        for (unsigned y=8;y<tile.size();y+=32) {
+            for (unsigned x=0;x<32;++x) {
+                unsigned a=x<16?x*2:63-x*2;
+                tile[y+x]=(halfTile[y+a]&0xf0) | (halfTile[y+(a^1)]>>4);
+            }
+        }
+    }
+    survivorParts=std::move(parts);
+}
+
 extern "C" int nm_nitro_file(uint8_t* ram, uint32_t desc, uint32_t id, uint32_t dest) {
-    if (!ready || id < first || id >= first + files.size()) return 0;
-    if (!megamix::isNitro() && (id<megamix::venue::numbered || id>megamix::venue::track+1) &&
+    const bool display=id>=survivor && id<survivor+survivorParts.size();
+    if ((!ready && !display) || id < first || id >= first + files.size()) return 0;
+    if (!display && !megamix::isNitro() && (id<megamix::venue::numbered || id>megamix::venue::track+1) &&
         (id<megamix::venue::label || id>=megamix::venue::preview+6)) return 0;
-    const auto& source = files[id-first];
+    const auto& source = display ? survivorParts[id-survivor] : files[id-first];
     if (source.empty() || !valid(desc, 16) || (dest && !valid(dest, source.size()))) return 0;
     // These are already decoded. No PI DMA or ROM address is required.
     putWord(ram, desc, 0);
@@ -634,6 +667,16 @@ extern "C" int nm_nitro_file(uint8_t* ram, uint32_t desc, uint32_t id, uint32_t 
 }
 
 extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palettes, uint32_t count) {
+    if (models==0x8005051c && palettes==0x80050534 && count==11 &&
+        !survivorParts[0].empty() && half(ram,0x800457a4)==0x2a && !megamix::isNitro()) {
+        constexpr unsigned copyList=heap+0x2400;
+        for (unsigned i=0;i<count;++i) {
+            const bool panel=i==6 || i==7;
+            putHalf(ram,copyList+2*i,panel?survivor+i-6:half(ram,models+2*i));
+            putHalf(ram,copyList+0x100+2*i,panel?survivor+2+2*(i-6):half(ram,palettes+2*i));
+        }
+        return copyList;
+    }
     if (!ready || !megamix::isNitro()) return 0;
     if (tracing) std::fprintf(stderr,"[Nitro] list %08x %08x count %u\n",models,palettes,count);
     auto custom = [&](uint32_t slot, std::span<const Part> parts) -> uint32_t {

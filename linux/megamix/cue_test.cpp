@@ -108,7 +108,7 @@ int main() {
     tick(kKane, 4, 0);
     assert(levels()==red);
     tick(kKane, 5, 5);
-    assert(levels()==red);
+    assert(levels()==red && readCue().steady);
     assert(!readCue().id && !nm_cue_replaces_sprite(3));
     tick(kKane, 7, 227);
     assert(!readCue().id);
@@ -130,7 +130,7 @@ int main() {
     assert((prior==std::array<uint16_t,3>{127,127,127}));
     megamix::cue::clear();
     ram[0x1056d6]=42;
-    assert(!readCue().id && levels()[0]==42);
+    assert(!readCue().id && !readCue().steady && levels()[0]==42);
     profile(0x625);
     tick(kKane,3,0);
     assert(levels()[0]==42);
@@ -152,7 +152,7 @@ int main() {
     assert(readCue().id == kTazz && readCue().flat && last == 0x411);
     for (bool flat : {false,true}) {
         const unsigned before=sounds;
-        const unsigned start=flat ? 200 : 23;
+        const unsigned start=flat ? 200 : 55;
         auto pose=[&](int frame) {
             megamix::cue::update(ram.data(), &ctx, kDiamond, 5, start+frame, flat, frame);
         };

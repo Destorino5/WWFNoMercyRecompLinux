@@ -24,7 +24,17 @@ exec /bin/sleep 15
 EOF
 chmod +x "$dir/fake/ffmpeg"
 "${CXX:-c++}" -std=c++20 -pthread -Wall -Wextra -Werror -O2 -I../../lib/N64ModernRuntime/thirdparty media.cpp library.cpp media_test.cpp -o "$work/test"
-"$work/test" "$dir"
+mkdir "$work/tools"
+cat > "$work/tools/yt-dlp" <<'EOF'
+#!/bin/sh
+case "$*" in
+    *QxuVYgf5Trk*) exec /bin/cp "$NM_TEST_MKV" clip.mkv ;;
+    *) exec /bin/sleep 40 ;;
+esac
+EOF
+chmod +x "$work/tools/yt-dlp"
+ffmpeg -nostdin -loglevel error -i "$dir/tazz.mp4" -c copy "$dir/check.mkv"
+PATH="$work/tools:$PATH" NM_TEST_MKV="$dir/check.mkv" "$work/test" "$dir"
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -O2 -I../../lib/N64ModernRuntime/thirdparty library.cpp library_test.cpp -o "$work/library"
 "$work/library" "$work/library-profile"
 
@@ -37,10 +47,8 @@ if python3 -B media_import.py ddp --file "$dir/broken/tazz.mp4" --profile "$work
     echo "Malformed clip unexpectedly accepted" >&2
     exit 1
 fi
-if python3 -B media_import.py ddp --file "$dir/kane.webm" --profile "$work/profile" 2>/dev/null; then
-    echo "Silent DDP movie unexpectedly accepted" >&2
-    exit 1
-fi
+python3 -B media_import.py ddp --file "$dir/kane.webm" --profile "$work/silent"
+cmp "$dir/kane.webm" "$work/silent/megamix/media/ddp.webm"
 test ! -e "$work/profile/megamix/media/ddp.mp4"
 test ! -e "$work/profile/megamix/media/ddp.webm"
 python3 -B media_import.py ddp --file "$dir/QxuVYgf5Trk.mp4" --profile "$work/profile"

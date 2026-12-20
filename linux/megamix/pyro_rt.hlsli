@@ -9,6 +9,44 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     if (!rig) return 0;
     bool extended = (flags & Extended) != 0;
     float t = gParams.glowPadding1;
+    // Follow the two entrance cameras in their own scene coordinates.
+    // Keep the bulbs on the overhead truss and trace toward each bulb.
+    // Only sample the two nearest pools, even on Ultra.
+    bool water = rig==WaterStage || rig==WaterApron;
+    bool show = water || rig==Canopy;
+    if (show) {
+        float3 centre=rig==WaterStage ? float3(0,120,-512) :
+            rig==WaterApron ? float3(-293,210,0) : float3(0,120,230);
+        float reach=water?460.0f:1380.0f;
+        float3 off=hitPos-centre;
+        if (dot(off,off)>reach*reach) return 0;
+        float3 light=0;
+        for (uint lamp=0;lamp<2u;lamp++) {
+            float angle=t*(water?1.68f:0.56f)+lamp*3.14159f;
+            float3 src=centre+float3(cos(angle),water?1.21f:1.4f,sin(angle))*(water?273:725);
+            float3 to=src-hitPos;
+            float dist=length(to);
+            float3 dir=to/max(dist,0.1f);
+            float beam=dot(normalize(src-centre),dir);
+            float power=smoothstep(0.71f,0.97f,beam)*saturate(dot(normal,dir));
+            if (power<0.01f || dist<3) continue;
+            RayDesc ray;
+            ray.Origin=hitPos+normal*0.6f;
+            ray.Direction=dir;
+            ray.TMin=0.5f; ray.TMax=dist-1.0f;
+            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> shadow;
+            shadow.TraceRayInline(gScene,RAY_FLAG_NONE,0xff,ray);
+            while (shadow.Proceed()) {
+                if (candidateIsSolid(shadow.CandidateInstanceID(),shadow.CandidateGeometryIndex(),
+                        shadow.CandidatePrimitiveIndex(),shadow.CandidateTriangleBarycentrics()))
+                    shadow.CommitNonOpaqueTriangleHit();
+            }
+            if (shadow.CommittedStatus()==COMMITTED_TRIANGLE_HIT) continue;
+            float3 rgb=water ? 0.49f+0.46f*cos(angle+float3(0,2.094f,4.189f)) : float3(.42f,.46f,.55f);
+            light+=rgb*(power*(water?1.53f:0.65f));
+        }
+        return light;
+    }
     bool diamond = rig == DiamondStage;
     float blastAge = diamond ? t : gParams.glowPadding2;
     bool jets = !diamond && t >= 0.0f && t < (rig == TazzStage ? 10.22f : 1.52f);

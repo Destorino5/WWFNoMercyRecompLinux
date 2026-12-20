@@ -10,8 +10,7 @@ configured No Mercy USA Rev 1 profile.
 Subsequent launches can use `--megamix nitro` alone. To isolate the venue from
 the DDP import, use `--megamix kane,tazz,nitro`. For the regular selector, choose **AKI Megamix** in the launcher. The donor is stored locally at `megamix/wcw.revenge.us.z64` under
 the profile reported by `--config-dir`. See [media.md](media.md) for optional
-theme audio. Nitro has a static sign above the opening. Even if a local
-movie is present, no entrance video should appear in this venue.
+theme audio. Nitro has a static sign above the opening. N64 Z opens the optional viewer on the stage. The venue has no screen.
 
 ## Venue ownership
 
@@ -81,8 +80,7 @@ controller translates the runner's depth by 2,300 units at the cut.
 
 The event graphic at member 18 of archive `03F` is a 64×64 TEX image.
 The entrance nameplate and the native VS group use that graphic. The
-arena sign stays static. DDP's Nitro entrance takes the neutral light
-preset and native fades. No entrant gets a full-screen or stage video here.
+arena sign stays static. DDP’s opening uses the overhead lighting cue and native fades. The viewer only opens on request.
 
 The original level floor from mesh `314` now meets the end of the guardrails
 at `z=2020`. Two additional tiles span the aisle to the ringside mats at
@@ -125,8 +123,7 @@ For playtesting, check the following.
   ring shot during the fade-in. Check the stairs and commentary desk for
   missing parts or abrupt appearance.
 - Check the static Nitro sign above the opening, both WCW side signs and the
-  entrance plate. Neither wrestler should get an on-stage or full-screen
-  video. Listen for the music through the transition.
+  entrance plate. Check that the sign stays static. Use Z twice to check the viewer. Listen for the music through the transition.
 - Follow the feet from the stage to the apron. Look for a rise, a floating
   shadow, a missing strip of floor or a jump when the camera cuts.
 - Skip each entrance at a different point. Check all four aprons, corners,

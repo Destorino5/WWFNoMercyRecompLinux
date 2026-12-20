@@ -1,6 +1,8 @@
 // Drive the Linux mixer without a game, display or physical audio device.
 #include "media.h"
 #include "panel.h"
+#include "stage_movie.h"
+#include "link_import.h"
 #include "library.h"
 
 #include <algorithm>
@@ -38,6 +40,28 @@ template <class Fn> static void await(Fn check) {
 int main(int argc, char** argv) {
     assert(argc == 2 && !media::frame());
     const std::filesystem::path folder = argv[1];
+    using megamix::links::videoId;
+    assert(videoId("https://youtu.be/QxuVYgf5Trk?si=abc")=="QxuVYgf5Trk");
+    assert(videoId("https://www.youtube.com/watch?list=a&v=F5oqkXd_-ks&t=8")=="F5oqkXd_-ks");
+    assert(videoId("https://youtube.com.evil/watch?v=F5oqkXd_-ks").empty());
+    assert(videoId("https://youtu.be/QxuVYgf5Tr;").empty());
+    assert(videoId("file:///etc/hosts").empty());
+    namespace reels=megamix::reels;
+    auto& reel=reels::player;
+    std::vector<uint8_t> palette(32), tile(2048);
+    palette[0]=248;
+    reel.brands[0]=reels::picture(tile,4,palette);
+    assert(reel.brands[0] && reel.brands[0]->rgba[0]==255);
+    reel.begin({},nullptr,0,true);
+    reel.tick(true);
+    assert(!media::frame() && media::frame(wall));
+    auto native=panel::render(panel::cacheKey(panel::rawLogo));
+    assert(native.size()==640*640*4 && native[0]==255);
+    reel.fullscreen=true;
+    reel.tick(false);
+    assert(media::frame() && !media::frame(wall));
+    reel.clear();
+    assert(!media::frame() && !media::frame(wall));
     media::init(folder / "empty");
     media::select("tazz", true);
     assert(!pump() && !media::frame());
@@ -110,17 +134,14 @@ int main(int argc, char** argv) {
     assert(red[4*35] == 0 && red[4*36] > 240 && red[4*603] > 240 && red[4*604] == 0);
     assert(!media::frame() && media::frame(wall));
 
-    // An installed DDP video provides only music even if both surfaces
-    // are requested by a caller. No previous wrestler's pixels can leak.
+    // DDP and the original roster now share surface selection and clock.
     media::select("ddp", true, true);
-    await([] { return pump(); });
+    await([] { return pump() && media::frame() && media::frame(wall); });
+    assert(media::frame()==media::frame(wall));
+    media::select("ddp",false,false);
     assert(!media::frame() && !media::frame(wall));
-    assert(panel::cacheKey(panel::rawLogo) == panel::rawLogo);
-    for (int i = 0; i < 240; i++) {
-        assert(pump());
-        std::this_thread::sleep_for(10ms);
-    }
-    assert(!media::frame() && !media::frame(wall));
+    assert(panel::cacheKey(panel::rawLogo)==panel::rawLogo);
+    assert(pump());
     media::select("", false);
     assert(!media::frame() && !pump() && !nm_media_music_voice(memory.data(), voice));
 
@@ -173,7 +194,7 @@ int main(int argc, char** argv) {
     media::shutdown();
     assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);
     // A manual assignment may live outside the profile. The second track
-    // should play over a silent movie. Nitro skips picture decoding entirely.
+    // should play over a silent movie. A victory plays only audio.
     megamix::library::Settings settings;
     settings.paths["wwf-2000/rock"]={folder/"kane.webm",folder/"override.wav"};
     const auto mapped=folder/"profile";
@@ -187,5 +208,25 @@ int main(int argc, char** argv) {
     await([] { return pump(); });
     assert(!media::movieReady() && !media::frame(wall));
     media::shutdown();
+    // A local substitute for the downloader exercises the actual launcher
+    // process group, FFmpeg verification, audio extraction and cancellation.
+    if (std::getenv("NM_TEST_MKV")) {
+        namespace links=megamix::links;
+        const auto helper=std::filesystem::absolute("media_import.py");
+        const auto downloads=folder/"downloads";
+        const auto clip=links::fetch(helper,downloads,"QxuVYgf5Trk",false,{});
+        assert(clip.file==downloads/"QxuVYgf5Trk.mkv" && clip.error.empty());
+        const auto song=links::fetch(helper,downloads,"QxuVYgf5Trk",true,{});
+        assert(song.file==downloads/"QxuVYgf5Trk.flac" && song.error.empty());
+        assert(std::filesystem::file_size(song.file)>1024);
+        std::stop_source stop;
+        const auto start=std::chrono::steady_clock::now();
+        std::jthread cancel([&]{ std::this_thread::sleep_for(300ms); stop.request_stop(); });
+        const auto interrupted=links::fetch(helper,downloads,"F5oqkXd_-ks",false,stop.get_token());
+        assert(interrupted.file.empty() && interrupted.error=="Download stopped.");
+        assert(std::chrono::steady_clock::now()-start<3s);
+        for (const auto& f : std::filesystem::directory_iterator(downloads))
+            assert(f.path()==clip.file || f.path()==song.file);
+    }
     std::puts("Megamix media smoke tests passed.");
 }

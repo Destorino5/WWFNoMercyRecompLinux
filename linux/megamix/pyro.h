@@ -14,16 +14,20 @@ inline constexpr uint32_t kKane = 0x50590001u;
 inline constexpr uint32_t kTazz = 0x50590002u;
 inline constexpr uint32_t kTazzExplosion = 0x50590003u;
 inline constexpr uint32_t kDiamond = 0x50590004u;
+inline constexpr uint32_t kWater = 0x50590005u;
+inline constexpr uint32_t kCanopy = 0x50590006u;
 struct Effect {
     uint32_t id;
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 4> effects{{
+inline constexpr std::array<Effect, 6> effects{{
     {kKane, "Kane | fire columns", true},
     {kTazz, "Tazz | amber fountains", false},
     {kTazzExplosion, "Tazz | stage explosion", false},
-    {kDiamond, "DDP | three white charges", false}
+    {kDiamond, "DDP | three white charges", false},
+    {kWater, "Triple H | water and spotlights", true},
+    {kCanopy, "DDP | house spotlights", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -50,7 +54,7 @@ inline bool extended() {
     return enabled;
 }
 
-inline std::atomic<bool> walkLight{false};
+inline std::atomic<bool> walkLight{false}, steadyHouse{false};
 inline void setWalkLight(bool active) {
     walkLight.store(active, std::memory_order_relaxed);
 }
@@ -62,7 +66,10 @@ struct Cue {
     float explosionSeconds = -1.0f;
     bool litWalk = false;
     bool flat = false;
+    bool steady = false;
     constexpr unsigned rig() const {
+        if (id==kWater) return ring ? 6u : 5u;
+        if (id==kCanopy) return 7u;
         if (id==kDiamond && !ring) return 4u;
         return id == kKane ? (ring ? 3u : 1u) : ((id == kTazz || id == kTazzExplosion) && !ring ? 2u : 0u);
     }
@@ -95,7 +102,7 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
     const Effect *effect = lookup(id);
     uint64_t next = 0;
     if (enabled && effect && (!ringSpace || effect->ring)) {
-        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, id == kTazz ? lastFountain : 0.f);
+        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, (id==kTazz || id==kWater || id==kCanopy) ? lastFountain : 0.f);
         const uint16_t blast = id == kTazzExplosion ? encode(seconds) : id == kTazz ? encode(explosionSeconds) : inactive;
         if (jets != inactive || blast != inactive) {
             if (jets == inactive) id = kTazzExplosion;
@@ -110,6 +117,7 @@ inline Cue readCue() {
     Cue result{};
     if (v) result = {uint32_t(v >> 32) & (0x7fffffffu ^ flatBit), decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
     result.flat = (uint32_t(v >> 32) & flatBit) != 0;
+    result.steady = steadyHouse.load(std::memory_order_relaxed);
     result.litWalk = walkLight.load(std::memory_order_relaxed);
     return result;
 }

@@ -12,10 +12,16 @@ TEST_CASE("Pyro only accepts registered effects on supported rigs") {
         CHECK(lookup(effect.id) == &effect);
         setCue(effect.id, true, 0.0f);
         CHECK_EQ(readCue().id, effect.id);
-        CHECK_EQ(readCue().rig(), effect.id == kKane ? 1u : effect.id == kDiamond ? 4u : 2u);
+        CHECK_EQ(readCue().rig(), effect.id==kKane ? 1u : effect.id==kDiamond ? 4u :
+                 effect.id==kWater ? 5u : effect.id==kCanopy ? 7u : 2u);
         setCue(effect.id, false, 0.3f);
         CHECK_EQ(readCue().id, 0u);
     }
+    setCue(kWater,true,6.2f,true);
+    CHECK_EQ(readCue().rig(),6u);
+    CHECK_NEAR(readCue().seconds,6.2,0.00001);
+    setCue(kCanopy,true,8.f);
+    CHECK_EQ(readCue().rig(),7u);
     setCue(kDiamond, true, 0.25f, false, -1.f, true);
     CHECK_EQ(readCue().id, kDiamond);
     CHECK_EQ(readCue().shaderRig() & 39u, 36u);
