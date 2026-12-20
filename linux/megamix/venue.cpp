@@ -81,6 +81,24 @@ extern "C" unsigned nm_venue_confirm(unsigned id) {
     return list.nitro ? 0 : id;
 }
 
+// Pay Per View stores a venue in each 54-byte event. Its editor used the
+// visible row number (8, 9 or 10 for Nitro, depending on unlocks). Keep the
+// identity in the event, resolving to RAW only for the native layout table.
+extern "C" unsigned nm_event_venue(unsigned cursor) {
+    return list.nitro ? nitroItem & 15 : cursor;
+}
+extern "C" unsigned nm_event_layout(unsigned id) {
+    list.nitro = id == (nitroItem & 15);
+    return list.nitro ? 0 : id;
+}
+extern "C" uint32_t nm_event_name(uint8_t* r) {
+    constexpr uint32_t address=0x807a2040;
+    constexpr char title[17]="WCW MONDAY NITRO";
+    for (unsigned i=0;i<sizeof(title);++i)
+        r[((address & 0x7fffff)+i)^3]=title[i];
+    return address;
+}
+
 extern "C" uint32_t nm_venue_vs(uint8_t* r, uint32_t original) {
     // Reuse the native truss, translucent strip and event logo draw.
     if (!megamix::isNitro() || original!=0x80149658 ||

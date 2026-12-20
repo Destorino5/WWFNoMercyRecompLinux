@@ -4,7 +4,7 @@ The aim is a single wrestling game with a six-game roster, interchangeable arena
 
 The 30, 60 and 120 FPS options are on main. [Test 4](megamix-test-4.md) introduced singles Exhibition and a launcher media library. [Test 4.1](megamix-test-4.1.md) moves DDP into the regular roster grid on the experimental branch. Classic graphics remain the baseline.
 
-Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) throughout. [Test 4.2](megamix-test-4.2.md) retires the temporary Nitro picker. Sign off 4.1 after checking the new DDP preview on both sides of Superstar Select.
+Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) throughout. [Test 4.2](megamix-test-4.2.md) retires the temporary Nitro picker. [Test 4.3](megamix-test-4.3.md) completes the three preview choices, adds the four Revenge attires and takes DDP and Nitro through the normal selectors before testing capacity.
 
 ## Playtest schedule
 
@@ -13,9 +13,10 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | Test 4 | Select DDP in **WCW 1998 1** and choose Nitro. Assign entrance video and music by edition. | Face The Rock on RAW and Nitro in both orders. Check names, moves, entrances, rematches, original saves, both Jericho mappings and frame rate after restart. |
 | 4.1 | Give DDP a separate wrestler ID in the normal **WCW 1998 1** grid. Use the original portrait and preview presentation. | Face The Rock with every attire in both orders. Confirm, cancel, reselect, use Random and rematch without losing a stock or CAW slot. |
 | 4.2 | Add Nitro to the original arena list, use the native matchup strip and load its 3D set for walkouts and stage fights. Carry the DDP preview and Kane lighting fixes here. | Check the diamond taunt at Smooth 60, red at ignition, fade after the post flames, arena preview, bonus rows, wrapping, names, stage throw, return and rematch. Compare against a stock match. |
-| 4.3 | Stress the expanded menus with 50 independently identified DDP entries and 20 independently identified Nitro venues. | Complete the [menu capacity checks](#menu-capacity-checks) before moving on. |
-| 4.4 | Investigate a continuous stage and aisle before entrance polish. Fix launcher input, Smooth 60 props and weapons, DDP's shirt seam and RT dimming. | Check focus changes, repeated imports, held and released objects, the raised-arm pose and both stock and imported matches. |
-| 4.5 | Refine entrances and add optional link import. | Check Kane's lighting fade, Tazz's intro, The Rock's corner sequence and local media fallback. |
+| 4.3 | Check DDP's preview, four attires and white triple blast. Open the roster and Arena list across match types and let Kane and Tazz use their stage cues at every venue. | Check both preview orders, four players, story restrictions, bracket advancement and Pay Per View cards. Match the blast to the hand drop, check the smoke, then skip and replay. Record timing differences at venues without video walls for later. |
+| 4.4 | Stress the expanded menus with 50 independently identified DDP entries and 20 independently identified Nitro venues. | Complete the [menu capacity checks](#menu-capacity-checks) before moving on. |
+| 4.5 | Investigate a continuous stage and aisle before entrance polish. Fix launcher input, Smooth 60 props and weapons, DDP's shirt seam and RT dimming. | Check focus changes, repeated imports, held and released objects, the raised-arm pose and both stock and imported matches. |
+| 4.6 | Refine entrances and add optional link import. Review Kane and Tazz timing in venues without video walls using the 4.3 observations. | Check Kane's lighting fade, Tazz's intro, The Rock's corner sequence and local media fallback. |
 | Test 5 | Import the paired Revenge Diamond Cutter as an independent action. Add in-game button prompts for Steam Controller and Xbox. | Compare attack and fall, contact frame, impact, reversals, recovery and transition to a pin against the donor. Check controller diagrams and prompts after remapping, reconnecting and changing player slots. Exercise Steam Input's Gamepad layout and direct Xbox input. When Steam exposes an Xbox-style pad, provide a manual device-family choice. |
 | Test 6 | Modernise every distinct No Mercy entrance pyro preset before adding more wrestlers. Retain the original effects and IDs. | Enumerate the cartridge's preset and roster assignments, including alternate attires. Ship a checklist naming every wrestler to test and a creator setup for unused presets. Check sound and ignition against the original, RT off and on, skips, repeats and 60/120 pacing. |
 | Test 7 onward | Expand the playable Revenge roster in batches. Start with a second edition of a WWF wrestler and check independent media. | Preserve WCW 1998 1, allow more numbered stables and reserve separate nWo and Raven groups. Verify Chris Jericho (WCW 1998) and Chris Jericho (WWF 2000) together before scaling up. |
@@ -34,15 +35,15 @@ Test 4 used The Rock's Type 1 selection to initialise DDP. That consumed an atti
 
 ### Menu capacity checks
 
-For 4.3 only, populate the same catalogue used by 4.1 and 4.2 with numbered test records. Use 50 DDP entries and 20 Nitro venues in total. Give every entry its own stable identifier, display name and selection state. Share the underlying art and motion assets. This checks menu and identity limits. It cannot measure the memory cost of 50 different models and 20 different sets.
+For 4.4 only, populate the same catalogue used by 4.3 with numbered test records. Use 50 DDP entries and 20 Nitro venues in total. Give every entry its own stable identifier, display name and selection state. Share the underlying art and motion assets. This checks menu and identity limits. It cannot measure the memory cost of 50 different models and 20 different sets.
 
 - Fill **WCW 1998 1** through **WCW 1998 5** with nine entries each. **WCW 1998 6** holds 46–50. Try every grid edge, the four empty cells, both directions of stable rotation and the transition to and from the stock roster. Confirm 01 vs 50 and 09 vs 10 in both orders.
 - Scroll through Nitro 01–20 and every stock arena in both directions. Check numbering, thumbnails, wrap, cancel, selection, matchup, rematch and a reset. Verify that no two records alias each other and the game never indexes past an original table.
-- Record the first failing ID, any truncation, frame times and memory use. Check originals, CAW capacity, media mappings and saves after the test. Retire the test catalogue after 4.3 and keep repeatable boundary tests for the real imports.
+- Record the first failing ID, any truncation, frame times and memory use. Check originals, CAW capacity, media mappings and saves after the test. Retire the test catalogue after 4.4 and keep repeatable boundary tests for the real imports.
 
 ### Continuous stage, aisle and ring
 
-Start this in 4.4, immediately after the capacity test. The close-up stage and the ring view use different coordinate systems. The [entrance code](../linux/megamix/walk.cpp) changes to the main arena in `ringView`. This says how the entrance renderer changes views. It does not establish that removing a backstage gameplay boundary would fix the flicker.
+Start this in 4.5, immediately after the capacity test. The close-up stage and the ring view use different coordinate systems. The [entrance code](../linux/megamix/walk.cpp) changes to the main arena in `ringView`. This says how the entrance renderer changes views. It does not establish that removing a backstage gameplay boundary would fix the flicker.
 
 Frame captures in 4.1 show two distinct problems with RT off and no external media. On RAW, Tazz's lower third disappears for the first arena frame and returns on the next, at both Original 30 and Smooth 60 with interpolation off. On Nitro, DDP's run starts with a new camera angle and the guardrails appear at that cut. The separate causes still need checking. Track the existing title and asset lifetimes across the cut before changing geometry. Check the last stage frame and the first two arena frames for the same actor, camera, railings, lighting and shadows. Repeat with Steady RT.
 

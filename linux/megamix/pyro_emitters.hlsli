@@ -1,15 +1,25 @@
-// RAW phase 3 and the post salute both use arena coordinates. Phase 5 has
-// a separate stage-local camera and must never inherit these positions.
-static const uint KaneStage = 1, TazzStage = 2, KaneRing = 3;
-static const uint RigMask = 7u, Extended = 8u;
-static const float3 blastBase = float3(0.0f, 160.0f, 2350.0f);
+// The stage opener and post salute use arena space. The diamond pose
+// is shot on the local entrance set. Share its sources with the RT pass.
+static const uint KaneStage = 1, TazzStage = 2, KaneRing = 3, DiamondStage = 4;
+static const uint RigMask = 7u, Extended = 8u, FlatDeck = 32u;
 
-float3 nozzle(uint rig, uint n) {
+float3 blastBase(uint flags, uint n) {
+    bool flat = (flags & FlatDeck) != 0;
+    if ((flags & RigMask) == DiamondStage) {
+        // DDP stops at local Z -654 on Nitro or -218 on the other sets.
+        // Flank his shoulders, with a third, deeper charge on the centreline.
+        return float3((float(n)-1.0f) * 226.0f, 0, (flat ? -654.0f : -218.0f) + (n == 1u ? 225.0f : 128.0f));
+    }
+    return float3(0, flat ? 0.0f : 160.0f, 2350.0f);
+}
+
+float3 nozzle(uint flags, uint n) {
+    uint rig = flags & RigMask;
     float signX = ((n & 1u) == 0u) ? -1.0f : 1.0f;
     if (rig == KaneRing) {
         return float3(270.0f * signX, 240.0f, (n < 2u ? 270.0f : -270.0f));
     }
-    return blastBase + float3(signX * (n < 2u ? 160.0f : 260.0f), 0.0f, 0.0f);
+    return blastBase(flags,n) + float3(signX * (n < 2u ? 160.0f : 260.0f), 0.0f, 0.0f);
 }
 
 // Tazz fires eleven times at 28-tick intervals. Alternate the particle
@@ -42,6 +52,6 @@ float blastPower(float age, bool extended) {
     return smoothstep(0.0f, 0.035f, age) * (0.65f * tail + 0.35f * exp(-8.0f * age));
 }
 
-float3 blastCenter(float age) {
-    return blastBase + float3(0, 35.0f + 96.0f * (1.0f - exp(-5.0f * age)) + 50.0f * age, 0);
+float3 blastCenter(uint flags, uint n, float age) {
+    return blastBase(flags,n) + float3(0, 35.0f + 96.0f * (1.0f - exp(-5.0f * age)) + 50.0f * age, 0);
 }

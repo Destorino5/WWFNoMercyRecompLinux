@@ -8,18 +8,18 @@ configured No Mercy USA Rev 1 profile.
 ```
 
 Subsequent launches can use `--megamix nitro` alone. To isolate the venue from
-the DDP import, use `--megamix kane,tazz,nitro`. For the regular selector, choose **Megamix Exhibition** in the launcher. The donor is stored locally at `megamix/wcw.revenge.us.z64` under
+the DDP import, use `--megamix kane,tazz,nitro`. For the regular selector, choose **AKI Megamix** in the launcher. The donor is stored locally at `megamix/wcw.revenge.us.z64` under
 the profile reported by `--config-dir`. See [media.md](media.md) for optional
 theme audio. Nitro has a static sign above the opening. Even if a local
 movie is present, no entrance video should appear in this venue.
 
 ## Venue ownership
 
-The exhibition registry gives Nitro venue ID `0x564e0001`. The executable
+The Megamix registry gives Nitro venue ID `0x564e0001`. The executable
 routes it through the existing RAW match layout. This keeps the collision,
 ring rules, cameras and entrance path usable without indexing fixed-size
-ROM tables with a new value. Choose **WCW NITRO** on the Single Match Arena tab or use the direct shortcut.
-The stock arena table and save format stay unchanged.
+ROM tables with a new value. Choose **WCW NITRO** in the normal Arena list or use the direct shortcut.
+The stock arena table and save format stay unchanged. Pay Per View keeps its own copy of the choice. It stores venue 0x0B in the event, resolves that value to the Nitro title in the editor and uses the RAW index for the original capacity and layout tables. This keeps Nitro independent of the number of unlocked rows. The opening pan on screen `0x28` activates the chosen venue before the VS screen. The card resolves each portrait separately from the grid.
 
 The build runs `nitro_patch.py` on temporary copies of generated functions.
 The script checks its target addresses, accepts an identical second run and

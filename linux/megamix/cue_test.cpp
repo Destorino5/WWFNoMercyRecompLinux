@@ -14,8 +14,8 @@ unsigned sounds, last;
 void profile(uint32_t bits) {
     std::memcpy(ram.data() + 0x133c2c, &bits, sizeof(bits));
 }
-void tick(uint32_t effect, unsigned phase, unsigned t, bool raw = true) {
-    megamix::cue::update(ram.data(), &ctx, effect, raw, phase, t);
+void tick(uint32_t effect, unsigned phase, unsigned t, bool flat = false) {
+    megamix::cue::update(ram.data(), &ctx, effect, phase, t, flat);
 }
 void group(unsigned number) {
     ctx.r4 = number;
@@ -38,7 +38,7 @@ int main() {
     layers::rendered(5, a, true);
     assert(!layers::repeatedBackdrop(5, a, a));
     // The partial-frame guard also applies on a walk with no pyro.
-    tick(0, 6, 0, false);
+    tick(0, 6, 0);
     layers::rendered(6, a, true);
     assert(layers::repeatedBackdrop(6, a, a));
     assert(!layers::repeatedBackdrop(6, a, b));
@@ -80,7 +80,7 @@ int main() {
     assert(sounds == 11); // native explosion sound remains game-owned
     tick(kTazz, 4, 0);
     assert(!readCue().id && !nm_cue_replaces_sprite(11));
-    tick(kTazz, 3, 15, false);
+    tick(0, 3, 15);
     group(0);
     assert(!readCue().id && sounds == 11);
 
@@ -140,6 +140,32 @@ int main() {
     tick(kKane,4,0);  // skipped before dispatch
     ram[0x1056d6]=54;
     assert(levels()[0]==54);
-    tick(kKane,3,0,false);
+    tick(0,3,0);
     assert(levels()[0]==54);
+    // A flat venue keeps the original command and sound clock.
+    tick(kKane,3,90,true);
+    group(0);
+    assert(readCue().id == kKane && readCue().flat);
+    profile(0x625);
+    tick(kTazz,3,15,true);
+    group(0);
+    assert(readCue().id == kTazz && readCue().flat && last == 0x411);
+    for (bool flat : {false,true}) {
+        const unsigned before=sounds;
+        const unsigned start=flat ? 200 : 23;
+        auto pose=[&](int frame) {
+            megamix::cue::update(ram.data(), &ctx, kDiamond, 5, start+frame, flat, frame);
+        };
+        pose(73);
+        assert(!readCue().id && before==sounds);
+        pose(74); pose(74);
+        assert(readCue().id==kDiamond && readCue().flat==flat && readCue().seconds==0);
+        assert(sounds==before+1 && last==0x410);
+        pose(104);
+        assert(readCue().seconds==1 && sounds==before+1);
+        tick(kDiamond,6,0);
+        assert(!readCue().id);
+        pose(90);
+        assert(!readCue().id && sounds==before+1);
+    }
 }

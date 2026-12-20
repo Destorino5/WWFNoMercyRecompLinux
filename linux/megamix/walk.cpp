@@ -103,6 +103,7 @@ constexpr float rampStart = 2110.f, apron = 350.f;
 constexpr unsigned slideTicks = 35;
 constexpr unsigned ringWalkTicks = 35;
 constexpr unsigned raw = 0;
+constexpr unsigned stageLead = 23;
 
 // Nitro has the same portal in two coordinate spaces. Bring DDP out on the
 // local set, stop for the diamond, then run six full cycles in arena space.
@@ -258,7 +259,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.ddp = megamix::isDdp(player);
         e.nitro = megamix::isNitro();
         e.stride = 4;
-        if (e.ddp && e.venue == raw) {
+        if (e.ddp) {
             const auto animation = motion(ddpStage);
             if (!animation.empty()) e.stageDuration = be16(animation, 2);
         }
@@ -268,7 +269,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         const unsigned duration = word(r, introDuration);
         if (e.ddp) write32(r, introDuration, std::min(duration, 110u));
         // Tazz's stage blast is at 315. Never trim his original 345 ticks.
-        // Extend only the known solo RAW profiles, once per intro.
+        // Keep the extended preview on RAW only, once per intro.
         else if (!e.nitro && e.venue == raw && !word(r, multiActor) && megamix::pyro::extended()) {
             if (e.id == tazz && duration == 345) write32(r, introDuration, 375);
             if (e.id == kane && duration == 125) write32(r, introDuration, 170);
@@ -303,7 +304,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     // Nitro has no screen. Go to the video's native completion tick for
     // every entrant, including an opponent using a stock No Mercy profile.
     if (phase == 4 && (e.ddp || e.nitro || e.timed)) write32(r, phaseTicks, 210);
-    if (phase == 5 && e.venue == raw && !word(r, multiActor)) {
+    if (phase == 5 && (e.venue == raw || e.ddp || e.id == kane || e.id == tazz) && !word(r, multiActor)) {
         const unsigned o = actor(r);
         const unsigned mode = word(r, stageMode);
         if (o && mode == 4) {
@@ -337,9 +338,9 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             // The lower third uses ticks 256..335. Finish its initial display
             // and hold at the hidden first tick until the normal transition.
             write32(r, phaseTicks, !e.revengeIntro() && e.step < 49 ? 286+e.step : 256);
-            // RAW needs time for the last jets to cool and the house
+            // Leave time for the last jets to cool and the house
             // lights to recover before the native outgoing fade starts.
-            const bool fire = e.venue == raw && !e.nitro && !megamix::pyro::stockOnly();
+            const bool fire = !megamix::pyro::stockOnly();
             const unsigned tail = e.finale == kaneRing ? (fire ? 58 : 30) : 0;
             const unsigned finish = e.aisleTicks + e.duration + tail;
             if (e.step + 12 >= finish && !word(r, transition)) write32(r, transition, 2);
@@ -357,11 +358,20 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     nm_megamix_entrance(r, player, e.id, phase, e.tick++, e.venue, ctx);
 }
 
+// Both the entrance camera and ignition use the pose's own timeline.
+// The draw hook can run more than once, so it never dispatches sound.
+extern "C" int nm_walk_diamond_frame(const uint8_t* r) {
+    const auto& e = entrance;
+    if (!e.active || e.phase!=5 || !e.stageDuration || !actor(r) || word(r,multiActor)) return -1;
+    const unsigned frame=e.tick-1-(e.revengeIntro() ? approachTicks : stageLead);
+    return frame < e.stageDuration ? int(frame) : -1;
+}
+
 extern "C" void nm_walk_draw(uint8_t* r) {
     auto& e = entrance;
     if (!e.active) return;
     const unsigned tick = e.tick-1;
-    if (e.nitro && e.phase == 3) {
+    if (e.nitro && e.phase == 3 && (e.ddp || (e.id != kane && e.id != tazz))) {
         // Keep the desk and steps below the lens during the opening pan.
         const float t = ease(tick / 110.f);
         shot(r, -48 + 96*t, 294 - 39*t, -840 + 80*t, 147, 90);
@@ -377,11 +387,11 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     }
     // DDP pauses on stage for the first Revenge animation, before taking
     // the ramp. The game resumes walking from the held root position.
-    if (e.phase == 5 && !word(r, multiActor) && e.stageDuration && tick >= 23 && tick < 23 + e.stageDuration) {
+    if (const int frame=nm_walk_diamond_frame(r); frame>=0) {
         vec(r, o+0x254, 0, 0, -218);
         write16(r, o+pose, ddpStage);
-        write16(r, o+poseFrame, tick-23);
-        shot(r, -160.f+(tick-23)*1.6f, 170, -720, 106, -218);
+        write16(r, o+poseFrame, frame);
+        shot(r, -160.f+frame*1.6f, 170, -720, 106, -218);
     }
     if (!e.extended) return;
     write32(r, nameplate, 0);
@@ -454,7 +464,11 @@ extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
     const auto actor = word(ram, 0x106128);
     menuPose = (screen == 0x1a || screen == 0x1b) && actor >= 0x80000400u &&
                actor < 0x803ff000u && word(ram, 0x1064b0) == megamix::roster::participant(megamix::Wrestler::Ddp);
-    if (menuPose && uint32_t(ctx->r4) == actor && uint16_t(ctx->r5) == 0xe5 &&
+    // US Rev 1 chooses E3, E4 or E5 at 8011BB4C. Revenge previews
+    // the same diamond pose on each turn. Keep the native RNG and idle
+    // interval, but never fall through to the template on the other rolls.
+    const auto action = uint16_t(ctx->r5);
+    if (menuPose && uint32_t(ctx->r4) == actor && action >= 0xe3 && action <= 0xe5 &&
         !motion(ddpRing).empty()) {
         ctx->r2 = ddpRing;
         return 1;

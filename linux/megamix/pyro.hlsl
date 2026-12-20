@@ -45,16 +45,18 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
-    bool blast = instance >= 320u;
-    uint n = instance % 4u, part = blast ? instance - 320u : instance / 4u;
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
+    bool diamond = rig == DiamondStage;
+    bool blast = diamond || instance >= 320u;
+    uint n = diamond ? instance / 112u : instance % 4u;
+    uint part = diamond ? instance % 112u : blast ? instance - 320u : instance / 4u;
     bool extended = (flags & Extended) != 0;
     bool fountain = rig == TazzStage && !blast;
-    float t = blast ? cb.blast.x : cb.rightTime.w;
+    float t = blast && !diamond ? cb.blast.x : cb.rightTime.w;
     if (t < 0.0f) return o;
     float jet = blast ? blastPower(t, extended) : hotColumn(rig, t, n, extended);
-    float3 base = blast ? blastBase : nozzle(rig, n);
+    float3 base = blast ? blastBase(flags, n) : nozzle(flags, n);
     float3 right = normalize(cb.rightTime.xyz);
     float3 up = normalize(cb.upRig.xyz);
     float3 sky = float3(0,1,0);
@@ -74,7 +76,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
         float2 local = float2(uv.x, 2.0f * uv.y - 1.0f);
         float3 quad = right * local.x + up * local.y;
         float spread = 1.0f - exp(-6.3f * t);
-        p = blastCenter(t);
+        p = blastCenter(flags,n,t);
         if (part < 12u) {
             float life = (extended ? 3.1f : 2.45f) + 0.7f * c;
             if (t >= life) return o;
@@ -164,6 +166,13 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
         float energy = (1.0f - smoothstep(life * 0.37f, life, age)) * (0.55f + b * 0.45f);
         o.params = float4(3, energy, a, 1.0f - age / life);
     }
+    // The local lens is much closer than the wide arena camera.
+    // Preserve the distinct centres and let the smoke drift outwards.
+    if (diamond) {
+        float spread = 1.0f - exp(-1.9f*t);
+        p = base + (p-base) * 0.61f;
+        if (part<12u) p.x += (float(n)-1.0f)*74.0f*spread;
+    }
     float4 clip = mul(cb.viewProjection, float4(p, 1.0f));
     // AKI uses painter ordering rather than a hardware Z buffer. Keep the
     // homogeneous near clip and let subsequent actor/HUD layers cover us.
@@ -174,7 +183,8 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 }
 
 float4 PSMain(Fragment i) : SV_TARGET {
-    float t = i.params.x >= 4 ? cb.blast.x : cb.rightTime.w;
+    bool diamond = ((uint)cb.upRig.w & RigMask) == DiamondStage;
+    float t = !diamond && i.params.x >= 4 ? cb.blast.x : cb.rightTime.w;
     bool gold = ((uint)cb.upRig.w & RigMask) == TazzStage;
     float x = i.uv.x;
     float y = i.uv.y;
@@ -182,6 +192,7 @@ float4 PSMain(Fragment i) : SV_TARGET {
     float energy = i.params.y;
     float s = i.params.z * 71.4f;
     float3 warm = gold ? float3(1.0f, 0.59f, 0.084f) : float3(1.0f, 0.136f, 0.018f);
+    if (diamond) warm = float3(0.95f,0.97f,1.0f);
     if (i.params.x == 4) {
         float rr = dot(d,d);
         if (rr >= 1.0f) discard;
@@ -191,6 +202,7 @@ float4 PSMain(Fragment i) : SV_TARGET {
         float edge = 1.0f - smoothstep(0.54f, 1.0f, rr);
         float3 color = lerp(float3(0.97f, 0.092f, 0.003f), warm, smoothstep(0.2f, 0.78f, heat));
         color = lerp(color, float3(1.1f, 1.0f, 0.79f), smoothstep(0.37f, 0.82f, heat * energy));
+        if (diamond) color = lerp(float3(0.66f,0.69f,0.75f),float3(1.13f,1.12f,1.1f),heat);
         float alpha = heat * edge * energy * i.params.w;
         return float4(color * (1.46f * alpha), alpha);
     }
@@ -201,6 +213,7 @@ float4 PSMain(Fragment i) : SV_TARGET {
         float cloud = churn(v + 1.42f * churn(v * 0.81f + float2(t, 0)));
         float density = smoothstep(0.25f, 0.73f, cloud - 0.31f * rr) * (1.0f - rr);
         float3 body = lerp(float3(0.135f, 0.137f, 0.152f), float3(0.51f, 0.49f, 0.46f), cloud);
+        if (diamond) body = lerp(float3(0.26f,0.28f,0.32f),float3(0.89f,0.90f,0.94f),cloud);
         body += warm * i.params.w * (1.0f - 0.65f * y);
         float alpha = density * energy * (i.params.x == 5 ? 0.67f : gold ? 0.32f : 0.46f);
         return float4(body * alpha, alpha);
@@ -226,5 +239,6 @@ float4 PSMain(Fragment i) : SV_TARGET {
     }
     float streak = (1.0f - abs(x)) * smoothstep(0.0f, 0.78f, y);
     float3 color = lerp(warm, float3(1.0f, 0.95f, 0.72f), i.params.w * y);
+    if (diamond) color = warm;
     return float4(color * energy * streak * (gold ? 2.1f : 1.36f), 0.0f);
 }

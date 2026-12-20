@@ -46,9 +46,20 @@ int main() {
     write<uint32_t>(0x47e94,0x80200000);
     std::fill_n(r+0x100000,78*8,0x9a);
     std::fill_n(r+0x200000,216*2,0x43);
-    write<uint16_t>(0xa9582,4);
-    assert(nm_roster_pages(r)==12 && !nm_roster_cell(r,12,0));
-    write<uint16_t>(0xa9582,2);
+    // Observed US Rev 1 rules and participant counts. The menu must
+    // resolve the imported identity before and after changing the rules.
+    struct Mode { uint32_t rules; uint16_t slots; };
+    constexpr Mode modes[] = {
+        {0,8}, {2,4}, {4,3}, {8,3}, {0x10,2}, {0x20,4}, {0x41,2},
+        {0x81,3}, {0x101,2}, {0x40200,4}, {1,8}, {1,2}
+    };
+    for (const auto& mode : modes) {
+        write<uint32_t>(0xa957c,mode.rules);
+        write<uint16_t>(0xa9582,mode.slots);
+        assert(nm_roster_pages(r)==13);
+        assert(read<uint16_t>(nm_roster_cell(r,12,0))==firstId);
+        assert(nm_roster_random(r,65)==firstIndex);
+    }
     auto before=memory;
     assert(nm_roster_pages(r)==13);
     assert(nm_roster_list(r)!=0x8015b8a0);

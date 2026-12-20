@@ -1,13 +1,15 @@
-# RAW entrance pyrotechnics
+# Entrance pyrotechnics
 
 Run `./NoMercyRecompiled --megamix raw` for Tazz followed by Kane.
 With a local Kane clip the full-screen video runs from 2 to 8 seconds.
 His stage fire follows at about 12 seconds. Tazz keeps his original order. Kane also
-fires all four ring posts on the hand drop. Only the RAW arena gets these
-effects. Nitro, other wrestlers and existing creator settings keep their
-own pyrotechnics.
+fires all four ring posts on the hand drop. Kane and Tazz use their original stage commands in every arena and
+mode that plays those entrances. The music-synchronised RAW edit stays
+on RAW. Record timing differences on stages without video walls for a
+later pass. Nitro's emitters follow its flat deck. Other wrestlers and
+custom entrance patterns keep their own stage effects.
 
-On RAW, the first Kane group 0 dispatch starts the red house lighting.
+The first Kane group 0 dispatch starts the red house lighting.
 The same cue drives the native colour channels across the subsequent
 cuts. The post salute begins at tick 228. Once the flames finish, a
 24-tick smooth fade restores neutral lighting before the camera fades
@@ -28,16 +30,16 @@ The director in `registry.cpp` sends the wrestler, venue and phase to
 effects when the wrestler appears. The game uses 30 animation ticks per
 second in all presentation modes.
 
-| Host ID | RAW effect | Game cue |
+| Host ID | Effect | Game cue |
 | --- | --- | --- |
 | `0x50590001` | Kane, four flame columns | Profile `0x514`, phase 3 group 0 at tick 90. The extra ring burst follows the hand drop in phase 7 at tick 228. |
 | `0x50590002` | Tazz, four repeating amber fountains | Profile `0x625`, phase 3 group 0 every 28 ticks from 15 through 295. |
 | `0x50590003` | Tazz, centre explosion, expanding fire, sparks and smoke | Group 1 at tick 315. The prior short intro ended at 110 and skipped this command. |
+| `0x50590004` | DDP, three white blasts and trailing smoke | Phase 5, frame 74 of Revenge motion `1D11`. One `0x410` explosion sound covers all three charges. |
 
 The stage jets use the original arena positions at X ±160 and ±260,
-Y 160, Z 2350. The blast is at X 0 on that same line. The separate
-close-up in phase 5 uses a different coordinate system. No stage particles
-should follow the wrestler onto that set. The post jets use X and Z ±270
+Y 160 (0 on Nitro), Z 2350. The blast is at X 0 on that same line. The separate
+close-up in phase 5 uses a different coordinate system. DDP's charges stand on that local set, 226 units either side of the centreline and behind his shoulders. The middle charge sits farther back. All three clear on the cut to the aisle. The post jets use X and Z ±270
 at Y 240.
 
 `cue_patch.py` intercepts only the matching sprite submissions for types
@@ -51,9 +53,9 @@ An in-game creator picker would need a save extension for them.
 
 ## Rendering and lighting
 
-1. `pyro.h` validates effects and clocks. One atomic word carries the ID, ring flag, jet age and blast age to RT64. A clock can be inactive while the other one is still running. Each frame latches one snapshot and interpolates each age independently on the same rig. Skips clear both clocks.
+1. `pyro.h` validates effects and clocks. One atomic word carries the ID, ring and flat-deck flags, jet age and blast age to RT64. A clock can be inactive while the other one is still running. Each frame latches one snapshot and interpolates each age independently on the same rig. Skips clear both clocks.
 2. `rt64_rsp.cpp.patch` preserves the supplied camera during a cue even at 30 Original with RT and interpolation off. `pyro_renderer.h` uses the same modified view, projection and viewport as RT64. RAW draws in layers with no useful depth buffer. Ring flames wait for the eight canvas panels and skirt, before the ropes, actors and HUD. An arena replacement may need its own layer matcher.
-3. `pyro.hlsl` draws 320 procedural instances in one pass. Tazz's final blast adds 112 instances to that same draw. Alternating spark and smoke groups let earlier particles finish as later volleys fire. The shader evaluates motion from elapsed time, so frame interpolation and pauses do not run a second simulation.
+3. `pyro.hlsl` draws 320 procedural instances in one pass. Tazz's final blast adds 112 instances to that same draw. DDP uses three 112-instance groups in a single draw, with a matching white light at each source. Alternating spark and smoke groups let earlier particles finish as later volleys fire. The shader evaluates motion from elapsed time, so frame interpolation and pauses do not run a second simulation.
 4. `pyro_emitters.hlsli` defines locations and heat for both the visible effects and `pyro_rt.hlsli`. The latter traces to active hot sources through the existing Vulkan scene, testing cutouts, distance and surface orientation. The four venue glow slots stay available. Only the last volley can overlap the fifth light. The raster path needs no ray queries. Smoke is translucent raster geometry.
 5. The RAW preset lights the stage and ring separately. Its outside darkening also affected a section of the aisle, especially visible during Kane's red entrance. During phases 6 and 7, `pyro_WcwRtTraceCS.hlsl.patch` bridges those light pools in a narrow band centred on the walk. Darkness fades back in at the edges of the aisle. The effect ends at entrance teardown and leaves the match preset intact.
 

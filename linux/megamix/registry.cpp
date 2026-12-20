@@ -34,6 +34,9 @@ bool launched = false;
 bool picker = false;
 unsigned entrant = 4;
 bool installed = false;
+// Read the same live slots that No Mercy fills on a substitution, a
+// tournament round or a rumble entry. The launch Card only seeds a shortcut.
+const uint8_t* matchRam = nullptr;
 fs::path donorFile(const fs::path& profile) { return profile/"megamix"/"wcw.revenge.us.z64"; }
 
 std::vector<uint8_t> donorBytes(const fs::path& file) {
@@ -152,45 +155,49 @@ void openExhibition() {
     launched=true;
     picker=true;
     selected=raw;
-    std::fprintf(stderr,"[megamix] Exhibition menus enabled\n");
+    std::fprintf(stderr,"[megamix] AKI Megamix menus enabled\n");
 }
 
 void menus(uint8_t* ram) {
     roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
-    const bool singles=get<uint32_t>(ram,0xa957c)==1 && get<uint16_t>(ram,0xa9582)==2;
-    const bool selecting=screen==0x1a || screen==0x1b;
-    const unsigned slot=get<uint32_t>(ram,0xbd948);
-    if (!singles || screen==0 || screen==2 || screen==7 || screen==6) {
+    if (screen==0 || screen==2 || screen==7 || screen==6) {
         active=false;
         venue::reset();
         return;
     }
-    if (screen==5 || (selecting && slot<2)) active=false;
-    if (screen==0x19 || screen==0x2a || (selecting && slot==2)) {
-        const auto who=[&](unsigned i) { return roster::resolve(get<uint32_t>(ram,0xa4038+4*i)); };
-        selected={who(0),who(1),venue::selected(get<uint8_t>(ram,0xbd5a0))};
-        if (!active && selected.needsDonor())
-            std::fprintf(stderr,"[megamix] Selected %08x vs %08x venue=%08x\n",
-                         unsigned(selected.first),unsigned(selected.second),unsigned(selected.venue));
-        active=selected.needsDonor();
+    matchRam=ram;
+    if (screen==5 || screen==0x1a || screen==0x1b) active=false;
+    // The PPV opening pan (28) loads the arena before the VS screen.
+    if (screen==0x19 || screen==0x28 || screen==0x2a) {
+        selected.venue=venue::selected(get<uint8_t>(ram,0xbd5a0));
+        active=true;
     }
 }
 
+extern "C" int nm_venue_enabled() {
+    return picker && installed;
+}
+
 extern "C" unsigned nm_venue_open(uint8_t* ram, unsigned cursor, unsigned unlocked) {
-    if (!picker || !installed || get<uint32_t>(ram,0xa957c)!=1 ||
-        get<uint16_t>(ram,0xa9582)!=2 || !initNitroMenu(recomp::get_rom())) return cursor;
+    if (!nm_venue_enabled() || !initNitroMenu(recomp::get_rom())) return cursor;
     return venue::open(ram,cursor,unlocked);
 }
 
 bool isDdp(unsigned slot) {
-    return active && ((slot==0 && selected.first==Wrestler::Ddp) ||
-                      (slot==1 && selected.second==Wrestler::Ddp));
+    return installed && active && slot<4 && matchRam &&
+           roster::imported(get<uint32_t>(matchRam,0xa4038+4*slot));
 }
 bool isNitro() { return active && selected.venue==Venue::Nitro; }
 bool drawDdp(unsigned actor) {
     if (entrant<4) return actor==0 && isDdp(entrant);
     return active ? isDdp(actor) : roster::preview(actor);
+}
+unsigned ddpAttire(const uint8_t* ram, unsigned actor) {
+    if (entrant<4) actor=entrant;
+    // The preview request pairs 1064B0 with flags at 106660 (8010B400).
+    // Its low two bits belong to this actor, even while choosing CPU #3.
+    return get<uint32_t>(ram,(active ? 0xa8958 : 0x106660)+4*actor) & 3;
 }
 
 void finishEntrance() {
@@ -231,6 +238,7 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
         return 0;
     }
     if (get<uint16_t>(ram,0x457a4)!=0 || get<int32_t>(ram,0x457a0)!=0) return 0;
+    matchRam=ram;
     active=launched=true;
     put<uint32_t>(ram,0xa957c,1);   // singles
     put<uint16_t>(ram,0x457a4,0x2a); // launch match
@@ -258,7 +266,7 @@ extern "C" void nm_megamix_after_menu(uint8_t* ram) {
 extern "C" void nm_megamix_customise(uint8_t* ram) {
     using namespace megamix;
     if (!active) return;
-    for (unsigned i=0;i<2;++i) if (isDdp(i)) {
+    for (unsigned i=0;i<4;++i) if (isDdp(i)) {
         const unsigned record=0x97fe0+i*0x114;
         name(ram,record+0xdc,"DIAMOND DALLAS PAGE",21);
         name(ram,record+0xf1,"DDP",9);
@@ -279,10 +287,10 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
     const bool rawArena = venue==0 && !isNitro();
-    pyro::setWalkLight(rawArena && (phase==6 || phase==7));
+    pyro::setWalkLight(phase==6 || phase==7);
     if (!tick) {
         // Only the solo overlay reuses the first match actor's joint layout.
-        const bool solo = (rawArena || isNitro()) && !get<uint32_t>(ram,0x106370);
+        const bool solo = !get<uint32_t>(ram,0x106370);
         nm_entrance_phase(solo ? phase : 0);
         const auto* entry = catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
         const char* clip = entry ? entry->slug : "";
@@ -291,6 +299,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
         std::fprintf(stderr,"[megamix] Entrance P%u id=%08x phase=%u venue=%08x clip=%s\n",
                      player+1,unsigned(who),phase,isNitro()?unsigned(Venue::Nitro):venue,clip);
     }
-    const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz : 0;
-    cue::update(ram,ctx,effect,rawArena,phase,tick);
+    const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
+                            who==Wrestler::Ddp ? pyro::kDiamond : 0;
+    cue::update(ram,ctx,effect,phase,tick,isNitro(),nm_walk_diamond_frame(ram));
 }

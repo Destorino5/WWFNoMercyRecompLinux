@@ -1,4 +1,4 @@
-// No Mercy USA Rev 1 Exhibition. The original game owns cursors, page
+// No Mercy USA Rev 1 roster. The original game owns cursors, page
 // animations, selection, confirmation and the twelve-byte participant rows.
 #include "roster.h"
 #include "session.h"
@@ -32,9 +32,6 @@ template<class T> void put(uint8_t* ram, unsigned off, T x) {
 }
 void name(uint8_t* ram, unsigned a, unsigned n, std::string_view s) {
     for (unsigned i=0;i<n;i++) put<uint8_t>(ram,a+i,i<s.size()?s[i]:0);
-}
-bool expanded(const uint8_t* ram) {
-    return enabled && read<uint32_t>(ram,0xa957c)==1 && read<uint16_t>(ram,0xa9582)==2;
 }
 bool source(unsigned address, unsigned bytes) {
     return address>=0x80000400u && address <= 0x80400000u-bytes;
@@ -77,7 +74,7 @@ void update(uint8_t* ram) {
     const unsigned sc=read<uint16_t>(ram,0x457a4);
     previews={};
     if (sc==0x1a || sc==0x1b || sc==0x19) {
-        if (!expanded(ram)) return;
+        if (!enabled) return;
         prepare(ram);
         for (unsigned i=0;i<4;i++) previews[i]=read<uint32_t>(ram,0x1064b0+4*i);
     }
@@ -87,7 +84,7 @@ bool preview(unsigned actor) { return actor<previews.size() && imported(previews
 using namespace megamix::roster;
 
 extern "C" int nm_roster_pages(uint8_t* r) {
-    return stockPages + (expanded(r) && prepare(r) ? pageCount : 0);
+    return stockPages + (enabled && prepare(r) ? pageCount : 0);
 }
 extern "C" uint32_t nm_roster_list(uint8_t* r) {
     return nm_roster_pages(r)>int(stockPages) ? 0x80000000u+pageList : 0x8015b8a0u;
@@ -117,7 +114,7 @@ extern "C" uint32_t nm_roster_position(uint32_t id) {
     return ((stockPages+i/pageSize)<<8) | (i%pageSize);
 }
 extern "C" uint32_t nm_roster_random(uint8_t* r, uint32_t roll) {
-    if (!expanded(r) || !prepare(r)) return roll%65;
+    if (!enabled || !prepare(r)) return roll%65;
     const unsigned pick=roll%(65+count);
     return pick<65 ? pick : pick-65+firstIndex;
 }

@@ -1,12 +1,16 @@
-"""Extend US Rev 1 data lookups used by the original Exhibition menus."""
+"""Extend US Rev 1 data lookups used by the native roster and arena selectors."""
 from pathlib import Path
 import re
 import sys
 
 HEADER = """// AKI roster and venue extensions
+extern int nm_venue_enabled(void);
 extern unsigned nm_venue_open(uint8_t*, unsigned, unsigned);
 extern unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
 extern unsigned nm_venue_confirm(unsigned);
+extern unsigned nm_event_venue(unsigned);
+extern unsigned nm_event_layout(unsigned);
+extern uint32_t nm_event_name(uint8_t*);
 extern uint32_t nm_venue_vs(uint8_t*, uint32_t);
 extern int nm_roster_pages(uint8_t*);
 extern uint32_t nm_roster_list(uint8_t*);
@@ -76,9 +80,7 @@ def patch(directory):
     }}""")
 
     enter(59,"1370FC","    if (nm_roster_index(ctx->r4)) { ctx->r2 = 1; return; }")
-    # Only the default Revenge costume is currently imported. Leave the
-    # game's duplicate check intact and do not advertise absent attires.
-    enter(51,"10A89C","    if (nm_roster_index(ctx->r4) && ctx->r5) { ctx->r2 = -1; return; }")
+    # All four types now use the game's ordinary duplicate and attire checks.
     edit(50,"1095B8","ctx->r19 = ADD32(0, 0XB);","ctx->r19 = nm_roster_pages(rdram) - 1;")
     for unit,pc,reg in [(50,"109600",2),(51,"10AA54",17),(51,"10C584",16),(52,"111018",2)]:
         edit(unit,pc,f"ctx->r2 = SIGNED(ctx->r{reg}) < 0XC ? 1 : 0;",
@@ -128,8 +130,10 @@ def patch(directory):
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.
+    # The last two lookups draw the results and Pay Per View card.
     for unit,call,pc,reg in [(53,"114DB4","114DC4",2),(53,"115170","11518C",2),
-                             (53,"1153C4","1153E0",2),(54,"11A3E0","11A3F0",2),(55,"11DD3C","11DD4C",22)]:
+                             (53,"1153C4","1153E0",2),(54,"11A3E0","11A3F0",2),(55,"11DD3C","11DD4C",22),
+                             (56,"123AE0","123AF0",23),(57,"12C2D8","12C2F0",5)]:
         code = source(unit)
         pos = code.index(f"// 0x80{call}:")
         at = code.index("    func_8000AB9C(rdram, ctx);",pos)
@@ -166,6 +170,19 @@ def patch(directory):
          "ctx->r5 = ctx->r21 == 66 ? 0x70c2 + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
     edit(53,"116200","ctx->r18 = MEM_W(ctx->r18, -0X6804);",
          "ctx->r18 = S32(nm_venue_vs(rdram, MEM_W(ctx->r18, -0X6804)));")
+
+    # The Pay Per View editor has its own venue field and two text paths.
+    # Keep 0x0b on the card, including cancel/revisit. Never use it to
+    # index the ten-entry name, capacity, or gameplay layout tables.
+    edit(52,"10DFCC","MEM_B(-0X7E64, ctx->r1) = ctx->r2;",
+         "MEM_B(-0X7E64, ctx->r1) = nm_event_venue(ctx->r2);")
+    enter(5,"00BBF0","    if (ctx->r4 == 11 && nm_venue_enabled()) { ctx->r2 = S32(nm_event_name(rdram)); return; }")
+    for unit,pc,reg in [(56,"1271E4",4),(60,"139BB8",2)]:
+        edit(unit,pc,f"ctx->r2 = ctx->r{reg} < 0XA ? 1 : 0;",
+             f"ctx->r2 = ctx->r{reg} < 0XA || (ctx->r{reg} == 11 && nm_venue_enabled());")
+    for pc,dst,src in [("139D78",2,2),("13AB6C",3,1),("13A348",4,4)]:
+        load=f"ctx->r{dst} = MEM_BU(ctx->r{src}, -0X7E64);"
+        edit(60,pc,load,load+f"\n    if (nm_venue_enabled()) ctx->r{dst} = nm_event_layout(ctx->r{dst});")
 
     for unit,code in units.items():
         if HEADER not in code:

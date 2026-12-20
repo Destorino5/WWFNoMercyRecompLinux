@@ -1,4 +1,4 @@
-# Entrances on RAW and Nitro
+# Megamix entrances
 
 The US Rev 1 entrance overlay still owns player order, match setup, music,
 input, fades, and the return to the match. `walk_patch.py` adds calls to
@@ -8,7 +8,7 @@ at 60 or 120 Hz does not advance the sequence or restart media.
 
 | Event phase | Presentation |
 | --- | --- |
-| 3 | Arena establishing shot. Nitro uses a high, centred view of the ring. DDP's establishing shot lasts at most 110 ticks. |
+| 3 | Arena establishing shot. Nitro uses a high, centred view of the ring except for Kane and Tazz, who need the stage in shot. DDP's establishing shot lasts at most 110 ticks. |
 | 4 | Tazz keeps the normal RAW video window. Kane skips this phase after a local edit in phase 3. Nitro skips this window for every entrant. DDP skips the borrowed video on all cards. |
 | 5 | Local stage. On Nitro, DDP emerges from the towers, walks toward the camera and makes the diamond sign. |
 | 6 | Loaded arena, RAW ramp or level Nitro aisle, slide under the rope, walk to centre. |
@@ -45,9 +45,10 @@ start walking on the mat.
 Previously the base rose while the pose still included the climb, lifting
 the feet a second time.
 
-The extension applies to individual entrances on the RAW layout, including
-the new Nitro venue using that layout. It leaves other venue layouts, group
-entrances and routes without the standard solo walk state alone. There is no
+Individual entrances on the RAW layout, including Nitro, use the extended
+walk. DDP, Kane and Tazz also follow it on other stages. At venues without
+video walls the original stage cue timing is retained for comparison.
+Group entrances keep the game's original choreography. There is no
 entrance simulation for match types that suppress the entrance overlay.
 The slide is shared, including Kane. His signature over-the-top-rope entry
 would need its own authored transition. He uses his original long in-ring
@@ -71,6 +72,11 @@ The staging follows DDP's movements in the supplied Revenge recording.
 This solo entrance omits the accompanying manager, smoke and flashes.
 The level aisle affects presentation only. Match collision and backstage
 routes still use the original layout.
+
+DDP's three charges use frame 74 of the stage motion, whether the pose
+follows the longer Nitro approach or the shorter walk on the other sets.
+The rendered pose and the effect use the same frame calculation. Sound
+is triggered once on the simulation thread.
 
 The two independent motion IDs 0x6D11 and 0x6D36 resolve to the local Revenge
 reader's 0x1D11 stage and 0x1D36 ring files. Their 147 and 126 ticks include

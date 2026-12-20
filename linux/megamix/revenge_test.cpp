@@ -146,7 +146,7 @@ void graphics(Data& ram) {
         nm_ddp_draw_begin(ram.data(), parity);
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
-            const unsigned verts = (player == 3 ? 0x798800 : 0x7b0000 + 0x4800*player) + 0x2400*parity;
+            const unsigned verts = (player == 3 ? 0x798600 : 0x7b0000 + 0x4a00*player) + 0x2500*parity;
             struct Binding { unsigned matrix, shade, uv; };
             std::array<std::map<uint64_t, Binding>, 21> meshes;
             unsigned count = 0;
@@ -172,6 +172,8 @@ void graphics(Data& ram) {
                         const auto op = get(address), arg = get(address+4);
                         address += 8;
                         if (op >> 24 == 0xde) {
+                            const unsigned page=0x790000-player*0x10000;
+                            check(arg>=page && arg<page+0x8600, "Wrong costume material");
                             check(op == (id == part ? 0xde010000u : 0xde000000u), "Bad material link");
                             break;
                         }
@@ -179,7 +181,7 @@ void graphics(Data& ram) {
                         if (op == 0xdb0c0000) continue;
                         check(op >> 24 == 1 && matrix, "Invalid joint script");
                         const unsigned n = (op >> 12) & 0xff;
-                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2400-16*n, "Vertex outside parity");
+                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2500-16*n, "Vertex outside parity");
                         for (unsigned p = arg; p < arg+16*n; p += 16) {
                             const uint64_t xyz = (uint64_t(get(p)) << 32) | get(p+4);
                             meshes[id][xyz] = {matrix, get(p+12), get(p+8)};
@@ -189,7 +191,7 @@ void graphics(Data& ram) {
                 }
             }
             if (!(mask & (1u<<player))) continue;
-            check(count == 567, "Incomplete DDP geometry");
+            check(count == (player==3 ? 582 : 567), "Incomplete DDP geometry");
             // Same bind position + identical matrix address guarantees the
             // weld holds for every animated pose, including intermediate ones.
             unsigned front = 0;
@@ -202,7 +204,7 @@ void graphics(Data& ram) {
                     check(v.matrix == target && it->second.matrix == target, "Split joint seam");
                     if (a == 2) check(v.shade == it->second.shade, "Split shirt lighting");
                     if (a == 2 && int16_t(xyz >> 16) > 0) {
-                        check(v.uv + 22 * 32 == it->second.uv, "Split diamond logo UV");
+                        if (player==1) check(v.uv + 22 * 32 == it->second.uv, "Split diamond logo UV");
                         ++front;
                     }
                     ++matched;
@@ -218,7 +220,7 @@ void graphics(Data& ram) {
             seam(5, 20, 5, 11);
         }
         nm_ddp_draw_end(ram.data());
-        check(std::equal(ram.begin(), ram.begin()+0x790000, before.begin()), "Guest nodes changed");
+        check(std::equal(ram.begin(), ram.begin()+0x760000, before.begin()), "Guest nodes changed");
         check(std::equal(ram.begin()+0x7a0000, ram.begin()+0x7b0000, before.begin()+0x7a0000),
               "Arena memory changed");
         check(std::equal(ram.begin()+0x7c0000, ram.end(), before.begin()+0x7c0000),
@@ -230,6 +232,7 @@ void graphics(Data& ram) {
 
 namespace megamix {
 bool isDdp(unsigned p) { return p == 0; }
+unsigned ddpAttire(const uint8_t*, unsigned p) { return p; }
 bool drawDdp(unsigned p) { return (visible & (1u<<p)) != 0; }
 }
 

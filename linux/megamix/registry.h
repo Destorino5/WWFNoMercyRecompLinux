@@ -17,6 +17,7 @@ inline constexpr Card raw{Wrestler::Tazz, Wrestler::Kane, Venue::Raw};
 inline constexpr Card nitro{Wrestler::Ddp, Wrestler::Kane, Venue::Nitro};
 bool isDdp(unsigned playerZeroBased);
 bool drawDdp(unsigned actorIndex);
+unsigned ddpAttire(const uint8_t* ram, unsigned actorIndex);
 bool isNitro();
 bool choose(Card card, const std::filesystem::path& profile, const std::filesystem::path& donor = {});
 bool importDonor(const std::filesystem::path& profile, const std::filesystem::path& path);

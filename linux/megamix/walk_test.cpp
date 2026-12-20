@@ -71,7 +71,7 @@ void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, u
 }
 void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches; }
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
-void func_8011D2F8(uint8_t*, recomp_context* c) { assert(!c->r4); }
+void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
     assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
@@ -84,6 +84,7 @@ int main() {
     set(0xa4038, 4);
     set(0x1066dc, 8);
     set(0x9ed18, 286);
+    set(0xa4038, 1); // unrelated profiles retain their stock route
     ram[0xbd5a0 ^ 3] = 1;
     update(5);
     assert(phase == 5 && !switches);
@@ -91,6 +92,7 @@ int main() {
     update(29);
     assert(stops == 1);
 
+    set(0xa4038, 4);
     ram[0xbd5a0 ^ 3] = 0;
     set(0x133c30, 125);
     update(3);
@@ -172,19 +174,19 @@ int main() {
     finale[3]=126;
     finale[10]=0x64;
     finale[11]=80;
-    for (unsigned screen : {0x1a,0x1b}) {
+    for (unsigned screen : {0x1a,0x1b}) for (unsigned action : {0xe3,0xe4,0xe5}) {
         set(0x457a4,screen<<16);
         set(0x106128,0x80000000+actor);
         set(0x1064b0,0xd01);
         ctx.r4=0x80000000+actor;
-        ctx.r5=0xe5;
+        ctx.r5=action;
         assert(nm_motion_resolve(ram.data(),&ctx) && ctx.r2==0x6d36);
         ctx.r5=ctx.r2;
         ctx.r4=0;
         assert(nm_motion_frame(ram.data(), &ctx, 1));
         assert(uint16_t(readWord(0x100004))==0x6414 && finale[11]==80);
         ctx.r4=0x80000000+actor;
-        ctx.r5=0xe5;
+        ctx.r5=action;
         set(0x1064b0,1);
         assert(!nm_motion_resolve(ram.data(),&ctx));
     }
@@ -217,6 +219,13 @@ int main() {
     assert(readWord(0x133c30) == (megamix::pyro::extended() ? 375 : 345));
     update(29);
 
+    // Other stages should dispatch at their own original times.
+    ram[0xbd5a0 ^ 3] = 1;
+    set(0x133c30, 345);
+    for (int i=0; i<=315; ++i) update(3);
+    assert(readWord(0x133c30) == 345);
+    update(29);
+
     // Tazz has a faster 32-tick gait. His forward boot should draw the
     // body down on a slope. A corrupt pose must never throw it off the ramp.
     set(actor+0x2f4, 0x44710000);
@@ -237,6 +246,7 @@ int main() {
     update(29);
     set(actor+0x2f4, 0);
 
+    ram[0xbd5a0 ^ 3] = 0;
     useNitro = ddp = true;
     finale[3] = 126;
     set(0x9ed18, 0);
@@ -262,6 +272,7 @@ int main() {
                 ++approach;
             } else if (anim() == 0x6d11) {
                 assert(frame == diamonds);
+                assert(nm_walk_diamond_frame(ram.data()) == frame);
                 ++diamonds;
             }
             if (i >= 279) assert(readWord(0x9ed18) == 256 && !readWord(0x106260));

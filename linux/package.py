@@ -49,12 +49,14 @@ def package(root, build, crt_package=None):
         exe.chmod(0o755)
         if shutil.which("strip"):
             subprocess.run(["strip", "--strip-unneeded", exe], check=True)
-        for name in ("COPYING", "recompcontrollerdb.txt", "linux/megamix/media_import.py"):
+        for name in ("COPYING", "CONTRIBUTING.md", "recompcontrollerdb.txt", "linux/megamix/media_import.py"):
             shutil.copyfile(root / name, stage / Path(name).name)
         readme = (root / "linux/README.md").read_text()
         (stage / "README.md").write_text(readme.replace("](../docs/", "](docs/"))
         # Keep links between the playtest guide and technical notes usable offline.
-        for name in ("docs/megamix-test-4.md", "docs/megamix-test-3.md", "docs/megamix-test-2.md", "docs/megamix-test-1.md", "docs/aki-megamix-roadmap.md",
+        guides = subprocess.check_output(
+            ["git", "ls-files", "--", "docs/megamix-test-*.md"], cwd=root, text=True).splitlines()
+        for name in (*guides, "docs/aki-megamix-roadmap.md",
                      "linux/megamix/walk.md", "linux/megamix/media.md", "linux/megamix/pyro.md",
                      "linux/megamix/revenge.md", "linux/megamix/nitro.md", "linux/megamix/hud.md"):
             (stage / name).parent.mkdir(parents=True, exist_ok=True)

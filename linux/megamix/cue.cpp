@@ -17,12 +17,13 @@ struct Playback {
     int first = -1;
     int blast = -1;
     int lastSound = -1;
+    bool flat = false;
 
     float elapsed(int start) const {
         return start < 0 ? -1.f : float(tick - start) / 30.f;
     }
     void publish() const {
-        setCue(effect, true, elapsed(first), phase == 7, elapsed(blast));
+        setCue(effect, true, elapsed(first), phase == 7, elapsed(blast), flat);
     }
 } playback;
 
@@ -59,10 +60,10 @@ void clear() {
     pyro::setCue(0, false, 0);
 }
 
-void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect, bool rawArena,
-            unsigned phase, unsigned tick) {
+void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
+            unsigned phase, unsigned tick, bool flat, int poseFrame) {
     layers::entrance.store(phase >= 3 && phase <= 7, std::memory_order_relaxed);
-    if (effect == kKane && rawArena && !pyro::stockOnly() && phase >= 3 && phase <= 7) {
+    if (effect == kKane && !pyro::stockOnly() && phase >= 3 && phase <= 7) {
         if (phase == 3 && !tick) lights = {};
         uint32_t profile;
         std::memcpy(&profile, ram + 0x133c2c, sizeof(profile));
@@ -74,15 +75,24 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect, bool rawAr
             lights.recovery = tick > end ? std::min(tick - end, 24u) : 0;
         }
     } else lights = {};
-    if (!rawArena || pyro::stockOnly() || (effect != kTazz && effect != kKane) ||
-        (phase != 3 && !(phase == 7 && effect == kKane))) {
+    const bool stage = phase == 3 && (effect == kTazz || effect == kKane);
+    const bool posts = phase == 7 && effect == kKane;
+    const bool diamond = phase == 5 && effect == kDiamond && poseFrame >= 0;
+    if (pyro::stockOnly() || !(stage || posts || diamond)) {
         playback = {};
         pyro::setCue(0, false, 0);
         return;
     }
     if (phase != playback.phase || effect != playback.effect || int(tick) < playback.tick)
         playback = {effect, phase};
+    playback.flat = flat;
     playback.tick = int(tick);
+    // NW2E 1D11: both hands cross the torso between samples 72 and
+    // 76. Fire three charges together with a single native blast voice.
+    if (diamond && poseFrame == 74 && playback.first < 0) {
+        playback.first = int(tick);
+        play(ram, ctx, 0x410);
+    }
     if (phase == 7 && tick == postDrop) {
         playback.first = postDrop;
         play(ram, ctx, fireSound);

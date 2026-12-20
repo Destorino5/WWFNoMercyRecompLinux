@@ -1617,7 +1617,7 @@ int main(int argc, char** argv) {
                 });
             };
             game_options_menu->set_bottom(10.0f, recompui::Unit::Percent);
-            game_options_menu->add_option("Megamix Exhibition", [launch_card] { launch_card(megamix::nitro, true); });
+            game_options_menu->add_option("AKI Megamix", [launch_card] { launch_card(megamix::nitro, true); });
             game_options_menu->add_option("Entrances", [] { megamix::display::openLibrary = true; });
             game_options_menu->add_option("RAW  /  Tazz vs Kane", [launch_card] { launch_card(megamix::raw); });
             game_options_menu->add_option("Nitro  /  DDP vs Kane", [launch_card] { launch_card(megamix::nitro); });

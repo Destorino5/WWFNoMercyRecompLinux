@@ -4,7 +4,7 @@
 
 using namespace megamix::pyro;
 
-TEST_CASE("Pyro only accepts registered effects on RAW and supported rigs") {
+TEST_CASE("Pyro only accepts registered effects on supported rigs") {
     CHECK(kKane != kTazz);
     CHECK(kTazzExplosion != kTazz && kTazzExplosion != kKane);
     CHECK(lookup(0) == nullptr);
@@ -12,10 +12,15 @@ TEST_CASE("Pyro only accepts registered effects on RAW and supported rigs") {
         CHECK(lookup(effect.id) == &effect);
         setCue(effect.id, true, 0.0f);
         CHECK_EQ(readCue().id, effect.id);
-        CHECK_EQ(readCue().rig(), effect.id == kKane ? 1u : 2u);
+        CHECK_EQ(readCue().rig(), effect.id == kKane ? 1u : effect.id == kDiamond ? 4u : 2u);
         setCue(effect.id, false, 0.3f);
         CHECK_EQ(readCue().id, 0u);
     }
+    setCue(kDiamond, true, 0.25f, false, -1.f, true);
+    CHECK_EQ(readCue().id, kDiamond);
+    CHECK_EQ(readCue().shaderRig() & 39u, 36u);
+    setCue(kDiamond, true, 0.25f, true);
+    CHECK_EQ(readCue().id, 0u);
     setCue(kKane, true, 0.658f, true);
     CHECK_EQ(readCue().rig(), 3u);
     CHECK_NEAR(readCue().seconds, 0.658, 0.000002);

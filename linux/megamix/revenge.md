@@ -1,6 +1,12 @@
 # DDP donor import
 
-The import uses Diamond Dallas Page's default Revenge outfit and a partial gameplay conversion for private exhibitions. His catalogue key is `0x57520001`. In [Test 4.1](../../docs/megamix-test-4.1.md), Exhibition uses wrestler ID `0x0D01` and ordinal `0x66` for DDP. The game constructs his rig from a separate profile seeded with wrestler 1's body parameters and command defaults. The Rock keeps his original ID, profiles and all four selectable attires. No stock roster record, animation table or CAW slot is replaced.
+The import uses all four of Diamond Dallas Page's Revenge outfits and a partial gameplay conversion in the Megamix profile. His catalogue key is `0x57520001`. Since [Test 4.1](../../docs/megamix-test-4.1.md), Superstar Select uses wrestler ID `0x0D01` and ordinal `0x66` for DDP. The game constructs his rig from a separate profile seeded with wrestler 1's body parameters and command defaults. The Rock keeps his original ID, profiles and all four selectable attires. No stock roster record, animation table or CAW slot is replaced.
+
+## Attire and preview
+
+The USA Revenge outfit table at `0x37310` contains four records per wrestler. The importer follows the one-based kit numbers, resolves the two clothing colour channels against palette file `0A51` and keeps each completed outfit on its own page. Types 1 and 3 use the same kit with different waist colours. Type 2 has the blue diamond print familiar from 4.2. Type 4 has the alternate DDP shirt and dark trousers. The preview takes its Type from the model request. The entrance and match take it from the active competitor. A tag match can draw all four at once.
+
+The US Rev 1 preview at `0x8011BB4C` rolls one of three taunt commands. DDP uses Revenge motion `1D36` for E3, E4 and E5. The intervals and random draws are unchanged. Other wrestlers keep their normal choices.
 
 ## What the move count means
 
@@ -14,8 +20,8 @@ A complete load reports `[megamix] DDP P1 111/111 actions` when DDP is the first
 ## How the bridge works
 
 1. The registry verifies the player's canonical USA Revenge image. [revenge_files.h](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_files.h) bounds each one-based file ID against the next offset in the table at `0xCE2752`. The low address bit selects AKI compression. Data offsets are relative to `0xDAC50`.
-2. [revenge.cpp](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge.cpp) follows wrestler `0004` through the body, costume and head tables. It resolves the original palettes, applies the skin ramp, and builds 20 F3DEX2 mesh/material lists from the indexed faces, UVs, joint runs, normals and CI4/CI8 textures. No preconverted game assets are stored in the source tree.
-3. A draw hook stages these lists on the current actor's nodes. It binds vertex runs to the appropriate world matrices, including vertices welded to adjacent bones. Lighting uses the game's light position and intensities and follows its CPU vertex calculation at `0x80001B10`. The original node links, counts and pointers are restored immediately after display-list emission. Geometry lives in reserved Expansion Pak pages `0x80790000–0x8079FFFF` and `0x807B0000–0x807BFFFF`. Frame parity separates mutable display lists and vertex colours. The intervening page is reserved for the arena.
+2. [revenge.cpp](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge.cpp) follows wrestler `0004` through the body, costume and head tables. It resolves the original palettes, applies the skin ramp, and builds 20 F3DEX2 mesh/material lists per attire from the indexed faces, UVs, joint runs, normals and CI4/CI8 textures. No preconverted game assets are stored in the source tree.
+3. A draw hook stages these lists on the current actor's nodes. It binds vertex runs to the appropriate world matrices, including vertices welded to adjacent bones. Lighting uses the game's light position and intensities and follows its CPU vertex calculation at `0x80001B10`. The original node links, counts and pointers are restored immediately after display-list emission. Geometry lives in reserved Expansion Pak pages `0x80760000–0x8079FFFF` and `0x807B0000–0x807BFFFF`. Frame parity separates mutable display lists and vertex colours. The intervening page is reserved for the arena.
 4. Files `014F`, `0150` and `0151` contain DDP's 64-byte parameter record, 279 damage records and 763 motion fields. Nonzero motion offsets are relative to `110B`. The donor profile loads 366 distinct motion files, including the two entrance taunts consumed by the entrance controller. A source field can be the partner, a counter or a continuation of another field.
 5. At `0x8013CF04` inside USA Rev 1's `0x8013CBAC`, the game has decoded a packed command but has yet to derive its damage, continuations and reversal chain. Only the selected DDP player can return a different master index here. The code checks the active motion-offset table (`01F0`) and the parallel damage-index table (`01F1`). Invalid bindings retain the engine's decoded value. The engine expands the remaining records itself. The final audit at `0x8013D5FC` reads the actual command indices at `0x8008FA70 + 0x448 * player`.
 6. [revenge_patch.py](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_patch.py) checks the exact generated-C insertion sites and patches staging copies. A version mismatch stops patching. The original generated units remain intact under the standard integration script.
@@ -45,7 +51,7 @@ The first error message is intentional. A truncated image must fail to load. The
 
 ### Playtest
 
-- Start the Nitro exhibition. Check the audit line once the match has loaded. Verify DDP's hair, face, tattoo, shirt logo and jeans in entrance and match cameras.
+- Start the Nitro exhibition. Check the audit line once the match has loaded. Verify DDP's hair, face, tattoo, shirt or waistband and trousers in entrance and match cameras.
 - At the side-on entrance shot, check for background showing through between the hairline and collar. In the ring, turn away from the camera and perform a taunt and a grapple. Look across the middle of the shirt for gaps or a moving strip of brighter lighting.
 - Compare a full entrance with a skipped one. Check both names and verify the second actor never inherits DDP's mesh.
 - Test a weak punch, scoop slam, snap suplex, DDT, Manhattan drop, piledriver and aerial clothesline. Try reversing them, pinning and getting up.

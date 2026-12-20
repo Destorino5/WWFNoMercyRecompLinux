@@ -29,6 +29,9 @@ inline thread_local Scene scene{};
 // in two. Identify the eight canvas panels and skirt, before posts/actors.
 template<class Projection>
 inline bool isSource(const Projection &proj) {
+    // The phase 5 set is the first perspective pass, followed by the
+    // actor. Nitro has only 48 set draws, below the crowd threshold.
+    if (megamix::pyro::frame.draw.id == megamix::pyro::kDiamond) return proj.gameCallCount != 0;
     if (!megamix::pyro::frame.draw.ring) return proj.gameCallCount >= 64;
     if (proj.gameCallCount != 9 || proj.gameCalls[8].callDesc.triangleCount != 8) return false;
     for (unsigned i = 0; i < 8; ++i) {
@@ -111,6 +114,10 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
     cmd->setVertexBuffers(0, nullptr, 0, nullptr);
     // Four nozzles, 80 instances each. Tazz's last volley also has a
     // separate central blast with 24 billows and 88 radial sparks.
-    cmd->drawInstanced(6, megamix::pyro::frame.draw.explosionSeconds >= 0 ? 432 : 320, 0, 0);
+    // DDP uses just the three independent charges and no fountain pool.
+    const auto &effect = megamix::pyro::frame.draw;
+    const unsigned count = effect.id == megamix::pyro::kDiamond ? 3*112 :
+                           effect.explosionSeconds >= 0 ? 432 : 320;
+    cmd->drawInstanced(6, count, 0, 0);
 }
 } // namespace RT64::PyroRenderer

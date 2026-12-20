@@ -7,6 +7,9 @@
 
 extern "C" unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
 extern "C" unsigned nm_venue_confirm(unsigned);
+extern "C" unsigned nm_event_venue(unsigned);
+extern "C" unsigned nm_event_layout(unsigned);
+extern "C" uint32_t nm_event_name(uint8_t*);
 extern "C" uint32_t nm_venue_vs(uint8_t*, uint32_t);
 
 static bool active;
@@ -54,6 +57,13 @@ int main() {
         }
         nm_venue_confirm(11);
         assert(venue::open(ram,0,n)==last && get(tag(last))==0x650b);
+        unsigned saved=nm_event_venue(last);
+        assert(saved==11);
+        venue::reset();
+        assert(!nm_event_layout(saved) && venue::selected(0)==Venue::Nitro);
+        assert(nm_event_layout(4)==4 && nm_event_venue(4)==4 && venue::selected(0)==Venue::Raw);
+        auto p=nm_event_name(ram);
+        assert(get(p)==0x5743 && get(p+14)==0x524f && !ram[((p+16)&0x7fffff)^3]);
     }
     venue::reset();
     assert(venue::selected(4)==Venue(4));

@@ -13,15 +13,17 @@ namespace megamix::pyro {
 inline constexpr uint32_t kKane = 0x50590001u;
 inline constexpr uint32_t kTazz = 0x50590002u;
 inline constexpr uint32_t kTazzExplosion = 0x50590003u;
+inline constexpr uint32_t kDiamond = 0x50590004u;
 struct Effect {
     uint32_t id;
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 3> effects{{
+inline constexpr std::array<Effect, 4> effects{{
     {kKane, "Kane | fire columns", true},
     {kTazz, "Tazz | amber fountains", false},
-    {kTazzExplosion, "Tazz | stage explosion", false}
+    {kTazzExplosion, "Tazz | stage explosion", false},
+    {kDiamond, "DDP | three white charges", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -59,11 +61,13 @@ struct Cue {
     bool ring = false;
     float explosionSeconds = -1.0f;
     bool litWalk = false;
+    bool flat = false;
     constexpr unsigned rig() const {
+        if (id==kDiamond && !ring) return 4u;
         return id == kKane ? (ring ? 3u : 1u) : ((id == kTazz || id == kTazzExplosion) && !ring ? 2u : 0u);
     }
     unsigned shaderRig() const {
-        return rig() | (id && extended() ? 8u : 0u) | (litWalk ? 16u : 0u);
+        return rig() | (id && extended() ? 8u : 0u) | (litWalk ? 16u : 0u) | (flat ? 32u : 0u);
     }
 };
 
@@ -82,15 +86,20 @@ inline uint16_t encode(float time, float lastIgnition = 0.f) {
 inline float decode(uint16_t clock) {
     return clock == inactive ? -1.f : float(clock) * 0.00025f;
 }
-inline void setCue(uint32_t id, bool raw, float seconds, bool ringSpace = false, float explosionSeconds = -1.f) {
+// Bit 15 is outside the assigned PY ordinals. Latch the deck and clocks
+// together so a late render worker cannot read the following arena.
+inline constexpr uint32_t flatBit = 0x8000;
+static_assert([]{for (auto e : effects) if (e.id & flatBit) return false; return true;}());
+inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = false,
+                   float explosionSeconds = -1.f, bool flat = false) {
     const Effect *effect = lookup(id);
     uint64_t next = 0;
-    if (raw && effect && (!ringSpace || effect->ring)) {
+    if (enabled && effect && (!ringSpace || effect->ring)) {
         const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, id == kTazz ? lastFountain : 0.f);
         const uint16_t blast = id == kTazzExplosion ? encode(seconds) : id == kTazz ? encode(explosionSeconds) : inactive;
         if (jets != inactive || blast != inactive) {
             if (jets == inactive) id = kTazzExplosion;
-            next = (uint64_t(ringSpace) << 63) | (uint64_t(id) << 32) | (uint64_t(blast) << 16) | jets;
+            next = (uint64_t(ringSpace) << 63) | (uint64_t(id | (flat ? flatBit : 0u)) << 32) | (uint64_t(blast) << 16) | jets;
         }
     }
     published.store(next, std::memory_order_relaxed);
@@ -99,7 +108,8 @@ inline void setCue(uint32_t id, bool raw, float seconds, bool ringSpace = false,
 inline Cue readCue() {
     const uint64_t v = published.load(std::memory_order_relaxed);
     Cue result{};
-    if (v) result = {uint32_t(v >> 32) & 0x7fffffffu, decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
+    if (v) result = {uint32_t(v >> 32) & (0x7fffffffu ^ flatBit), decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
+    result.flat = (uint32_t(v >> 32) & flatBit) != 0;
     result.litWalk = walkLight.load(std::memory_order_relaxed);
     return result;
 }
@@ -122,7 +132,7 @@ struct Frame {
             chosen = UINT64_MAX;
         }
         draw = current;
-        if (last.rig() == current.rig()) {
+        if (last.rig() == current.rig() && last.flat == current.flat) {
             auto blend = [weight](float from, float to) {
                 const float delta = to - from;
                 return from >= 0 && delta > 0 && delta < 0.12f

@@ -17,11 +17,11 @@ namespace megamix {
 namespace {
 using namespace revenge;
 using Data = std::vector<uint8_t>;
-// Reserved Expansion Pak pages 0x79 and 0x7b. The arena owns page 0x7a.
+// Reserved Expansion Pak pages 0x76–0x79 and 0x7b. The arena owns page 0x7a.
 constexpr unsigned base = 0x790000;
 constexpr unsigned vertexBase = 0x7b0000;
-constexpr unsigned vertexLast = base + 0x8800;
-constexpr unsigned vertexStride = 0x2400; // one copy of the active pose
+constexpr unsigned vertexLast = base + 0x8600;
+constexpr unsigned vertexStride = 0x2500; // one copy of the active pose
 static_assert(vertexBase + 6 * vertexStride <= vertexBase + 0x10000);
 constexpr unsigned scripts = base + 0xd000;
 constexpr unsigned scriptStride = 0x600; // per slot, alternating task parity
@@ -31,14 +31,12 @@ static_assert(scripts + scriptStride * 8 == base + 0x10000);
 struct Part {
     unsigned vertices{}, material{}, count{}, high{}, low{};
 };
-struct Ddp {
+struct Outfit {
     // RDRAM word order. Only derived geometry and texture data live here.
     std::vector<uint32_t> gfx, vertices;
     std::array<Part, 21> parts{};
-    Data parameters, damage, moves;
-    std::array<const Binding*, 548> actions{};
-    std::unordered_map<unsigned, Data> motions;
-    unsigned cursor() const { return base + unsigned(gfx.size()) * 4; }
+    unsigned page{};
+    unsigned cursor() const { return page + unsigned(gfx.size()) * 4; }
     void pair(uint32_t a, uint32_t b) { gfx.push_back(a); gfx.push_back(b); }
     unsigned copy(Bytes data) {
         if (data.size() % 8) throw std::runtime_error("Misaligned DDP texture");
@@ -46,6 +44,12 @@ struct Ddp {
         for (size_t i = 0; i < data.size(); i += 4) gfx.push_back(u32(data, i));
         return addr;
     }
+};
+struct Ddp {
+    std::array<Outfit,4> outfits;
+    Data parameters, damage, moves;
+    std::array<const Binding*, 548> actions{};
+    std::unordered_map<unsigned, Data> motions;
 };
 std::unique_ptr<Ddp> ddp;
 
@@ -56,7 +60,25 @@ unsigned pointer(Bytes rom, unsigned table, unsigned index) {
 }
 
 // Revenge 0x8000B884 resolves red palette entries using the wrestler's skin
-// index and a part-specific ramp. The default costume needs no colour overrides.
+// index and a part-specific ramp. Equipment also has a second (mask)
+// palette. Pure green and blue in the mask select independent dye ramps
+// from 0A51. Index 15 retains the unmodified colour of that texel.
+void dye(Bytes colors, unsigned green, unsigned blue, Data& palette) {
+    if (palette.size() < 64) return;
+    for (unsigned i=0;i<32;i+=2) {
+        const auto mask = u16(palette,32+i);
+        if (mask < 2) continue;
+        const bool primary = !(mask & ~0x07c1);
+        if (!primary && (mask & ~0x003f)) continue;
+        const unsigned tone = primary ? green : blue;
+        if (tone >= 15) continue;
+        unsigned level = (mask >> (primary ? 7 : 2)) & 15;
+        const auto c = u16(colors,32*tone + 2*(15-level));
+        palette[i] = uint8_t(c >> 8);
+        palette[i+1] = uint8_t(c);
+    }
+}
+
 void skin(Bytes rom, unsigned part, unsigned shade, Data& palette) {
     const unsigned ramp = u16(rom, 0x3146c + part * 2);
     if (!ramp || part == 4 || part == 5 || part == 20) return;
@@ -85,7 +107,7 @@ constexpr unsigned chest = 3, neck = 4, headJoint = 5, hair = 20;
 // border vertices have different normals. Share the average across both
 // pages, counting each side once even if a UV wraps. The front also
 // needs continuous texture coordinates across the printed diamond.
-void weldShirt(Ddp& out) {
+void weldShirt(Outfit& out, bool diamond) {
     const auto& shirt = out.parts[2];
     const auto& upper = out.parts[chest];
     auto vertex = [&](const Part& part, unsigned i) { return &out.vertices[part.vertices / 4 + 4*i]; };
@@ -107,7 +129,7 @@ void weldShirt(Ddp& out) {
         // this joint. Align the four front vertices to the chest page.
         // Back vertices wrap the U axis at two different copies of the
         // same position. Preserve that deliberate split.
-        if (int16_t(a[1] >> 16) > 0) {
+        if (diamond && int16_t(a[1] >> 16) > 0) {
             constexpr unsigned rowOffset = (32 - 10) * 32; // S10.5
             if (uint16_t(b[2]) < rowOffset) throw std::runtime_error("Bad DDP shirt UV");
             a[2] = b[2] - rowOffset;
@@ -128,7 +150,7 @@ void weldShirt(Ddp& out) {
     }
 }
 
-void append(Ddp& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
+void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
     const unsigned count = model[1] & 127, faces = model[2];
     const unsigned hi = model[3] >> 4, lo = model[3] & 15;
@@ -199,17 +221,25 @@ void append(Ddp& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     out.pair(0xdf000000, 0);
 }
 
-void appearance(Ddp& out, Bytes rom) {
+void appearance(Outfit& out, Bytes rom, unsigned type) {
     // DDP's group is 0, ID within the group is 4 (one-based).
     constexpr unsigned index = 3;
     const unsigned shape = u16(rom, pointer(rom, 0x32598, 0) + 2 * index) & 127;
-    const unsigned attire = pointer(rom, 0x371a8, index);
-    const unsigned head = pointer(rom, pointer(rom, pointer(rom, 0x33744, 0), index), rom[attire]);
-    const unsigned kit = pointer(rom, pointer(rom, pointer(rom, 0x36cf0, shape), rom[attire + 1]), 0);
+    // 8000B638: kit and face are one-based except zero. Colour bytes
+    // count down from one too, but wrap zero to 15 and swap channels.
+    const unsigned attire = pointer(rom, pointer(rom,0x37310,0), index) + 4*type;
+    auto choice = [&](unsigned i) { return rom[attire+i] ? unsigned(rom[attire+i]-1) : 0u; };
+    const unsigned head = pointer(rom, pointer(rom, pointer(rom, 0x33744, 0), index), choice(0));
+    const unsigned kit = pointer(rom, pointer(rom, pointer(rom, 0x36cf0, shape), choice(1)), 0);
     const unsigned body = pointer(rom, 0x323f0, u16(rom, kit) & 127);
     const unsigned shade = u16(rom, head + 22);
-    if (shape != 1 || u16(rom, attire) != 7 || u16(rom, kit) != 11 || u16(rom, head + 2) != 0x0a96)
+    constexpr unsigned kits[]{6,7,6,8};
+    if (shape != 1 || choice(1)!=kits[type] || u16(rom, head + 2) != 0x0a96)
         throw std::runtime_error("DDP attire tables do not match USA Revenge");
+    const auto colors = file(rom,0xa51);
+    // Immutable material addresses survive rapid changes of attire and
+    // allow four different outfits within the same submitted task.
+    out.page=base-0x10000*type;
 
     for (unsigned part = 1; part <= 20; ++part) {
         const unsigned feature = part == 4 ? 0 : part == 5 ? 1 : part == 20 ? 2 : 3;
@@ -219,14 +249,15 @@ void appearance(Ddp& out, Bytes rom) {
         auto model = file(rom, u16(rom, models + i * 2));
         auto pal = file(rom, u16(rom, textures + i * 4));
         auto tex = file(rom, u16(rom, textures + i * 4 + 2));
+        if (feature == 3) dye(colors,(rom[attire+3]-1u)&15,(rom[attire+2]-1u)&15,pal);
         skin(rom, part, shade, pal);
         append(out, part, model, tex, pal);
     }
-    if (out.cursor() > vertexLast || out.vertices.size() * 4 > vertexStride)
+    if (out.cursor() - out.page > vertexLast - base || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
     if (out.parts[neck].high + out.parts[neck].low != out.parts[neck].count)
         throw std::runtime_error("Unexpected DDP neck joint binding");
-    weldShirt(out);
+    weldShirt(out, choice(1)==7);
 }
 
 template<class T>
@@ -285,7 +316,7 @@ struct Lighting {
     }
 };
 
-void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
+void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
     std::array<uint32_t, 28> nodes{};
     for (unsigned i = 1; i < nodes.size(); ++i) {
         unsigned actor = 0x91cc0 + (28 * slot + i) * 0xdc;
@@ -373,7 +404,12 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
         if (rom.size() != 0x1000000 || u32(rom, 0x3b) != 0x4e573245)
             throw std::runtime_error("Expected a Revenge USA cartridge");
         auto profile = std::make_unique<Ddp>();
-        appearance(*profile, rom);
+        size_t graphics = 0;
+        for (unsigned i=0;i<profile->outfits.size();++i) {
+            auto& gear=profile->outfits[i];
+            appearance(gear,rom,i);
+            graphics += (gear.gfx.size()+gear.vertices.size())*4;
+        }
         profile->parameters = file(rom, 0x14f);
         profile->damage = file(rom, 0x150);
         profile->moves = file(rom, 0x151);
@@ -398,8 +434,8 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
                 throw std::runtime_error("DDP source move binding mismatch");
             profile->actions[b.command] = &b;
         }
-        std::fprintf(stderr, "[megamix] DDP imported 20 parts, %zu motion files, %zu action bindings, %zu bytes of graphics\n",
-                     profile->motions.size(), std::size(ddpBindings), (profile->gfx.size() + profile->vertices.size()) * 4);
+        std::fprintf(stderr, "[megamix] DDP imported four 20-part outfits, %zu motion files, %zu action bindings, %zu bytes of graphics\n",
+                     profile->motions.size(), std::size(ddpBindings), graphics);
         ddp = std::move(profile);
         return true;
     } catch (const std::exception& e) {
@@ -462,10 +498,11 @@ extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity) {
     if (!ddp || parity > 1 || savedCount) return;
     for (unsigned i = 0; i < 4; ++i) {
         if (!drawDdp(i)) continue;
-        const size_t size = ddp->gfx.size() * 4;
-        if (std::memcmp(ram + base, ddp->gfx.data(), size))
-            std::memcpy(ram + base, ddp->gfx.data(), size);
-        draw(ram, i, parity, *ddp);
+        const auto& gear=ddp->outfits[ddpAttire(ram,i)];
+        const size_t size = gear.gfx.size() * 4;
+        if (std::memcmp(ram + gear.page, gear.gfx.data(), size))
+            std::memcpy(ram + gear.page, gear.gfx.data(), size);
+        draw(ram, i, parity, gear);
     }
 }
 
