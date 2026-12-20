@@ -4,6 +4,7 @@
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/registry.h"
+#include "native60_timing.h"
 #include <array>
 #include <cstdio>
 #include <cmath>
@@ -392,6 +393,31 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         }
         mesh(i, true);
     }
+    // No Mercy paints back to front without a depth buffer. In a
+    // dialogue close-up the stock head's sort centre can fall behind
+    // the chest. Each imported list loads its own matrices, so swap
+    // only these two submissions within the same group. The mic and
+    // hands keep their original position in the draw order.
+    auto faceBeforeBody = [&]() {
+        if (read<uint32_t>(ram, nodes[headJoint]) != read<uint32_t>(ram, nodes[chest])) return false;
+        // Only swap visible nodes. A culled chest must never hide the face.
+        constexpr unsigned order = 0x61d40;
+        const auto size = read<uint16_t>(ram, 0x619b4 ^ 2);
+        if (size > (0x62b50 - order) / 4) return false;
+        bool face = false;
+        for (unsigned j=0; j<size; ++j) {
+            const auto node = read<uint32_t>(ram, order+4*j) - 0x80000000u;
+            if (node == nodes[chest]) return face;
+            if (node == nodes[headJoint]) face = true;
+        }
+        return false;
+    };
+    if (nomercy::storyScreen(read<uint16_t>(ram, 0x457a4 ^ 2)) && faceBeforeBody()) {
+        const unsigned face = nodes[headJoint] + 52, body = nodes[chest] + 52;
+        const uint32_t original = read<uint32_t>(ram, face);
+        write(ram, face, read<uint32_t>(ram, body));
+        write(ram, body, original);
+    }
     // The outer node consumes the normal upload. Each skinned group
     // inside our display list then reuses one of those joint matrices.
     for (unsigned i = 1; i < jointReads.size(); ++i)
@@ -491,6 +517,18 @@ extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player) {
     }
     std::fprintf(stderr, "[megamix] DDP P%u %u/%zu actions\n",
                  player + 1, bound, std::size(revenge::ddpBindings));
+}
+
+// The game skips matrix packing when a body part leaves the frustum.
+// A visible imported seam can still reference that joint (e.g. the hip
+// reads the knee during a microphone close-up). Preserve culling and draw
+// order, but supply the active task with the joint's current matrix.
+extern "C" int nm_ddp_joint_needed(uint32_t actor) {
+    constexpr unsigned stride = 0xdc, parts = 28;
+    const unsigned offset = actor - 0x80091cc0u;
+    if (offset >= 4 * parts * stride || offset % stride) return false;
+    const unsigned part = offset / stride;
+    return part % parts && part % parts < 20 && megamix::drawDdp(part / parts);
 }
 
 extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity) {

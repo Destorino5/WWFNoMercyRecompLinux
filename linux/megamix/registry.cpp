@@ -6,6 +6,7 @@
 #include "venue.h"
 #include "revenge_files.h"
 #include "native60.h"
+#include "native60_timing.h"
 #include "walk.h"
 #include "cue.h"
 #include "media.h"
@@ -129,6 +130,7 @@ bool importDonor(const fs::path& profile, const fs::path& path) {
 bool parse(std::string_view arg, Card& out) {
     if (arg=="raw") { out=raw; return true; }
     if (arg=="nitro") { out=nitro; return true; }
+    if (arg=="ddp-rumble") { out=rumble; return true; }
     auto fighter=[](std::string_view v) -> std::optional<Wrestler> {
         if (v=="rock") return Wrestler::Rock;
         if (v=="ddp") return Wrestler::Ddp;
@@ -206,7 +208,7 @@ bool isDdp(unsigned slot) {
 bool usesDdpMoves(unsigned player) {
     return active && installed && roster::imported(roster::commandOwner(matchRam,player));
 }
-bool isNitro() { return active && selected.venue==Venue::Nitro; }
+bool isNitro() { return active && venue::nitro(selected.venue); }
 bool drawDdp(unsigned actor) {
     if (!installed || !matchRam || actor >= 4) return false;
     if (entrant<4) return actor==0 && isDdp(entrant);
@@ -244,6 +246,7 @@ extern "C" void nm_megamix_intro(uint8_t* ram) {
 // used as an index into the ROM's wrestler or arena tables.
 extern "C" int nm_megamix_card(uint8_t* ram) {
     using namespace megamix;
+    nomercy::storyScene = nomercy::storyScreen(get<uint16_t>(ram,0x457a4));
     if (!privateExhibition) return 0;
     if (picker) {
         menus(ram);
@@ -260,6 +263,10 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
     if (get<uint16_t>(ram,0x457a4)!=0 || get<int32_t>(ram,0x457a0)!=0) return 0;
     matchRam=ram;
     active=launched=true;
+    if (selected.stressRumble) {
+        roster::prepareTestRumble(ram);
+        return 1;
+    }
     put<uint32_t>(ram,0xa957c,1);   // singles
     put<uint16_t>(ram,0x457a4,0x2a); // launch match
     put<uint16_t>(ram,0x457a6,0x1b); // previous screen, player selection
@@ -288,8 +295,9 @@ extern "C" void nm_megamix_customise(uint8_t* ram) {
     if (!active) return;
     for (unsigned i=0;i<4;++i) if (isDdp(i)) {
         const unsigned record=0x97fe0+i*0x114;
-        name(ram,record+0xdc,"DIAMOND DALLAS PAGE",21);
-        name(ram,record+0xf1,"DDP",9);
+        const unsigned id = get<uint32_t>(ram,0xa4038+4*i);
+        name(ram,record+0xdc,roster::displayName(id,false),21);
+        name(ram,record+0xf1,roster::displayName(id,true),9);
     }
 }
 
@@ -318,7 +326,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
         const bool show = phase==4 && !isNitro() && get<uint32_t>(ram,0x9ed18)<210;
         media::select(clip,show,rawArena,isNitro());
         std::fprintf(stderr,"[megamix] Entrance P%u id=%08x phase=%u venue=%08x clip=%s\n",
-                     player+1,unsigned(who),phase,isNitro()?unsigned(Venue::Nitro):venue,clip);
+                     player+1,unsigned(who),phase,isNitro()?unsigned(selected.venue):venue,clip);
     }
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
                             who==Wrestler::Ddp ? pyro::kDiamond : 0;
@@ -348,4 +356,9 @@ extern "C" void nm_runin_theme(uint32_t id, uint32_t attire) {
     media::select(entry->slug,false,false,true);
     runIn=true;
     std::fprintf(stderr,"[megamix] Run-in id=%04x type=%u clip=%s\n", id,(attire&3)+1,entry->slug);
+}
+
+extern "C" void nm_rumble_strike(uint8_t* ram, uint32_t source, uint32_t target) {
+    using namespace megamix;
+    if (active && selected.stressRumble) roster::testRumbleStrike(ram,source,target);
 }

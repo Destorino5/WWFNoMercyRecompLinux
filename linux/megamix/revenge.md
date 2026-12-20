@@ -2,6 +2,8 @@
 
 The import uses all four of Diamond Dallas Page's Revenge outfits and a partial gameplay conversion in the Megamix profile. His catalogue key is `0x57520001`. Since [Test 4.1](../../docs/megamix-test-4.1.md), Superstar Select uses wrestler ID `0x0D01` and ordinal `0x66` for DDP. The game constructs his rig from a separate profile seeded with wrestler 1's body parameters and command defaults. The Rock keeps his original ID, profiles and all four selectable attires. No stock roster record, animation table or CAW slot is replaced.
 
+[Test 4.4](../../docs/megamix-test-4.4.md) temporarily assigns 50 independent IDs `0x0D01–0x0D32` to the same donor. Separate guest records hold the names, selections and commands. The entrance media resolver maps all 50 to the original DDP key. Only the direct 40-CPU Rumble uses the strike elimination rule.
+
 ## Attire and preview
 
 The USA Revenge outfit table at `0x37310` contains four records per wrestler. The importer follows the one-based kit numbers, resolves the two clothing colour channels against palette file `0A51` and keeps each completed outfit on its own page. Types 1 and 3 use the same kit with different waist colours. Type 2 has the blue diamond print familiar from 4.2. Type 4 has the alternate DDP shirt and dark trousers. The preview takes its Type from the model request. The entrance and match take it from the active competitor. A tag match can draw all four at once.
@@ -27,6 +29,10 @@ A complete load reports `[megamix] DDP P1 111/111 actions` when DDP is the first
 6. [revenge_patch.py](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_patch.py) checks the exact generated-C insertion sites and patches staging copies. A version mismatch stops patching. The original generated units remain intact under the standard integration script.
 
 To extend this to Revenge-only paired moves, decode the donor's action sequence, event timestamps, reaction tracks and recovery rules together. An isolated animation ID would index the wrong No Mercy status and damage tables. Compare full attack and reaction timelines against the donor, then add a separate action bank with explicit handling of both actors and a reversible exit into native play.
+
+## Championship close-ups
+
+The host can cull a joint whose matrix another visible mesh still needs. At `0x8000266C` the importer packs that joint’s current matrix for this task without adding an invisible mesh to the draw list. In a story close-up, the original depth sort can put the face behind the chest. When the sorted list contains both parts in the same group, the importer submits the chest before the face. Each list keeps its own transforms. Original node links are restored after the draw.
 
 ## Rig compatibility and seams
 

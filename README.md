@@ -2,9 +2,9 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**AKI Megamix Test 4.3.2** · [Setup and testing checklist](docs/megamix-test-4.3.2.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.4** · [Setup and testing checklist](docs/megamix-test-4.4.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
 
-Choose **AKI Megamix** for the expanded roster and arena list. On Superstar Select, press the mapped N64 **L** once from **SUPERSTARS 1** to reach **WCW 1998 1**. Select DDP and cycle through his four Revenge attires. In Arena, press Up from RAW to wrap to **WCW NITRO**. Normal selectors are available across modes. Story matches keep their scripted opponents and arenas. The launcher asks for your USA Revenge image once. **Entrances** manages optional local media. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
+Choose **AKI Megamix** to test 50 numbered DDP entries across **WCW 1998 1–6**. Press N64 **L** once from **SUPERSTARS 1** to reach 46–50. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW**. Use Up and Down to scroll through Nitro 01–20. The numbered entries share artwork and media. **DDP Rumble / 40 CPU** starts a separate one-strike elimination test. Regular Rumbles keep the original rules. **Start Game** opens the normal save. DDP's gameplay conversion remains partial.
 
 For the tested 30, 60 and 120 FPS build without Megamix, use [main](https://github.com/Destorino5/WWFNoMercyRecompLinux/tree/main). [How framerate and interpolation work](linux/README.md#framerate-and-interpolation)
 

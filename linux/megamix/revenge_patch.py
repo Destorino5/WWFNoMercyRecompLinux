@@ -9,7 +9,18 @@ def patch(directory):
     select = """    // 0x8013CF04: lh          $a3, 0x0($v1)
     ctx->r7 = MEM_H(ctx->r3, 0X0);"""
     done = '    // 0x8013D5FC: lw          $ra, 0x5C($sp)'
+    culled = """    // 0x8000266C: beql        $v0, $zero, L_800026EC
+    if (ctx->r2 == 0) {"""
     hooks = [
+        (1, culled, 'nm_ddp_joint_needed', culled + """
+        extern int nm_ddp_joint_needed(uint32_t);
+        uint32_t actor = MEM_W(ctx->r16, 4);
+        if (nm_ddp_joint_needed(actor)) {
+            recomp_context joint = *ctx;
+            joint.r4 = S32(actor + 0x9c);
+            joint.r5 = ADD32(ctx->r16, ctx->r20);
+            func_80038880(rdram, &joint);
+        }"""),
         (1, draw, 'nm_ddp_draw_', f"""    extern void nm_ddp_draw_begin(uint8_t*, uint32_t);
     extern void nm_ddp_draw_end(uint8_t*);
     nm_ddp_draw_begin(rdram, ctx->r5);

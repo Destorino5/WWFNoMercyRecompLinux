@@ -7,9 +7,13 @@
 +#include "match_hud.h"
  #include "rt64_wcw_texture_edges.h"
 
-@@ -250,4 +252,20 @@
+@@ -250,4 +252,24 @@
          std::vector<uint32_t> boxCalls;
          bool sceneDrawn = false;
++        // Dialogue types on a glyph at a time. Anchor the entire story
++        // composition at centre even while the first word is short
++        // enough to look like a left-aligned HUD element.
++        if (nomercy::storyScene.load()) return;
 +        const bool matchHud = nomercy::matchActive.load();
 +        // Some tag overlays continue in a fresh workload with no 3D scene.
 +        // Anchor only recognised match sprites there. Leave all other 2D
@@ -28,14 +32,14 @@
 +        };
          for (uint32_t pr = 0; pr < fbPair.projectionCount; pr++) {
              const Projection &proj = fbPair.projections[pr];
-@@ -263,5 +281,5 @@
+@@ -263,5 +285,5 @@
                  if (rectProj) {
                      const FixedRect &rect = call.callDesc.rect;
 -                    if (!sceneDrawn || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
 +                    if ((!sceneDrawn && !matchHud) || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
                          (call.callDesc.rectAspect != G_EX_ASPECT_AUTO) || ((rect.ulx <= fbPair.scissorRect.ulx) && (rect.lrx >= fbPair.scissorRect.lrx)))
                      {
-@@ -278,6 +296,5 @@
+@@ -278,6 +300,5 @@
                      }
 
 -                    boxes.push_back({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f });
@@ -43,7 +47,7 @@
 +                    addBox({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f }, callBase[pr] + d);
                  }
                  else if (triProj) {
-@@ -323,7 +340,6 @@
+@@ -323,7 +344,6 @@
                      }
 
 -                    if (sceneDrawn && wideProj) {

@@ -1203,7 +1203,7 @@ int main(int argc, char** argv) {
                 menus=true;
                 card=megamix::nitro;
             } else if (i==argc || !megamix::parse(argv[i], card)) {
-                fprintf(stderr, "Choose exhibition, raw, nitro or two different wrestlers and a venue (e.g. ddp,rock,raw).\n");
+                fprintf(stderr, "Choose exhibition, ddp-rumble, raw, nitro or two different wrestlers and a venue (e.g. ddp,rock,raw).\n");
                 return 2;
             }
             exhibition = true;
@@ -1616,9 +1616,10 @@ int main(int argc, char** argv) {
                     start();
                 });
             };
-            game_options_menu->set_bottom(10.0f, recompui::Unit::Percent);
+            game_options_menu->set_bottom(7.5f, recompui::Unit::Percent);
             game_options_menu->add_option("AKI Megamix", [launch_card] { launch_card(megamix::nitro, true); });
             game_options_menu->add_option("Entrances", [] { megamix::display::openLibrary = true; });
+            game_options_menu->add_option("DDP Rumble  /  40 CPU", [launch_card] { launch_card(megamix::rumble); });
             game_options_menu->add_option("RAW  /  Tazz vs Kane", [launch_card] { launch_card(megamix::raw); });
             game_options_menu->add_option("Nitro  /  DDP vs Kane", [launch_card] { launch_card(megamix::nitro); });
 #endif

@@ -109,7 +109,17 @@
                  if (WcwPerf::enabled()) {
                      wcwPerfPresentCall(wcwPresentStart, WcwPerf::Clock::now());
                  }
-@@ -1345,6 +1370,8 @@
+@@ -1341,10 +1366,17 @@
+         }
+
+         // Since the swap chain might not need a resize right away, detect present wait.
+-        presentWaitEnabled = ext.device->getCapabilities().presentWait;
++        // Some Linux compositors keep vkWaitForPresentKHR blocked for
++        // ~50 ms even at 360 Hz. Acquire, render fences, FIFO and the
++        // game-rate pacer still apply without this optional latency wait.
++        const char *presentWait = getenv("WCW_PRESENT_WAIT");
++        presentWaitEnabled = ext.device->getCapabilities().presentWait &&
++            presentWait && strcmp(presentWait, "1") == 0;
 
          int processCursor = -1;
          bool skipPresent = false;
@@ -118,7 +128,7 @@
          uint32_t displayTimingRate = UINT32_MAX;
          const bool displayTiming = ext.device->getCapabilities().displayTiming;
          bool swapChainValid = !ext.swapChain->needsResize();
-@@ -1363,7 +1390,9 @@
+@@ -1363,7 +1395,9 @@
                      continue;
                  }
 
@@ -128,7 +138,7 @@
 
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
-@@ -1409,6 +1438,7 @@
+@@ -1409,6 +1443,7 @@
 
              if (processCursor >= 0) {
                  std::unique_lock<std::mutex> threadLock(threadMutex);
@@ -136,7 +146,7 @@
                  const bool needsResize = ext.swapChain->needsResize() || !swapChainValid;
                  if (needsResize) {
                      ext.presentGraphicsWorker->commandList->begin();
-@@ -1446,9 +1476,11 @@
+@@ -1446,9 +1481,11 @@
                  }
 
                  skipPresent = skipPresent || ext.swapChain->isEmpty();
@@ -148,7 +158,7 @@
 
                  if (!presentThreadRunning) {
                      continue;
-@@ -1457,10 +1489,20 @@
+@@ -1457,10 +1494,20 @@
                  // [wcw fix] Don't show a buffer the game has already cleared for its next frame (aki-roadmap#171).
                  static bool wcwPresentedBefore = false;
                  static bool wcwKeptLast = false;

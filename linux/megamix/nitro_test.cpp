@@ -1,5 +1,7 @@
 // Standalone, with a private, synthetic guest. Supply a canonical NW2E image.
 #include "nitro.h"
+#include "venue.h"
+#include <set>
 #include "registry.h"
 #include "revenge_files.h"
 #include <algorithm>
@@ -196,6 +198,18 @@ int main(int argc, char** argv) {
         }
         assert(!nm_nitro_file(ram,desc,i,0));
         assert(!nm_nitro_file(ram,desc,i,dest));
+    }
+    if (argc==3) {
+        using namespace megamix::venue;
+        std::set<std::vector<uint8_t>> labels;
+        for (unsigned i=numbered;i<track+2;i++) {
+            assert(nm_nitro_file(ram,desc,i,dest));
+            assert(readGuest<uint32_t>(dest)==0x54455800);
+            const unsigned n=readGuest<uint32_t>(desc+8);
+            assert(n==(i<track ? 2096 : 304));
+            labels.emplace(ram+0x200000,ram+0x200000+n);
+        }
+        assert(labels.size()==count+4 && !nm_nitro_file(ram,desc,track+2,dest));
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());

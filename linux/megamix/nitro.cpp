@@ -19,7 +19,7 @@
 
 namespace {
 using Blob = std::vector<uint8_t>;
-using Files = std::array<Blob, 256>;
+using Files = std::array<Blob, 0x140>;
 constexpr uint32_t heap = 0x807a0000;
 constexpr uint16_t first = 0x7000;
 constexpr uint16_t vfile(unsigned revengeId) { return first + (revengeId - 0x2e0); }
@@ -400,6 +400,75 @@ Blob menuLabel(std::span<const uint8_t> rom) {
     return out;
 }
 
+// Build the stress-test labels in the cartridge's Arena texture format.
+// Lettering and palette come from the installed labels. Each number gets
+// its own cache key so the game can hold all ten visible rows at once.
+void menuArt(Files& target, std::span<const uint8_t> rom) {
+    using namespace megamix::venue;
+    const auto base=menuLabel(rom);
+    auto blank=[&](unsigned width=128) {
+        Blob b=base;
+        b.resize(48+width*16);
+        b[5]=width;
+        std::fill(b.begin()+48,b.end(),0);
+        return b;
+    };
+    auto point=[](Blob& b,unsigned x,unsigned y,unsigned c) {
+        auto& v=b.at(48+y*(b[5]/2)+x/2);
+        const unsigned shift=(x&1)?0:4;
+        v=uint8_t((v&~(15u<<shift))|(c<<shift));
+    };
+    auto copyGlyph=[&](Blob& b,unsigned at,unsigned from,unsigned w) {
+        for (unsigned y=0;y<32;++y) for (unsigned i=0;i<w;++i) {
+            const unsigned x=from+i;
+            point(b,at+i,y,(base[48+y*64+x/2]>>((x&1)?0:4))&15);
+        }
+    };
+    // Nine-by-fifteen figures, aligned with the 15-pixel Arena caps.
+    constexpr uint8_t digits[][9]={
+        {14,27,27,27,27,27,27,27,14},{4,12,28,12,12,12,12,12,30},
+        {14,27,3,3,6,12,24,24,31},{14,27,3,3,14,3,3,27,14},
+        {2,6,14,22,22,22,31,6,6},{31,24,24,30,3,3,3,27,14},
+        {14,27,24,24,30,27,27,27,14},{31,3,3,6,6,12,12,12,12},
+        {14,27,27,27,14,27,27,27,14},{14,27,27,27,15,3,3,27,14}
+    };
+    for (unsigned n=1;n<=count;++n) {
+        Blob b=blank();
+        copyGlyph(b,4,16,98);
+        for (unsigned j=0;j<2;++j) {
+            const auto& bits=digits[j ? n%10 : n/10];
+            for (unsigned y=0;y<15;++y) for (unsigned x=0;x<9;++x)
+                if (bits[y*9/15] & (16u>>(x*5/9))) point(b,104+j*10+x,8+y,15);
+        }
+        file(target,numbered+n-1)=std::move(b);
+    }
+    for (unsigned wcw=0;wcw<2;++wcw) {
+        auto b=blank();
+        copyGlyph(b,42,16,15);
+        copyGlyph(b,58,wcw ? 32 : 16,wcw ? 10 : 15);
+        if (wcw) copyGlyph(b,69,16,15);
+        else {
+            // The top two strokes of E with the same stem as I.
+            copyGlyph(b,75,73,4);
+            for (unsigned x=75;x<84;++x) for (unsigned y=8;y<18;++y)
+                if (y<=10 || (y>=14 && y<=16 && x<83)) point(b,x,y,15);
+        }
+        b[20]=0xfe; b[21]=0x41;
+        for (int y=-11;y<=11;++y) for (int x=-11;x<=11;++x) {
+            if (x*x+y*y>121) continue;
+            const auto c=(x>=-5 && x<=4 && std::abs(y)<=((x+6)*2/3)) ? 1u : 2u;
+            point(b,22+x,15+y,c);
+            point(b,105-x,15+y,c);
+        }
+        file(target,brand+wcw)=std::move(b);
+        auto bar=blank(16);
+        for (unsigned y=0;y<32;++y) for (unsigned x=0;x<16;++x)
+            point(bar,x,y, wcw ? (x<4 ? 15 : 11) : (x<3 || x>12 ? 6 : 2));
+        file(target,track+wcw)=std::move(bar);
+    }
+    file(target,label)=base;
+}
+
 // The native preview is six 64x32 CI8 tiles in column-major order.
 // Compose a front elevation from Nitro's own set materials. Each source
 // palette gets a separate bank so the truss and the illuminated signs
@@ -505,7 +574,7 @@ bool initNitro(std::span<const uint8_t> rom) {
         load(next,rom);
         files = std::move(next);
         ready = true;
-        std::fprintf(stderr, "[Nitro] Installed Monday Nitro from NW2E into virtual file IDs 7000-70FF.\n");
+        std::fprintf(stderr, "[Nitro] Installed Monday Nitro from NW2E into virtual file IDs 7000-7137.\n");
     } catch (const std::exception& e) {
         std::fprintf(stderr,"[Nitro] %s\n",e.what());
     }
@@ -517,7 +586,7 @@ bool initNitroMenu(std::span<const uint8_t> rom) {
     auto& label=file(files,venue::label);
     if (!label.empty()) return true;
     try {
-        label=menuLabel(rom);
+        menuArt(files,rom);
         return true;
     } catch (const std::exception& e) {
         std::fprintf(stderr,"[Nitro] %s\n",e.what());
@@ -528,7 +597,8 @@ bool initNitroMenu(std::span<const uint8_t> rom) {
 
 extern "C" int nm_nitro_file(uint8_t* ram, uint32_t desc, uint32_t id, uint32_t dest) {
     if (!ready || id < first || id >= first + files.size()) return 0;
-    if (!megamix::isNitro() && (id<megamix::venue::label || id>=megamix::venue::preview+6)) return 0;
+    if (!megamix::isNitro() && (id<megamix::venue::numbered || id>megamix::venue::track+1) &&
+        (id<megamix::venue::label || id>=megamix::venue::preview+6)) return 0;
     const auto& source = files[id-first];
     if (source.empty() || !valid(desc, 16) || (dest && !valid(dest, source.size()))) return 0;
     // These are already decoded. No PI DMA or ROM address is required.

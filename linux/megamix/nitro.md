@@ -15,16 +15,12 @@ movie is present, no entrance video should appear in this venue.
 
 ## Venue ownership
 
-The Megamix registry gives Nitro venue ID `0x564e0001`. The executable
-routes it through the existing RAW match layout. This keeps the collision,
-ring rules, cameras and entrance path usable without indexing fixed-size
-ROM tables with a new value. Choose **WCW NITRO** in the normal Arena list or use the direct shortcut.
-The stock arena table and save format stay unchanged. Pay Per View keeps its own copy of the choice. It stores venue 0x0B in the event, resolves that value to the Nitro title in the editor and uses the RAW index for the original capacity and layout tables. This keeps Nitro independent of the number of unlocked rows. The opening pan on screen `0x28` activates the chosen venue before the VS screen. The card resolves each portrait separately from the grid.
+Test 4.4 assigns Nitro 01–20 host IDs `0x564e0001–0x564e0014`. In Arena, use C-left or C-right to switch between WWF and WCW. The existing ten-row menu keeps the native preview, cursor, confirmation and tab transitions. The WCW list scrolls over 20 choices. The selected event is resolved before the game indexes the fixed-size RAW layout tables. PPV uses event IDs `0x0B–0x1E`. Nitro 01 keeps the previous ID. The opening pan on screen `0x28` activates the chosen venue before the VS screen. Artwork and geometry are shared for this capacity test.
 
 The build runs `nitro_patch.py` on temporary copies of generated functions.
 The script checks its target addresses, accepts an identical second run and
 rejects missing, duplicate or partially patched functions. The importer never
-writes either cartridge or replaces stock file table entries. Only the Arena label and six preview tiles can resolve before a Nitro card is active. The other private files in `0x7000–0x70ff` belong to the active venue.
+writes either cartridge or replaces stock file table entries. The menu can resolve the original label, six preview tiles and the twenty numbered labels, brands and scrollbar at `0x7120–0x7137` before a Nitro card is active. The other private files in `0x7000–0x70ff` belong to the active venue.
 
 | No Mercy US 1.1 function | Addition |
 | --- | --- |

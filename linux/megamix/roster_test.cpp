@@ -56,12 +56,12 @@ int main() {
     for (const auto& mode : modes) {
         write<uint32_t>(0xa957c,mode.rules);
         write<uint16_t>(0xa9582,mode.slots);
-        assert(nm_roster_pages(r)==13);
+        assert(nm_roster_pages(r)==18);
         assert(read<uint16_t>(nm_roster_cell(r,12,0))==firstId);
         assert(nm_roster_random(r,65)==firstIndex);
     }
     auto before=memory;
-    assert(nm_roster_pages(r)==13);
+    assert(nm_roster_pages(r)==18);
     assert(nm_roster_list(r)!=0x8015b8a0);
     for (unsigned i=0;i<12;i++) {
         assert(nm_roster_base(r,56*i)==0x800a9990);
@@ -70,9 +70,9 @@ int main() {
     const auto row=nm_roster_cell(r,12,0);
     assert(row==nm_roster_base(r,12*56)+12*56);
     assert(read<uint16_t>(row)==firstId && read<uint16_t>(row+2)==firstIndex);
-    assert(read<uint16_t>(row+36)==1 && read<uint8_t>(row+38)=='W');
-    assert(!nm_roster_cell(r,13,0));
-    for (unsigned i=1;i<9;i++) assert(nm_roster_cell(r,12,i)==0x800459a0);
+    assert(read<uint16_t>(row+36)==9 && read<uint8_t>(row+38)=='W');
+    assert(!nm_roster_cell(r,18,0));
+    for (unsigned i=5;i<9;i++) assert(nm_roster_cell(r,17,i)==0x800459a0);
     assert(nm_roster_cell(r,12,~0u)==0x800459a0);
     for (unsigned i=0;i<0x66;i++) {
         assert(!nm_roster_id(i) && !nm_roster_record(r,i,0) && !nm_roster_record(r,i,1));
@@ -80,9 +80,25 @@ int main() {
     assert(nm_roster_position(firstId)==0xc00);
     assert(resolve(participant(Wrestler::Ddp))==Wrestler::Ddp);
     assert(resolve(participant(Wrestler::Rock))==Wrestler::Rock);
-    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+1));
+    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+count));
     for (unsigned i=0;i<65;i++) assert(nm_roster_random(r,i)==i);
-    assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,66)==0);
+    assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
+    unsigned end=0;
+    for (unsigned i=0;i<50;i++) {
+        unsigned page=12+i/9, cell=i%9, id=firstId+i, index=firstIndex+i;
+        auto entry=nm_roster_cell(r,page,cell);
+        assert(read<uint16_t>(entry)==id && read<uint16_t>(entry+2)==index);
+        assert(nm_roster_index(id)==index && nm_roster_id(index)==id);
+        assert(nm_roster_position(id)==page*256+cell && nm_roster_random(r,65+i)==index);
+        auto record=nm_roster_record(r,index,0), moves=nm_roster_record(r,index,1);
+        assert(record>=end && moves>=record+78 && moves+216<=0x807d0000);
+        end=moves+216;
+        auto shortName=displayName(id,true);
+        assert(shortName=="DDP "+std::to_string(101+i).substr(1));
+        for (unsigned c=0;c<=shortName.size();++c)
+            assert(read<uint8_t>(record+21+c)==shortName[c]);
+    }
+    assert(!nm_roster_id(firstIndex+count) && !nm_roster_record(r,firstIndex+count,0));
     auto bio=nm_roster_record(r,firstIndex,0), moves=nm_roster_record(r,firstIndex,1);
     assert(bio>=0x807c0000 && moves>=bio+78 && moves+216<=0x807d0000);
     assert(read<uint8_t>(bio)=='D' && read<uint16_t>(bio+72)==135);
@@ -166,5 +182,25 @@ int main() {
     assert(nm_roster_file(r,0x80001000,portraitFile,0x80002000));
     assert(read<uint32_t>(0x2000)==0x54455800 && read<uint16_t>(0x200a)==16);
     assert(read<uint16_t>(0x202e)==0);
+    prepareTestRumble(r);
+    assert(read<uint32_t>(0x457ac)==40 && read<uint16_t>(0xa9582)==40);
+    for (unsigned i=0;i<40;i++) {
+        assert(read<uint16_t>(0xbd4d0+2*i)==firstId+i && read<uint8_t>(0xa9358+i)==(i%4));
+        assert(read<uint16_t>(0xa95a0+12*i)==firstId+i && read<uint8_t>(0xa95a2+12*i)==(i%4));
+    }
+    constexpr unsigned p1=0x80159990,p2=p1+0x358,status=0x159990+0x358+0x94;
+    write<uint32_t>(0x159210,40);
+    write<uint8_t>(0x159a88,0);
+    write<uint8_t>(0x159a88+0x358,39);
+    write<uint16_t>(status,4);
+    assert(!testRumbleStrike(r,p1,p2));
+    write<uint32_t>(0x97ec0,0x400f);
+    assert(!testRumbleStrike(r,p1+2,p2) && !testRumbleStrike(r,p1,p1));
+    assert(!testRumbleStrike(r,p1,p1+4*0x358));
+    write<uint16_t>(0xbd4d0+2*39,rock);
+    assert(!testRumbleStrike(r,p1,p2));
+    write<uint16_t>(0xbd4d0+2*39,firstId+39);
+    assert(testRumbleStrike(r,p1,p2) && read<uint16_t>(status)==0x24);
+    assert(!testRumbleStrike(r,p1,p2) && read<uint16_t>(status-0x358)==0);
     std::cout<<"Roster, preview, bounds, run-in, story cast and texture checks passed\n";
 }

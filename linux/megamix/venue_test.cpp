@@ -6,10 +6,15 @@
 #include <cstdio>
 
 extern "C" unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
-extern "C" unsigned nm_venue_confirm(unsigned);
+extern "C" unsigned nm_venue_confirm(const uint8_t*,unsigned);
+extern "C" int nm_venue_turn(uint8_t*,unsigned,unsigned);
+extern "C" int nm_venue_moved(unsigned);
+extern "C" unsigned nm_venue_label(uint8_t*,unsigned);
+extern "C" unsigned nm_venue_decoration(uint8_t*,unsigned,unsigned*);
+extern "C" int nm_event_extra(unsigned);
 extern "C" unsigned nm_event_venue(unsigned);
 extern "C" unsigned nm_event_layout(unsigned);
-extern "C" uint32_t nm_event_name(uint8_t*);
+extern "C" uint32_t nm_event_name(uint8_t*,unsigned);
 extern "C" uint32_t nm_venue_vs(uint8_t*, uint32_t);
 
 static bool active;
@@ -37,33 +42,56 @@ int main() {
         if (mask&2) put(tag(n++),0x6509);
         for (unsigned i=n;i<10;i++) put(tag(i)-22,1);
         put(tag(10),0x650a);
-        const unsigned last=std::min(9u,n);
-        unsigned row=venue::open(ram,0,n);
-        assert(!row);
+        unsigned rect;
+        assert(venue::open(ram,0,n)==0);
+        assert(nm_venue_decoration(ram,0,&rect)==venue::brand);
+        assert(!nm_venue_decoration(ram,1,&rect));
+        put(page+4,n-1);
+        assert(nm_venue_turn(ram,page+4,1)<0 && nm_venue_turn(ram,page,3)<0);
+        assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page) && !nm_venue_moved(page));
+        assert(nm_venue_decoration(ram,0,&rect)==venue::brand+1);
+        assert(nm_venue_decoration(ram,1,&rect)==venue::track);
+        assert(nm_venue_decoration(ram,2,&rect)==venue::track+1);
+        unsigned row=0;
         for (int dir : {1,-1}) {
-            for (unsigned k=0;k<=n;k++) {
-                unsigned index=dir==1 ? k : (n+1-k)%(n+1);
-                unsigned id=index==n ? 11 : (index==8 && mask==2 ? 9 : index);
-                assert(get(tag(row))==0x6500+id && get(tag(10))==0x650a);
+            for (unsigned k=0;k<20;k++) {
+                const unsigned index=(dir>0 ? k : (20-k)%20);
+                assert(get(tag(row))==0x650b && get(tag(10))==0x650a);
                 assert(!(get(tag(row)-22)&15));
-                assert(nm_venue_confirm(id)==(id==11?0:id));
-                assert(venue::selected(0)==(id==11?Venue::Nitro:Venue::Raw));
+                assert(nm_venue_label(ram,rows+row*0x88)==venue::numbered+index);
                 put(page+4,row);
-                unsigned next=(row+last+1+dir)%(last+1);
+                assert(!nm_venue_confirm(ram,11));
+                const unsigned id=nm_event_venue(row);
+                assert(id==11+index && nm_event_extra(id));
+                assert(venue::selected(0)==Venue(unsigned(Venue::Nitro)+index));
+                const unsigned name=nm_event_name(ram,id);
+                assert(get(name)==0x5743 && get(name+10)==0x3030+(index+1)/10*256+(index+1)%10);
+                unsigned next=(row+10+dir)%10;
                 assert(nm_venue_scroll(ram,page+0x20,next)==next);
                 row=nm_venue_scroll(ram,page,next);
+                nm_venue_moved(page);
             }
-            assert(!row && get(tag(row))==0x6500);
+            assert(!row && nm_venue_label(ram,rows)==venue::numbered);
         }
-        nm_venue_confirm(11);
-        assert(venue::open(ram,0,n)==last && get(tag(last))==0x650b);
-        unsigned saved=nm_event_venue(last);
-        assert(saved==11);
+        put(page+4,0);
+        assert(nm_venue_scroll(ram,page,9)==9);
+        put(page+4,9);
+        assert(nm_venue_turn(ram,page,2)==int(n-1));
+        for (unsigned i=0;i<10;i++) {
+            if (i<n) assert(get(tag(i))==0x6500+(i==8 && mask==2 ? 9 : i));
+            assert(bool(get(tag(i)-22)&15)==(i>=n));
+        }
+        assert(nm_venue_confirm(ram,4)==4 && nm_event_venue(4)==4);
+        put(page+4,n-1);
+        assert(nm_venue_turn(ram,page,1)==9);
+        put(page+4,9);
+        assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==30);
         venue::reset();
-        assert(!nm_event_layout(saved) && venue::selected(0)==Venue::Nitro);
+        for (unsigned i=0;i<n;i++) put(tag(i),0x6500+i);
+        assert(!nm_event_layout(30) && venue::open(ram,0,n)==9);
+        assert(nm_venue_label(ram,rows+9*0x88)==venue::numbered+19);
         assert(nm_event_layout(4)==4 && nm_event_venue(4)==4 && venue::selected(0)==Venue::Raw);
-        auto p=nm_event_name(ram);
-        assert(get(p)==0x5743 && get(p+14)==0x524f && !ram[((p+16)&0x7fffff)^3]);
+        assert(!nm_event_extra(10) && !nm_event_extra(31) && !nm_event_name(ram,31));
     }
     venue::reset();
     assert(venue::selected(4)==Venue(4));

@@ -28,7 +28,14 @@ def patch(folder: Path) -> None:
         (20, "RECOMP_FUNC void func_800E2110(uint8_t* rdram, recomp_context* ctx) {",
          """RECOMP_FUNC void func_800E2110(uint8_t* rdram, recomp_context* ctx) {
     extern void nm_runin_end(void);
-    nm_runin_end();""", 1)
+    nm_runin_end();""", 1),
+        # The strike dispatcher has resolved contact and passed the
+        # evade branch. s2 is the attacker and s1 the struck actor.
+        (30,"L_80121924:", """L_80121924:
+    {
+        extern void nm_rumble_strike(uint8_t*, uint32_t, uint32_t);
+        nm_rumble_strike(rdram, ctx->r18, ctx->r17);
+    }""",1),
     )
     for unit, anchor, replacement, copies in edits:
         path = folder / f"funcs_{unit}.c"

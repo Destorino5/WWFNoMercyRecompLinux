@@ -7,10 +7,15 @@ HEADER = """// AKI roster and venue extensions
 extern int nm_venue_enabled(void);
 extern unsigned nm_venue_open(uint8_t*, unsigned, unsigned);
 extern unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
-extern unsigned nm_venue_confirm(unsigned);
+extern int nm_venue_turn(uint8_t*, unsigned, unsigned);
+extern int nm_venue_moved(unsigned);
+extern unsigned nm_venue_label(uint8_t*, unsigned);
+extern unsigned nm_venue_confirm(const uint8_t*, unsigned);
+extern unsigned nm_venue_decoration(uint8_t*, unsigned, unsigned*);
+extern int nm_event_extra(unsigned);
 extern unsigned nm_event_venue(unsigned);
 extern unsigned nm_event_layout(unsigned);
-extern uint32_t nm_event_name(uint8_t*);
+extern uint32_t nm_event_name(uint8_t*, unsigned);
 extern uint32_t nm_venue_vs(uint8_t*, uint32_t);
 extern int nm_roster_pages(uint8_t*);
 extern uint32_t nm_roster_list(uint8_t*);
@@ -126,7 +131,7 @@ def patch(directory):
     # The participant frames use the general cache, while the grid owns a
     # separate pool. Admit only the added portrait to the general cache.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
-         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100 || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7);")
+         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100 || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.
@@ -149,6 +154,14 @@ def patch(directory):
     # and tabs intact. Scroll the visible labels before the cursor commits.
     edit(57,"12D700","MEM_H(-0X7684, ctx->r1) = ctx->r16;",
          "MEM_H(-0X7684, ctx->r1) = nm_venue_open(rdram, ctx->r16, ctx->r18);")
+    # A successful list change participates in the game cursor path even
+    # if the destination row number happens to equal the old one.
+    enter(51,"10BE34","""    if ((uint32_t)ctx->r4 == 0x80158978u) {
+        int row = nm_venue_turn(rdram,ctx->r4,ctx->r5);
+        if (row >= 0) { ctx->r2 = row; return; }
+    }""")
+    edit(52,"111F88","ctx->r2 = MEM_H(ctx->r20, 0X4);",
+         "ctx->r2 = nm_venue_moved(ctx->r20) ? -1 : MEM_H(ctx->r20, 0X4);")
     edit(51,"10BECC","ctx->r2 = MEM_H(ctx->r4, 0X4);",
          """if ((uint32_t)ctx->r4 == 0x80158978u) ctx->r16 = nm_venue_scroll(rdram, ctx->r4, ctx->r16);
     ctx->r2 = MEM_H(ctx->r4, 0X4);""")
@@ -156,30 +169,55 @@ def patch(directory):
     # the layout byte can ever reach a stock venue lookup.
     for unit,pc,n in [(51,"10D19C",2),(51,"10D288",1),(52,"10DF64",1),(52,"110A18",1),(52,"110A34",1)]:
         edit(unit,pc,"MEM_B(-0X6B91, ctx->r1) = ctx->r2;",
-             "MEM_B(-0X6B91, ctx->r1) = nm_venue_confirm(ctx->r2);",n)
+             "MEM_B(-0X6B91, ctx->r1) = nm_venue_confirm(rdram,ctx->r2);",n)
     # The tab also saves a layout for the next visit. The Nitro cursor
     # lives in the extension, so keep that byte within stock bounds.
     for pc,n in [("10E008",1),("110A84",2)]:
         edit(52,pc,"MEM_B(-0X7EAA, ctx->r1) = ctx->r2;",
-             "MEM_B(-0X7EAA, ctx->r1) = nm_venue_confirm(ctx->r2);",n)
+             "MEM_B(-0X7EAA, ctx->r1) = nm_venue_confirm(rdram,ctx->r2);",n)
     # 650A is the composite preview. 650B is a row with its own label
     # and six preview tiles. Never index the ten-element stock arrays for it.
+    edit(56,"1246F0","ctx->r3 = MEM_HU(ctx->r17, 0X60);",
+         "uint32_t arenaRow = ctx->r17;\n    ctx->r3 = MEM_HU(ctx->r17, 0X60);")
+    # Submit the brand and scrollbar through the native preview tile
+    # renderer, retaining the same transform, opacity, scissor and timing.
+    edit(56,"1247E8","// 0x801247EC: nop","""// 0x801247EC: nop
+    for (unsigned decoration=0; decoration<3; ++decoration) {
+        unsigned rect;
+        unsigned id = nm_venue_decoration(rdram, decoration, &rect);
+        if (!id) break;
+        ctx->r4 = ADD32(ctx->r29, 0x30);
+        ctx->r5 = id;
+        func_800E06D8(rdram, ctx);
+        ctx->r4 = ADD32(ctx->r29, 0x30);
+        ctx->r5 = S32(rect);
+        ctx->r6 = ctx->r2;
+        ctx->r7 = ADD32(ctx->r29, 0x20);
+        MEM_W(0x10,ctx->r29) = ADD32(ctx->r29, 0x28);
+        MEM_W(0x14,ctx->r29) = 1;
+        MEM_W(0x18,ctx->r29) = 0;
+        func_8011C5D4(rdram, ctx);
+        int64_t dl = MEM_W(ctx->r29, 0x30);
+        MEM_W(0,dl) = 0x07000206;
+        MEM_W(4,dl) = 0x00000604;
+        MEM_W(0x30,ctx->r29) = ADD32(dl,8);
+    }""")
     edit(56,"124874","ctx->r5 = MEM_HU(ctx->r5, -0X7FBC);",
-         "ctx->r5 = ctx->r16 == 11 ? 0x70c1 : MEM_HU(ctx->r5, -0X7FBC);")
+         "ctx->r5 = ctx->r16 == 11 ? nm_venue_label(rdram,arenaRow) : MEM_HU(ctx->r5, -0X7FBC);")
     edit(56,"12478C","ctx->r5 = MEM_HU(ctx->r2, 0X0);",
          "ctx->r5 = ctx->r21 == 66 ? 0x70c2 + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
     edit(53,"116200","ctx->r18 = MEM_W(ctx->r18, -0X6804);",
          "ctx->r18 = S32(nm_venue_vs(rdram, MEM_W(ctx->r18, -0X6804)));")
 
     # The Pay Per View editor has its own venue field and two text paths.
-    # Keep 0x0b on the card, including cancel/revisit. Never use it to
+    # Keep the event ID on the card, including cancel/revisit. Never use it to
     # index the ten-entry name, capacity, or gameplay layout tables.
     edit(52,"10DFCC","MEM_B(-0X7E64, ctx->r1) = ctx->r2;",
          "MEM_B(-0X7E64, ctx->r1) = nm_event_venue(ctx->r2);")
-    enter(5,"00BBF0","    if (ctx->r4 == 11 && nm_venue_enabled()) { ctx->r2 = S32(nm_event_name(rdram)); return; }")
+    enter(5,"00BBF0","    if (nm_event_extra(ctx->r4) && nm_venue_enabled()) { ctx->r2 = S32(nm_event_name(rdram,ctx->r4)); return; }")
     for unit,pc,reg in [(56,"1271E4",4),(60,"139BB8",2)]:
         edit(unit,pc,f"ctx->r2 = ctx->r{reg} < 0XA ? 1 : 0;",
-             f"ctx->r2 = ctx->r{reg} < 0XA || (ctx->r{reg} == 11 && nm_venue_enabled());")
+             f"ctx->r2 = ctx->r{reg} < 0XA || (nm_event_extra(ctx->r{reg}) && nm_venue_enabled());")
     for pc,dst,src in [("139D78",2,2),("13AB6C",3,1),("13A348",4,4)]:
         load=f"ctx->r{dst} = MEM_BU(ctx->r{src}, -0X7E64);"
         edit(60,pc,load,load+f"\n    if (nm_venue_enabled()) ctx->r{dst} = nm_event_layout(ctx->r{dst});")

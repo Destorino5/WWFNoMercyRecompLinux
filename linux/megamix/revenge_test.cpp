@@ -227,6 +227,29 @@ void graphics(Data& ram) {
               "High expansion memory changed");
       }
     }
+    // A Championship close-up with the face behind the chest in the
+    // sorted list. Both meshes still issue their own matrix loads.
+    visible=1;
+    const unsigned head=get(0x91cc0+5*0xdc+20), chest=get(0x91cc0+3*0xdc+20);
+    check(nm_ddp_joint_needed(0x80091cc0+14*0xdc), "Offscreen knee");
+    check(!nm_ddp_joint_needed(0x80091cc1+14*0xdc) &&
+          !nm_ddp_joint_needed(0x80091cc0+29*0xdc), "Foreign joint");
+    put(0x457a4,0x00170000);
+    put(0x61d40,head);
+    put(0x61d44,chest);
+    auto links=[&](unsigned count) {
+        put(0x619b4,count<<16);
+        nm_ddp_draw_begin(ram.data(),0);
+        auto res=std::pair{get((head&0x7fffff)+52),get((chest&0x7fffff)+52)};
+        nm_ddp_draw_end(ram.data());
+        return res;
+    };
+    auto normal=links(1);
+    check(normal.first && normal.second && normal.first!=normal.second, "Missing material");
+    check(links(2)==std::pair{normal.second,normal.first}, "Chin obscured by chest");
+    put(0x61d40,chest);
+    put(0x61d44,head);
+    check(links(2)==normal, "Changed correct face ordering");
 }
 }
 

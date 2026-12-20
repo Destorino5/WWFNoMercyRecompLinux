@@ -11,6 +11,7 @@ std::span<const uint8_t> ddpMoveset();
 std::span<const uint8_t> ddpDamage();
 std::span<const uint8_t> ddpParameters();
 }
+extern "C" int nm_ddp_joint_needed(uint32_t actor);
 extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity);
 extern "C" void nm_ddp_draw_end(uint8_t* ram);
 extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t command, uint32_t original);

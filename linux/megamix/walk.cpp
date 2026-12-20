@@ -469,7 +469,7 @@ extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
     const unsigned screen = half(ram, 0x457a4);
     const auto actor = word(ram, 0x106128);
     menuPose = (screen == 0x1a || screen == 0x1b) && actor >= 0x80000400u &&
-               actor < 0x803ff000u && word(ram, 0x1064b0) == megamix::roster::participant(megamix::Wrestler::Ddp);
+               actor < 0x803ff000u && megamix::roster::imported(word(ram, 0x1064b0));
     // US Rev 1 chooses E3, E4 or E5 at 8011BB4C. Revenge previews
     // the same diamond pose on each turn. Keep the native RNG and idle
     // interval, but never fall through to the template on the other rolls.

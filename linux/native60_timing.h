@@ -21,6 +21,10 @@ namespace nomercy {
     inline std::atomic<bool> smoothRequested{false};
     inline std::atomic<bool> smoothScene{false};
     inline std::atomic<bool> matchActive{false};
+    inline std::atomic<bool> storyScene{false};
+    constexpr bool storyScreen(unsigned screen) {
+        return screen == 0x17 || screen == 0x18 || screen == 0x1d;
+    }
     // Written by the game thread, sampled by the graphics scheduler and VI.
     inline std::atomic<bool> singleRetrace{false};
 }
