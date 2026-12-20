@@ -10,6 +10,12 @@ Use the video and music columns independently. Select a cell to browse, use the 
 
 The automatic name table uses `catalogue.h` for each original ID and attire mask. The same lookup selects the playback key at entrance time. Both Jericho rows can store files now. Only the WWF version has a playable ID in this build. The Rock is `wwf-2000/rock`. The default music is his in-game theme until a local track is supplied.
 
+## Royal Rumble
+
+The opening entrances use the normal walkout system. Later entrants use the game's short run-in. Each run-in looks up the incoming wrestler and Type in the same catalogue as the launcher. It plays the assigned audio or the soundtrack from a local video, leaving the action on screen. A missing or undecodable track leaves the game audio available. The music follows the game's return to the match track, including the short stretch after the slide. A new entrant or leaving the match also clears the previous track.
+
+For a check, assign distinct tracks to two wrestlers and place them fifth and sixth. Leave the seventh unassigned. Listen for the game track returning between entries, then for the seventh wrestler's original theme. The log prints the requested run-in ID, Type and media key. A separate `Starting` line confirms when the mixer has external audio.
+
 ## Legacy filenames
 
 | Wrestler | Movie name | Reference | Screen |

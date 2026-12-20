@@ -231,7 +231,7 @@ void graphics(Data& ram) {
 }
 
 namespace megamix {
-bool isDdp(unsigned p) { return p == 0; }
+bool usesDdpMoves(unsigned p) { return p == 0; }
 unsigned ddpAttire(const uint8_t*, unsigned p) { return p; }
 bool drawDdp(unsigned p) { return (visible & (1u<<p)) != 0; }
 }

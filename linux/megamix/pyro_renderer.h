@@ -26,18 +26,16 @@ inline thread_local Scene scene{};
 
 // RAW submits the barricade after the crowd and before the canvas, with
 // no depth buffer. Drawing the ring flames after the crowd cuts every jet
-// in two. Identify the eight canvas panels and skirt, before posts/actors.
+// in two. Emit immediately after the canvas and skirt, before posts/actors.
 template<class Projection>
 inline bool isSource(const Projection &proj) {
     // The phase 5 set is the first perspective pass, followed by the
     // actor. Nitro has only 48 set draws, below the crowd threshold.
     if (megamix::pyro::frame.draw.id == megamix::pyro::kDiamond) return proj.gameCallCount != 0;
     if (!megamix::pyro::frame.draw.ring) return proj.gameCallCount >= 64;
-    if (proj.gameCallCount != 9 || proj.gameCalls[8].callDesc.triangleCount != 8) return false;
-    for (unsigned i = 0; i < 8; ++i) {
-        if (proj.gameCalls[i].callDesc.triangleCount != 2) return false;
-    }
-    return true;
+    return megamix::pyro::canvasPass(proj.gameCallCount, [&](unsigned i) {
+        return proj.gameCalls[i].callDesc.triangleCount;
+    });
 }
 
 inline void prepare(const hlslpp::float4x4 &view, const hlslpp::float4x4 &projection,

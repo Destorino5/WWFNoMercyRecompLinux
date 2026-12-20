@@ -16,6 +16,7 @@ struct Card {
 inline constexpr Card raw{Wrestler::Tazz, Wrestler::Kane, Venue::Raw};
 inline constexpr Card nitro{Wrestler::Ddp, Wrestler::Kane, Venue::Nitro};
 bool isDdp(unsigned playerZeroBased);
+bool usesDdpMoves(unsigned playerZeroBased);
 bool drawDdp(unsigned actorIndex);
 unsigned ddpAttire(const uint8_t* ram, unsigned actorIndex);
 bool isNitro();

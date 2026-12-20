@@ -21,4 +21,9 @@ void loadPortrait();
 void begin();
 void update(uint8_t* ram);
 bool preview(unsigned actor);
+struct Actor {
+    unsigned id = 0, attire = 0;
+};
+Actor model(const uint8_t* ram, unsigned actor);
+unsigned commandOwner(const uint8_t* ram, unsigned player);
 }

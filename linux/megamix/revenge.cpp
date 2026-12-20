@@ -461,7 +461,7 @@ std::span<const uint8_t> ddpParameters() { return ddp ? Bytes(ddp->parameters) :
 // templates and saved records are never written here.
 extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t command, uint32_t original) {
     using namespace megamix;
-    if (!ddp || player >= 4 || !isDdp(player) || command >= ddp->actions.size()) return original;
+    if (!ddp || player >= 4 || !usesDdpMoves(player) || command >= ddp->actions.size()) return original;
     // No Revenge mapping for the walk. Keep the standard walk instead of
     // borrowing a named wrestler's signature gait from the bridge template.
     if (command == 225 && read<uint16_t>(ram, (0x15a700 + 2 * 0x3e94) ^ 2) == 0x4468 - 0x3322 &&
@@ -483,7 +483,7 @@ extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t co
 // dependent commands. A failed or later overwritten action is not counted.
 extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player) {
     using namespace megamix;
-    if (!ddp || player >= 4 || !isDdp(player)) return;
+    if (!ddp || player >= 4 || !usesDdpMoves(player)) return;
     unsigned bound = 0;
     for (const auto& b : revenge::ddpBindings) {
         const unsigned offset = 0x8fa70 + player * 0x448 + 2 * b.command;

@@ -96,6 +96,64 @@ int main() {
     write<uint16_t>(0x457a4,0x2a);
     update(r);
     assert(!preview(0));
+
+    // The Rock starts in the first slot. The fifth and sixth entrants
+    // both reuse it, with the command change preceding the model swap.
+    constexpr unsigned rock=participant(Wrestler::Rock);
+    write<uint32_t>(0xa4038,rock);
+    write<uint16_t>(0x76264,rock);
+    write<uint16_t>(0x76270,firstId);
+    write<uint16_t>(0xbd4d0,rock);
+    write<uint16_t>(0xbd4d2,firstId);
+    write<uint16_t>(0xbd4d8,firstId);
+    write<uint16_t>(0xbd4da,0x301);
+    write<uint32_t>(0x97ec0,0x400f);
+    write<uint8_t>(0x159a88+0x358,1);
+    assert(commandOwner(r,0)==rock && commandOwner(r,1)==firstId);
+    write<uint8_t>(0x159a88,4);
+    assert(!commandOwner(r,0)); // queue length not yet published
+    write<uint32_t>(0x159210,8);
+    assert(commandOwner(r,0)==firstId && model(r,0).id==rock);
+    write<uint16_t>(0x76264,firstId);
+    write<uint8_t>(0x7626c,0x83);
+    assert(model(r,0).id==firstId && model(r,0).attire==3);
+    write<uint8_t>(0x159a88,5);
+    assert(commandOwner(r,0)==0x301 && model(r,0).id==firstId);
+    write<uint16_t>(0x76264,0x301);
+    assert(model(r,0).id==0x301 && read<uint32_t>(0xa4038)==rock);
+    write<uint8_t>(0x159a88,8);
+    write<uint16_t>(0xbd4e0,firstId);
+    assert(!commandOwner(r,0));
+    write<uint32_t>(0x159210,255);
+    write<uint8_t>(0x159a88,104);
+    write<uint16_t>(0xbd5a0,firstId);
+    assert(!commandOwner(r,0) && !commandOwner(r,4) && !commandOwner(nullptr,0));
+    write<uint32_t>(0x97ec0,1);
+    assert(commandOwner(r,0)==rock);
+
+    // Championship can cast The Rock in the player's old slot, then
+    // load DDP in the next role in a different Type from the match.
+    constexpr unsigned cast=0x294ce0;
+    write<uint32_t>(0xa4038,firstId);
+    write<uint32_t>(0xa403c,rock);
+    write<uint32_t>(0x106128,0x80000000u+cast);
+    write<uint16_t>(0x76264,rock);
+    write<uint16_t>(0x76266,firstId);
+    write<uint16_t>(cast+0x264,rock);
+    write<uint16_t>(cast+0x318+0x264,firstId);
+    write<uint16_t>(cast+0x318+0x26c,2);
+    for (unsigned scene : {0x17,0x18}) {
+        write<uint16_t>(0x457a4,scene);
+        update(r);
+        assert(!preview(0) && model(r,0).id==rock && commandOwner(r,0)==firstId);
+        assert(model(r,1).id==firstId && model(r,1).attire==2);
+    }
+    write<uint16_t>(cast+0x318+0x264,rock);
+    assert(!model(r,1).id); // scene is still loading the next cast
+    write<uint32_t>(0x106128,0x803ffff0);
+    assert(!model(r,0).id && !model(r,4).id && !model(nullptr,0).id);
+    write<uint16_t>(0x457a4,2);
+    assert(!model(r,1).id);
     display::portrait={2,2,std::vector<char>(16,char(255))};
     loadPortrait();
     assert(nm_roster_portrait(1,0x45b3)==0x45b3);
@@ -108,5 +166,5 @@ int main() {
     assert(nm_roster_file(r,0x80001000,portraitFile,0x80002000));
     assert(read<uint32_t>(0x2000)==0x54455800 && read<uint16_t>(0x200a)==16);
     assert(read<uint16_t>(0x202e)==0);
-    std::cout<<"Roster, preview, bounds, identity and texture checks passed\n";
+    std::cout<<"Roster, preview, bounds, run-in, story cast and texture checks passed\n";
 }

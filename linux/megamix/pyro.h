@@ -114,6 +114,19 @@ inline Cue readCue() {
     return result;
 }
 
+// Both canvases have 16 triangles, followed by the eight-triangle skirt.
+// Nitro groups them in four draws. No Mercy uses eight. Reject partial
+// matches so the ring jets never attach to a crowd or post projection.
+template<class Triangles>
+constexpr bool canvasPass(unsigned draws, Triangles triangles) {
+    if (draws != 5 && draws != 9) return false;
+    const unsigned panels = draws - 1;
+    if (triangles(panels) != 8) return false;
+    for (unsigned i = 0; i < panels; ++i)
+        if (triangles(i) != 16 / panels) return false;
+    return true;
+}
+
 struct Frame {
     Cue last{}, current{}, draw{};
     uint64_t serial = UINT64_MAX;

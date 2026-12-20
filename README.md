@@ -2,7 +2,7 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**AKI Megamix Test 4.3** · [Setup and testing checklist](docs/megamix-test-4.3.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.3.1** · [Setup and testing checklist](docs/megamix-test-4.3.1.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
 
 Choose **AKI Megamix** for the expanded roster and arena list. On Superstar Select, press the mapped N64 **L** once from **SUPERSTARS 1** to reach **WCW 1998 1**. Select DDP and cycle through his four Revenge attires. In Arena, press Up from RAW to wrap to **WCW NITRO**. Normal selectors are available across modes. Story matches keep their scripted opponents and arenas. The launcher asks for your USA Revenge image once. **Entrances** manages optional local media. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
 

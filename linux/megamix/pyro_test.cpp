@@ -143,3 +143,15 @@ TEST_CASE("Interpolation respects pauses, phase resets, long gaps and camera cut
     f.begin(6, 61, 0.5f, {kTazz, 0.54f});
     CHECK_EQ(f.draw.seconds, 0.54f);
 }
+
+TEST_CASE("Kane posts follow the Nitro and No Mercy canvas passes only") {
+    auto pass=[](std::initializer_list<unsigned> calls) {
+        return canvasPass(calls.size(), [&](unsigned i){return calls.begin()[i];});
+    };
+    CHECK(pass({4,4,4,4,8}));
+    CHECK(pass({2,2,2,2,2,2,2,2,8}));
+    CHECK(!pass({4,4,4,4}));
+    CHECK(!pass({4,4,4,4,4}));
+    CHECK(!pass({4,4,4,2,8}));
+    CHECK(!pass({8,8,12,12}));
+}

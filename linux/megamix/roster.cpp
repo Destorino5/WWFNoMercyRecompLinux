@@ -79,6 +79,41 @@ void update(uint8_t* ram) {
         for (unsigned i=0;i<4;i++) previews[i]=read<uint32_t>(ram,0x1064b0+4*i);
     }
 }
+// Story actors and the four physical match slots are reusable. Read the
+// identity committed by 80017148 (scene) or 80015C1C (substitution).
+// The pending model at 80076270 may still be loading for the next entrant.
+Actor model(const uint8_t* ram, unsigned actor) {
+    if (!ram || actor >= 4) return {};
+    const auto id = read<uint16_t>(ram,0x76264 + 2*actor);
+    const auto screen = read<uint16_t>(ram,0x457a4);
+    if (screen == 0x17 || screen == 0x18) {
+        // 800E6D9C commits the role's ID. Its attire lives with the role,
+        // since the match loader's costume byte is unused in dialogue.
+        const unsigned ptr = read<uint32_t>(ram,0x106128);
+        if (!source(ptr,4*0x318)) return {};
+        const unsigned role = ptr-0x80000000u + actor*0x318;
+        if (read<uint16_t>(ram,role+0x264) != id) return {};
+        return {id,read<uint16_t>(ram,role+0x26c) & 3u};
+    }
+    if (screen == 0x2a) return {id,read<uint8_t>(ram,0x7626c + actor) & 3u};
+    return {};
+}
+
+unsigned commandOwner(const uint8_t* ram, unsigned player) {
+    if (!ram || player >= 4) return 0;
+    // 8011DBAC reads the participant ordinal at actor+F8.
+    // Commands are expanded before the model changes, while the previous
+    // wrestler can still own the render slot. Follow the same queue index.
+    if (read<uint32_t>(ram,0x97ec0) & 0x4000) {
+        const unsigned index = read<uint8_t>(ram,0x159a88 + player*0x358);
+        // The first four command tables are built before the run-in
+        // manager publishes its count. The starting order is already set.
+        const unsigned count = read<uint32_t>(ram,0x159210);
+        if (index >= (count ? count : 4u) || index >= (0xbd5a0-0xbd4d0)/2) return 0;
+        return read<uint16_t>(ram,0xbd4d0 + 2*index);
+    }
+    return read<uint32_t>(ram,0xa4038 + 4*player);
+}
 bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
 }
 using namespace megamix::roster;

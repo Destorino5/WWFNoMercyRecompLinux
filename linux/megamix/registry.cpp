@@ -34,9 +34,16 @@ bool launched = false;
 bool picker = false;
 unsigned entrant = 4;
 bool installed = false;
-// Read the same live slots that No Mercy fills on a substitution, a
-// tournament round or a rumble entry. The launch Card only seeds a shortcut.
+bool runIn = false;
+// The menu's four opening wrestlers are only valid for match setup and
+// full entrances. Mid-match replacements and story actors have their own IDs.
 const uint8_t* matchRam = nullptr;
+void endRunIn() {
+    if (!runIn) return;
+    media::select("",false);
+    runIn=false;
+}
+
 fs::path donorFile(const fs::path& profile) { return profile/"megamix"/"wcw.revenge.us.z64"; }
 
 std::vector<uint8_t> donorBytes(const fs::path& file) {
@@ -161,6 +168,10 @@ void openExhibition() {
 void menus(uint8_t* ram) {
     roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
+    if (screen!=0x2a) {
+        endRunIn();
+        finishEntrance();
+    }
     if (screen==0 || screen==2 || screen==7 || screen==6) {
         active=false;
         venue::reset();
@@ -188,16 +199,22 @@ bool isDdp(unsigned slot) {
     return installed && active && slot<4 && matchRam &&
            roster::imported(get<uint32_t>(matchRam,0xa4038+4*slot));
 }
+bool usesDdpMoves(unsigned player) {
+    return active && installed && roster::imported(roster::commandOwner(matchRam,player));
+}
 bool isNitro() { return active && selected.venue==Venue::Nitro; }
 bool drawDdp(unsigned actor) {
+    if (!installed || !matchRam || actor >= 4) return false;
     if (entrant<4) return actor==0 && isDdp(entrant);
-    return active ? isDdp(actor) : roster::preview(actor);
+    if (roster::preview(actor)) return true;
+    return roster::imported(roster::model(matchRam,actor).id);
 }
 unsigned ddpAttire(const uint8_t* ram, unsigned actor) {
-    if (entrant<4) actor=entrant;
+    if (entrant<4) return get<uint32_t>(ram,0xa8958+4*entrant) & 3;
+    if (!roster::preview(actor)) return roster::model(ram,actor).attire;
     // The preview request pairs 1064B0 with flags at 106660 (8010B400).
     // Its low two bits belong to this actor, even while choosing CPU #3.
-    return get<uint32_t>(ram,(active ? 0xa8958 : 0x106660)+4*actor) & 3;
+    return get<uint32_t>(ram,0x106660+4*actor) & 3;
 }
 
 void finishEntrance() {
@@ -226,7 +243,6 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
     if (!privateExhibition) return 0;
     if (picker) {
         menus(ram);
-        if (!active) finishEntrance();
         return 0;
     }
     if (launched) {
@@ -283,6 +299,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
                                       unsigned tick, unsigned venue, const recomp_context* ctx) {
     using namespace megamix;
     if (!phase || player>=4) { finishEntrance(); return; }
+    endRunIn();
     entrant=player;
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
@@ -302,4 +319,29 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
                             who==Wrestler::Ddp ? pyro::kDiamond : 0;
     cue::update(ram,ctx,effect,phase,tick,isNitro(),nm_walk_diamond_frame(ram));
+}
+
+// Only 8011E128, the run-in floor probe, uses this predicate. Keep the
+// slide, apron height and playable stage collision under game control.
+extern "C" int nm_flat_aisle(const uint8_t* ram) {
+    using namespace megamix;
+    return isNitro() && get<uint16_t>(ram,0x7d798)==0 && get<uint32_t>(ram,0x159628)<10;
+}
+
+extern "C" void nm_runin_end() {
+    megamix::endRunIn();
+}
+
+// 800E22D8 selects the theme before loading a new model. Its negative
+// request releases the runner, but the music continues until 800DA148
+// switches back to the match track. Unloading the match also ends it.
+extern "C" void nm_runin_theme(uint32_t id, uint32_t attire) {
+    using namespace megamix;
+    if (!active) return;
+    nm_runin_end();
+    const auto* entry = catalogue::lookup(unsigned(roster::resolve(id)),attire);
+    if (!entry) return;
+    media::select(entry->slug,false,false,true);
+    runIn=true;
+    std::fprintf(stderr,"[megamix] Run-in id=%04x type=%u clip=%s\n", id,(attire&3)+1,entry->slug);
 }
