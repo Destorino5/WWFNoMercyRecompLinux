@@ -10,7 +10,6 @@ CARDS = {
     nm_megamix_intro(rdram);
     func_80106AB0(rdram, ctx);"""),
     50: ("80111158", """    extern int nm_megamix_card(uint8_t*);
-    extern void nm_megamix_customise(uint8_t*);
     if (nm_megamix_card(rdram)) {
         func_80135EE8(rdram, ctx);
         MEM_B(S32(0x800BD5A0), 0) = 0;
@@ -19,11 +18,12 @@ CARDS = {
         MEM_W(S32(0x800A872C), 0) = 1;
         ctx->r4 = 0;
         func_80136CC8(rdram, ctx);
-        nm_megamix_customise(rdram);
         func_800E2CAC(rdram, ctx);
         MEM_W(S32(0x8009ED18), 0) = 0;
     } else {
+        extern void nm_megamix_after_menu(uint8_t*);
         func_80111158(rdram, ctx);
+        nm_megamix_after_menu(rdram);
     }""")
 }
 
@@ -46,6 +46,17 @@ def patch(folder):
         if body not in code:
             code = code.replace(anchor, body)
     path.write_text(code)
+    # Both the menu preview and the launch rebuild the participant block.
+    # Initialise its labels at the common return, including on a rematch.
+    path = folder / "funcs_59.c"
+    code = path.read_text()
+    anchor = "    // 0x80137024: jr          $ra"
+    body = ("    extern void nm_megamix_customise(uint8_t*);\n"
+            "    nm_megamix_customise(rdram);\n" + anchor)
+    if code.count(anchor) != 1:
+        raise ValueError("Unknown 1.1 match setup")
+    if body not in code:
+        path.write_text(code.replace(anchor,body))
     for unit, (target, body) in CARDS.items():
         path = folder / f"funcs_{unit}.c"
         code = path.read_text()

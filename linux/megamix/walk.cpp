@@ -5,6 +5,9 @@
 #include <cstring>
 #include <span>
 #include "megamix/pyro.h"
+#include "megamix/media.h"
+#include "megamix/entrance_frame.h"
+#include <cstdio>
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
@@ -52,7 +55,7 @@ constexpr unsigned ddpStage = foreignBase + 0x1d11;
 constexpr unsigned ddpRing = foreignBase + 0x1d36;
 constexpr unsigned kaneRing = 0x43e4, tazzRing = 0x442e;
 constexpr unsigned slide = 0x2e4d;
-constexpr unsigned walk = 0x4468, run = 0x4473;
+constexpr unsigned walk = 0x4468, tazzWalk = 0x4471, run = 0x4473;
 constexpr unsigned kane = unsigned(megamix::Wrestler::Kane);
 constexpr unsigned tazz = unsigned(megamix::Wrestler::Tazz);
 using Bytes = std::span<const uint8_t>;
@@ -62,8 +65,12 @@ unsigned be16(Bytes bytes, unsigned i) {
 struct Entrance {
     unsigned phase, tick, player, id, venue;
     unsigned stagePose, walk, finale, duration, step, aisleTicks, stageDuration;
-    float stride, lastDepth;
+    float stride, lastDepth, groundOffset;
+    bool timed, fullscreen, fired;
     bool ddp, nitro, active, extended, titleDone;
+    bool followsRamp() const {
+        return !nitro && ((id == kane && walk == ::walk) || (id == tazz && walk == tazzWalk));
+    }
     bool revengeIntro() const { return nitro && ddp && stageDuration; }
 };
 Entrance entrance{};
@@ -96,7 +103,7 @@ constexpr unsigned raw = 0;
 // local set, stop for the diamond, then run six full cycles in arena space.
 // US Rev 1 0x4473 is the same 18-tick run as 0x2E3F (12 cm/tick at 8010F100)
 // and has the same keyframes as Revenge 0xE6E.
-constexpr unsigned approachTicks = 200, recoveryTicks = 55, runCycle = 18;
+constexpr unsigned approachTicks = 200, runCycle = 18;
 constexpr float nitroOrigin = 2490.f - 190.f;
 constexpr float runStride = 12.f;
 constexpr float runStart = apron + runStride * 6 * runCycle;
@@ -127,6 +134,11 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
         e.walk = walk;
         e.stride = runStride;
     }
+    // 4468 has about 56 units of heel travel over each planted half-cycle.
+    // Moving four per tick makes the boot skate backwards relative to the ramp.
+    // Tazz uses the faster 4471. His planted ankle moves about 4.8 units
+    // per tick, close to the original local-stage walk speed of five.
+    if (e.followsRamp()) e.stride = e.walk==tazzWalk ? 4.8f : 3.f;
     const float start = e.revengeIntro() ? runStart : rampStart;
     e.aisleTicks = std::lround((start-apron) / e.stride);
     if (e.ddp && !motion(ddpRing).empty()) e.finale = ddpRing;
@@ -156,17 +168,39 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, unsigned duration) {
     if (tick < approachTicks) {
         write16(r, o+pose, walk);
         write16(r, o+poseFrame, tick % 39);
-    } else if (poseTick < duration) {
-        write16(r, o+pose, ddpStage);
-        write16(r, o+poseFrame, poseTick);
     } else {
-        write16(r, o+pose, 0x2dde); // neutral breathing cycle
-        write16(r, o+poseFrame, (poseTick-duration) % 39);
+        write16(r, o+pose, ddpStage);
+        write16(r, o+poseFrame, std::min(poseTick, duration-1));
     }
     // Front-on reveal, tighten on the approach, then open up for both arms.
     const float opening = 1 - ease((approach - 38.f) / 112.f);
     const float tight = ease(approach / float(approachTicks)) * (1 - ease(poseTick / 52.f));
     shot(r, 0, 138, z - (640 + 135*opening - 310*tight), 114 + 62*opening + 18*tight, z);
+}
+
+// The four cross-sections of RAW mesh 0x576 in arena space.
+float floorY(float z) {
+    if (z <= 1520) return 0;
+    if (z <= 1780) return (z - 1520) * 50 / 260;
+    if (z <= 2050) return 50 + (z - 1780) * 60 / 270;
+    return std::min(160.f, 110 + (z - 2050) * 50 / 260);
+}
+
+// Last solved ankles, in the local coordinates of the solo entrance actor.
+// Use the lower boot relative to the surface under it. Smooth and bound the
+// correction so uninitialised tracks, turns and the slide cannot lift the rig.
+float bootOffset(const uint8_t* r, Entrance& e, float z) {
+    float clearance = 100.f;
+    for (unsigned j : {8u, 15u}) {
+        const unsigned xyz = 0xa1130 + jointStride*j + 12;
+        const float y = std::bit_cast<float>(word(r, xyz+4));
+        const float depth = std::bit_cast<float>(word(r, xyz+8));
+        if (y >= 6 && y < 35 && std::abs(depth) < 65)
+            clearance = std::min(clearance, y - 12.f + floorY(z) - floorY(z+depth));
+    }
+    const float target = clearance < 30 ? std::clamp(-clearance, -6.f, 3.f) : 0.f;
+    e.groundOffset = std::lerp(e.groundOffset, target, .35f);
+    return e.groundOffset * ease((z-apron)/45.f);
 }
 
 void aisleShot(uint8_t* r, float y, float z, bool running) {
@@ -234,9 +268,35 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             if (e.id == kane && duration == 125) write32(r, introDuration, 170);
         }
     }
+    // The US script owns both the sound and the original light flash at
+    // tick 90. Hold it one tick before the event, then let it run once.
+    // Only a running local clip opts into the replacement edit. If a file
+    // is missing or cannot decode, the stock movie and timing still work.
+    if (phase==3 && e.phase==3 && e.id==kane && !e.nitro && e.venue==raw &&
+        !word(r, multiActor) && !word(r, transition) && !megamix::pyro::stockOnly()) {
+        const int heard = megamix::media::clockTick();
+        const auto clock = word(r, phaseTicks);
+        if (!e.timed && heard>=0 && clock<=90) e.timed=true;
+        if (e.timed && !e.fired) {
+            const bool show = heard>=60 && heard<240 && megamix::media::movieReady();
+            if (show!=e.fullscreen) {
+                megamix::media::select("kane",show,true);
+                e.fullscreen=show;
+                std::fprintf(stderr, "[megamix] Kane %s at audio tick %d\n",show?"video":"stage",heard);
+            }
+            if (clock==89 || clock==90) {
+                // A stalled audio device must never trap the player here.
+                if (heard>=360 || e.tick>=420) {
+                    write32(r,phaseTicks,90);
+                    e.fired=true;
+                    std::fprintf(stderr, "[megamix] Kane fire at audio tick %d\n",heard);
+                } else write32(r,phaseTicks,88);
+            }
+        }
+    }
     // Nitro has no screen. Go to the video's native completion tick for
     // every entrant, including an opponent using a stock No Mercy profile.
-    if (phase == 4 && (e.ddp || e.nitro)) write32(r, phaseTicks, 210);
+    if (phase == 4 && (e.ddp || e.nitro || e.timed)) write32(r, phaseTicks, 210);
     if (phase == 5 && e.venue == raw && !word(r, multiActor)) {
         const unsigned o = actor(r);
         const unsigned mode = word(r, stageMode);
@@ -256,7 +316,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
                 // The stock solo script can jump ahead to 256 as soon as
                 // walking starts. Latch the end of its lower third once.
                 if (clock >= 335) e.titleDone = true;
-                if (e.tick >= approachTicks + e.stageDuration + recoveryTicks) ringView(r, ctx, e, o);
+                if (e.tick >= approachTicks + e.stageDuration) ringView(r, ctx, e, o);
                 else if (e.titleDone) write32(r, phaseTicks, 256);
             } else if (mode == 8 && clock >= 286) ringView(r, ctx, e, o);
         }
@@ -280,6 +340,10 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.phase = phase;
         e.tick = 0;
     }
+    const bool slideCut = phase==6 && e.tick+slideTicks+ringWalkTicks==e.aisleTicks;
+    const bool poseCut = phase==7 && e.tick==40 && e.nitro && e.finale==ddpRing;
+    if ((!e.tick && phase>=5) || slideCut || poseCut)
+        ++megamix::layers::cutSerial;
     nm_megamix_entrance(r, player, e.id, phase, e.tick++, e.venue, ctx);
 }
 
@@ -343,14 +407,14 @@ extern "C" void nm_walk_draw(uint8_t* r) {
                 }
                 vec(r, o+0x254, 0, 90, 140 - f*4.f);
                 write16(r, o+pose, e.walk);
-                write16(r, o+poseFrame, f);
+                write16(r, o+poseFrame, e.walk==tazzWalk ? f%32 : f);
                 shot(r, 380, 360, -102, 185, 130 - f*3.7f);
             }
             return;
         }
         const float z = (e.revengeIntro() ? runStart : rampStart) - e.stride*tick;
-        const float y = e.nitro ? 0.f : std::clamp((z-1520)*160.f/790, 0.f, 160.f);
-        vec(r, o+0x254, 0, y, z);
+        const float y = e.nitro ? 0.f : floorY(z);
+        vec(r, o+0x254, 0, y + (e.followsRamp() ? bootOffset(r,e,z) : 0), z);
         write16(r, o+pose, e.revengeIntro() ? run : e.walk);
         if (e.revengeIntro()) write16(r, o+poseFrame, tick % runCycle);
         aisleShot(r, y, z, e.revengeIntro());

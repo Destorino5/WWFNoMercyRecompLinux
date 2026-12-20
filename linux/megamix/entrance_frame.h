@@ -8,6 +8,9 @@ namespace megamix::layers {
 // VI can point at the same buffer after the next backdrop has overwritten
 // it and before the ring and wrestlers have been drawn. Identify that one
 // submission, never the buffer alone. N64 colour addresses use 24 bits.
+// The pose sampler and renderer consume a cut independently. Do not blend
+// through a change of coordinate system or rely on camera-distance heuristics.
+inline std::atomic<unsigned> cutSerial{0};
 inline std::atomic_bool entrance{false};
 inline std::atomic<uint64_t> backdrop{0};
 

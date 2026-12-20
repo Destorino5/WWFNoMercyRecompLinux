@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include "megamix/pyro.h"
+#include "megamix/media.h"
+#include "megamix/entrance_frame.h"
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
@@ -39,6 +41,16 @@ void update(unsigned state) {
 }
 }
 
+namespace megamix::media {
+int audio=-1;
+bool visible=false;
+int clockTick() {return audio;}
+bool movieReady() {return audio>=0;}
+void select(std::string_view clip,bool show,bool stage,bool) {
+    assert(clip=="kane" && stage);
+    visible=show;
+}
+}
 namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
 bool isNitro() { return useNitro; }
@@ -61,7 +73,7 @@ void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36);
+    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80012B24(uint8_t*, recomp_context*) { ++drained; }
@@ -92,7 +104,7 @@ int main() {
     unsigned slides = 0;
     unsigned mat = 0;
     bool drop = false;
-    for (int i=0; i<850 && !readWord(0xa10d4); ++i) {
+    for (int i=0; i<1000 && !readWord(0xa10d4); ++i) {
         update(5);
         if (anim() == 0x2e4d) {
             ++slides;
@@ -178,6 +190,26 @@ int main() {
     assert(readWord(0x133c30) == (megamix::pyro::extended() ? 375 : 345));
     update(29);
 
+    // Tazz has a faster 32-tick gait. His forward boot should draw the
+    // body down on a slope. A corrupt pose must never throw it off the ramp.
+    set(actor+0x2f4, 0x44710000);
+    set(0x9ed18, 286);
+    set(0x1066dc, 8);
+    for (unsigned j : {8u,15u}) {
+        set(0xa1130+j*0x7c+16, std::bit_cast<uint32_t>(13.f));
+        set(0xa1130+j*0x7c+20, std::bit_cast<uint32_t>(-20.f));
+    }
+    update(5);
+    assert(phase==6 && anim()==0x4471);
+    const float height=position(actor+0x258);
+    assert(height<121.5f && height>115.f);
+    set(0xa1130+8*0x7c+16, 0x7fc00000);
+    update(5);
+    assert(std::abs(position(actor+0x25c)-2105.2f)<.01f);
+    assert(std::abs(position(actor+0x258)-height)<3.f);
+    update(29);
+    set(actor+0x2f4, 0);
+
     useNitro = ddp = true;
     finale[3] = 126;
     set(0x9ed18, 0);
@@ -208,6 +240,7 @@ int main() {
             if (i >= 279) assert(readWord(0x9ed18) == 256 && !readWord(0x106260));
             lastDepth = z;
         } else if (phase == 6 && anim() == 0x4473) {
+            assert(i == 347 + int(runs));
             assert(!position(actor+0x258));
             assert(frame == runs % 18);
             assert(!runs ? z == lastDepth+2300 : lastDepth-z == 12);
@@ -221,6 +254,25 @@ int main() {
     assert(approach == 200 && diamonds == 147 && runs == 108);
     assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
     update(29);
+
+    if (!megamix::pyro::stockOnly()) {
+        ddp = useNitro = false;
+        set(0xa4038, 4);
+        set(0xa10d4, 0);
+        set(0x133c30, 125);
+        for (int i=0; i<=365; ++i) {
+            megamix::media::audio=i;
+            set(0x9ed18,i ? readWord(0x9ed18)+1 : 0);
+            update(3);
+            assert(megamix::media::visible==(i>=60 && i<240));
+            if (i<360) assert(readWord(0x9ed18)<90);
+            else assert(readWord(0x9ed18)==unsigned(i-270));
+        }
+        update(4);
+        assert(readWord(0x9ed18)==210);
+        update(29);
+        useNitro=true;
+    }
 
     // The opponent on Nitro also skips the video and uses the flat aisle.
     ddp = false;

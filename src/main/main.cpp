@@ -47,6 +47,9 @@
 #ifdef __linux__
 #include "megamix/registry.h"
 #include "megamix/media.h"
+#include "megamix/display.h"
+#include "megamix/exhibition.h"
+namespace recompui::config { void sync_launch_graphics(); }
 #endif
 #include "icon_bytes.h"
 #include "logo_bytes.h"
@@ -728,6 +731,9 @@ static void mod_set_movement_rotation(uint8_t* rdram, recomp_context* ctx) {
 
 static bool get_n64_input_for_mods(int controller_num, uint16_t* buttons, float* x, float* y) {
     const bool ok = recompinput::profiles::get_n64_input(controller_num, buttons, x, y);
+#ifdef __linux__
+    if (ok && buttons) megamix::exhibition::filter(controller_num,*buttons);
+#endif
     const float rotation = mod_movement_rotation.load();
     if (!ok || rotation == 0.0f) {
         return ok;
@@ -1165,7 +1171,7 @@ int main(int argc, char** argv) {
     bool print_config_dir = false;
     std::filesystem::path revenge_rom;
     megamix::Card card{};
-    bool exhibition = false;
+    bool exhibition = false, menus = false;
 #endif
     bool show_console = false;
     bool dump_textures = false;
@@ -1197,8 +1203,11 @@ int main(int argc, char** argv) {
             revenge_rom = std::filesystem::absolute(argv[i]);
         }
         else if (strcmp(argv[i], "--megamix") == 0) {
-            if (++i == argc || !megamix::parse(argv[i], card)) {
-                fprintf(stderr, "Choose raw, nitro or two different wrestlers and a venue (e.g. ddp,tazz,raw).\n");
+            if (++i < argc && std::string_view(argv[i])=="exhibition") {
+                menus=true;
+                card=megamix::nitro;
+            } else if (i==argc || !megamix::parse(argv[i], card)) {
+                fprintf(stderr, "Choose exhibition, raw, nitro or two different wrestlers and a venue (e.g. ddp,rock,raw).\n");
                 return 2;
             }
             exhibition = true;
@@ -1216,8 +1225,8 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--help") == 0) {
 #ifdef __linux__
             puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics] [--native-60]\n"
-                 "  --megamix CARD    Play raw (Tazz vs Kane), nitro (DDP vs Kane) or P1,CPU,venue.\n"
-                 "                    Use tazz, kane or ddp, with raw or nitro. Example: ddp,tazz,raw.\n"
+                 "  --megamix CARD    Play exhibition, raw, nitro or P1,CPU,venue.\n"
+                 "                    Use roster names with raw or nitro. Example: rock,ddp,nitro.\n"
                  "  --revenge PATH    Import WCW/nWo Revenge USA (.zip/.z64/.v64/.n64) locally.\n"
                  "  --native-60       Start older profiles at 60 (Smooth), Interpolation Off. New settings take priority.\n"
                  "  --config-dir      Print the active profile folder and exit without changes.\n"
@@ -1523,6 +1532,9 @@ int main(int argc, char** argv) {
     // tab doesn't exist, set_tab is a no-op and the config UI opens on General instead.
     recompui::config::create_mods_tab();
     recompui::config::finalize();
+#ifdef __linux__
+    recompui::config::sync_launch_graphics();
+#endif
 
     // ROM intake. Default: the recompui launcher menu — first run shows "Load ROM" (nfd
     // file dialog, validated against the registered hash, then stored/remembered in the
@@ -1547,6 +1559,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "This exhibition needs WCW/nWo Revenge USA. Add --revenge PATH.\n");
         return 1;
     }
+    if (menus) megamix::openExhibition();
     megamix::media::init(app_folder / "megamix" / "media");
 #endif
     if (!autoboot) {
@@ -1566,11 +1579,11 @@ int main(int argc, char** argv) {
             auto context = recompui::get_current_context();
             recompui::Image* logo = context.create_element<recompui::Image>(menu, logo_src);
             logo->set_position(recompui::Position::Absolute);
-            logo->set_top(25.0f, recompui::Unit::Percent);
+            logo->set_top(14.0f, recompui::Unit::Percent);
             logo->set_left(50.0f, recompui::Unit::Percent);
             logo->set_translate_2D(-50.0f, -50.0f, recompui::Unit::Percent);
-            logo->set_width(520.0f);
-            logo->set_height(520.0f * 497.0f / 1200.0f);  // icons/logo.png aspect
+            logo->set_width(430.0f);
+            logo->set_height(430.0f * 497.0f / 1200.0f);  // icons/logo.png aspect
 
             auto* game_options_menu = menu->init_game_options_menu(
                 supported_games[0].game_id,
@@ -1581,9 +1594,10 @@ int main(int argc, char** argv) {
             game_options_menu->add_start_game_or_load_rom_option();
 #ifdef __linux__
             // Keep the regular start button and conversion picker independent.
-            auto launch_card = [](megamix::Card card) {
+            auto launch_card = [](megamix::Card card, bool menus = false) {
                 const auto profile = recomp::get_config_path();
-                const auto start = [] {
+                const auto start = [menus] {
+                    if (menus) megamix::openExhibition();
                     recompui::update_game_mod_id("wwfnomercy");
                     recomp::start_game(u8"wwf.nomercy.us", {});
                     recompui::hide_all_contexts();
@@ -1606,7 +1620,9 @@ int main(int argc, char** argv) {
                     start();
                 });
             };
-            game_options_menu->set_bottom(12.0f, recompui::Unit::Percent);
+            game_options_menu->set_bottom(10.0f, recompui::Unit::Percent);
+            game_options_menu->add_option("Megamix Exhibition", [launch_card] { launch_card(megamix::nitro, true); });
+            game_options_menu->add_option("Entrances", [] { megamix::display::openLibrary = true; });
             game_options_menu->add_option("RAW  /  Tazz vs Kane", [launch_card] { launch_card(megamix::raw); });
             game_options_menu->add_option("Nitro  /  DDP vs Kane", [launch_card] { launch_card(megamix::nitro); });
 #endif

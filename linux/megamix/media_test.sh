@@ -10,6 +10,7 @@ ffmpeg -hide_banner -nostdin -loglevel error -f lavfi -i "testsrc2=size=320x240:
     -f lavfi -i sine=f=220:sample_rate=48000 -t 4 -threads 2 -c:v mpeg4 -c:a aac "$dir/tazz.mp4"
 ffmpeg -hide_banner -nostdin -loglevel error -f lavfi -i "color=c=red:size=640x360:rate=30" \
     -t 2 -c:v libvpx-vp9 -threads 2 "$dir/kane.webm"
+ffmpeg -nostdin -loglevel error -i "$dir/tazz.mp4" -vn "$dir/override.wav"
 cp "$dir/tazz.mp4" "$dir/QxuVYgf5Trk.mp4"
 ffmpeg -hide_banner -nostdin -loglevel error -f lavfi -i sine=f=220:sample_rate=48000 \
     -t 0.002 "$dir/incomplete/tazz.wav"
@@ -22,8 +23,10 @@ trap '' TERM
 exec /bin/sleep 15
 EOF
 chmod +x "$dir/fake/ffmpeg"
-"${CXX:-c++}" -std=c++20 -pthread -Wall -Wextra -Werror -O2 media.cpp media_test.cpp -o "$work/test"
+"${CXX:-c++}" -std=c++20 -pthread -Wall -Wextra -Werror -O2 -I../../lib/N64ModernRuntime/thirdparty media.cpp library.cpp media_test.cpp -o "$work/test"
 "$work/test" "$dir"
+"${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -O2 -I../../lib/N64ModernRuntime/thirdparty library.cpp library_test.cpp -o "$work/library"
+"$work/library" "$work/library-profile"
 
 # Exercise the installer with generated sources, never the remote endpoints.
 python3 -B media_import.py tazz --file "$dir/tazz.mp4" --profile "$work/profile"

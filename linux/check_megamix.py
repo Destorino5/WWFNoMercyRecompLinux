@@ -11,6 +11,15 @@ import tempfile
 
 from build import BUILD, check_rom
 
+CARDS = {
+    "raw": (0, "00000000"),
+    "nitro": (1, "564e0001"),
+    "kane,ddp,raw": (2, "00000000"),
+    "ddp,rock,raw": (1, "00000000"),
+    "rock,ddp,nitro": (2, "564e0001"),
+    "rock,kane,nitro": (0, "564e0001"),
+}
+
 
 def require(condition, message):
     if not condition:
@@ -88,8 +97,7 @@ def run(args):
             presses.write_text("".join(f"{sec} 1 a 250\n" for sec in range(5, args.seconds - 4)))
             env.update(WCW_VPADS="1", WCW_VPADS_SCRIPT=str(presses))
 
-        for card, guest, venue in (("raw", 0, "00000000"), ("nitro", 1, "564e0001"),
-                                   ("kane,ddp,raw", 2, "00000000")):
+        for card, (guest, venue) in CARDS.items():
             if args.only and args.only != card:
                 continue
             (profile / "graphics.json").write_text(json.dumps({
@@ -102,7 +110,7 @@ def run(args):
                 "crt_beam_option": "Off", "crt_colors_option": "USA", "crt_filter_option": "Off",
                 "crt_signal_option": "Composite"}))
             params = ["--megamix", card]
-            if guest and not donor.exists():
+            if (guest or venue!="00000000") and not donor.exists():
                 params += ["--revenge", source]
             log = launch(*params)
             require("recomp::start returned" in log and "Validation Error" not in log, "Unclean shutdown")
@@ -132,8 +140,15 @@ def run(args):
                 require(m and m[1] == m[2] and int(m[1]) >= 111, f"{card}: DDP actions missing")
                 require(donor.stat().st_size == 16 << 20, "Missing donor")
                 require(donor.read_bytes()[:4] == bytes.fromhex("80371240"), "Wrong byte order")
-            else:
+                require(f"DDP P{3-guest} " not in log, "DDP actions leaked onto the opponent")
+            elif venue=="00000000":
                 require(not donor.exists() and "DDP imported" not in log, "RAW needed a donor")
+            else:
+                require("DDP P" not in log, "Unexpected guest on a stock card")
+            if "rock" in card:
+                slot = 1 if card.startswith("rock,") else 2
+                require(f"Entrance P{slot} id=00000001 phase=3 venue={venue} clip=rock" in log,
+                        "Rock entrance identity lost")
             require((saves / "aki-megamix" / original.name).is_file(), "No separate exhibition save")
             print(card, "passed", "with both entrances" if args.full else "with skipped entrances")
         require(hashlib.sha256(source.read_bytes()).digest() == initial, "Source changed")
@@ -144,7 +159,7 @@ if __name__ == "__main__":
     parser.add_argument("nomercy", type=Path)
     parser.add_argument("revenge", type=Path)
     parser.add_argument("--binary", type=Path, default=BUILD / "NoMercyRecompiled")
-    parser.add_argument("--only", choices=["raw", "nitro", "kane,ddp,raw"])
+    parser.add_argument("--only", choices=CARDS)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--full", action="store_true", help="Watch both entrances instead of pressing A")
     parser.add_argument("--measure", action="store_true",

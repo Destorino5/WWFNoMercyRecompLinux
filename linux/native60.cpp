@@ -3,6 +3,8 @@
 // and before the normal submission. Never advance inputs, AI, hit detection, RNG or audio here.
 #include "native60.h"
 #include "native60_timing.h"
+#include "megamix/display.h"
+#include "megamix/entrance_frame.h"
 #include "smooth_schedule.h"
 
 #include <array>
@@ -211,6 +213,10 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     // Only the match overlay stores pause in s6. Reject camera cuts and
     // never interpolate through a paused frame or venue transition.
     const bool paused = !entrance && ctx->r22 != 0;
+    static unsigned lastCut = 0;
+    const auto cut = megamix::layers::cutSerial.load();
+    if (entrance && lastCut!=cut) haveHistory=false;
+    lastCut=cut;
     const bool continuous = haveHistory && current.venue == previous.venue &&
         std::abs(previous.vp[15] - current.vp[15]) < 120.f &&
         std::abs(previous.vp[3] - current.vp[3]) < .18f &&
@@ -308,6 +314,7 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
 void nm_draw_entrance_half_tick(uint8_t* ram, const recomp_context* ctx) {
     if (!entrancePhase) return;
     draw_sample(ram, ctx, true);
+    megamix::display::sample(submittedExtra);
     if (logFrames) {
         std::fprintf(stderr, "[entrance60] %u %u %08x %08x\n", entrancePhase,
                      submittedExtra ? 1u : 2u, midHash, pose_hash(ram));
@@ -328,6 +335,7 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
 
 void nm_frame_submitted(const uint8_t* ram) {
     ++ticks;
+    megamix::display::sample(submittedExtra);
     if (!logFrames) return;
     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start);
     const uint32_t full = pose_hash(ram);

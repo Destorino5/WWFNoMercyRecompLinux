@@ -19,8 +19,8 @@ movie is present, no entrance video should appear in this venue.
 The exhibition registry gives Nitro venue ID `0x564e0001`. The executable
 routes it through the existing RAW match layout. This keeps the collision,
 ring rules, cameras and entrance path usable without indexing fixed-size
-ROM tables with a new value. The standard arena picker and save format stay
-unchanged. The exhibition selector is currently the way to select Nitro.
+ROM tables with a new value. Use the WCW page on Arena in Megamix Exhibition or the direct shortcut.
+The stock arena table and save format stay unchanged.
 
 The build runs `nitro_patch.py` on temporary copies of generated functions.
 The script checks its target addresses, accepts an identical second run and

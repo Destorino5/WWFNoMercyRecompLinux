@@ -1,14 +1,18 @@
---- a/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
-+++ b/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
-@@ -10,4 +10,7 @@
+--- a/lib/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/lib/RecompFrontend/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -9,6 +9,10 @@
+ #include "render/rt64_crt_filter.h"
  #include "render/rt64_hdr_output.h"
  #include "render/rt64_wcw_raytracer.h"
 +#include "vulkan_rt.h"
 +#include "native60_timing.h"
++#include "megamix/display.h"
 +#include "frame_rate_config.h"
  #include "render/rt64_wcw_texture_edges.h"
 
-@@ -109,4 +112,12 @@
+ #include <algorithm>
+@@ -108,6 +112,14 @@
+             {RayTracingOption::On, "On", "On"},
          };
 
 +        static const std::string rt_updates_id = "rt_updates";
@@ -21,7 +25,9 @@
 +
          static EnumOptionVector ray_tracing_quality_options = {
              {RayTracingQuality::Performance, "Performance", "Performance"},
-@@ -187,31 +198,13 @@
+             {RayTracingQuality::Balanced, "Balanced", "Balanced"},
+@@ -186,33 +198,15 @@
+             {ultramodern::renderer::Antialiasing::MSAA8X, "MSAA8X", "8X"},
          };
 
 -        static EnumOptionVector refresh_rate_options = {
@@ -62,7 +68,9 @@
 +        };
 
          static EnumOptionVector hpfb_options = {
-@@ -281,16 +274,4 @@
+             {ultramodern::renderer::HighPrecisionFramebuffer::Auto, "Auto"},
+@@ -280,18 +274,6 @@
+         static void determine_downsampling_display(ultramodern::renderer::Resolution res_option, OptionChangeContext change_context) {
              DownsamplingOption ds_opt = get_graphics_enum_value<DownsamplingOption>(graphics::options::ds_option, change_context);
              get_graphics_config().update_option_enum_details(graphics::options::ds_option, get_downsampling_details(res_option, ds_opt));
 -        }
@@ -79,7 +87,9 @@
 -                "<recomp-color primary>Detected display refresh rate: " + std::to_string(refresh_rate) + "hz</recomp-color>";
          }
 
-@@ -368,8 +349,8 @@
+         // [wcw] WCW_SETTINGS_STRESS=<ms>: test harness for crashes on applying settings. Every <ms> it switches the
+@@ -367,10 +349,10 @@
+         // The options a preset sets.
          static const std::vector<std::string> &preset_option_ids() {
              static const std::vector<std::string> ids = {
 -                graphics::options::ar_option, graphics::options::rr_option, graphics::options::msaa_option,
@@ -90,7 +100,9 @@
 -                graphics::options::hdr_option, graphics::options::hdr_picture,
              };
              return ids;
-@@ -393,11 +374,29 @@
+         }
+@@ -392,13 +374,31 @@
+             settings.crt_signal = get_graphics_enum_value<CrtSignalOption>(graphics::options::crt_signal_option, change_context);
              settings.rt = get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option, change_context);
              settings.rt_quality = get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option, change_context);
 -            settings.hdr = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option, change_context);
@@ -123,13 +135,17 @@
 +        // Sub-options of something the preset turns off (CRT signal, RT quality) keep the player's choice.
          static void stage_preset(presets::Preset preset) {
              const presets::Limits limits = preset_limits();
-@@ -412,4 +411,5 @@
+             const std::optional<presets::Settings> settings = presets::settings_for(preset, limits);
+@@ -411,6 +411,7 @@
+             config.update_option_value(graphics::options::ar_option, static_cast<uint32_t>(settings->aspect_ratio));
              if (limits.smooth_rate > 0) {
                  config.update_option_value(graphics::options::rr_option, static_cast<uint32_t>(settings->framerate));
 +                config.update_option_value(nomercy::interpolationKey, static_cast<uint32_t>(nomercy::Interpolation::Off));
              }
              config.update_option_value(graphics::options::msaa_option, static_cast<uint32_t>(settings->msaa));
-@@ -421,8 +421,4 @@
+             config.update_option_value(graphics::options::crt_filter_option, static_cast<uint32_t>(settings->crt));
+@@ -420,10 +421,6 @@
+             config.update_option_value(graphics::options::rt_option, static_cast<uint32_t>(settings->rt));
              if (settings->rt == RayTracingOption::On) {
                  config.update_option_value(graphics::options::rt_quality_option, static_cast<uint32_t>(settings->rt_quality));
 -            }
@@ -138,21 +154,27 @@
 -                config.update_option_value(graphics::options::hdr_picture, static_cast<uint32_t>(settings->hdr_picture));
              }
              syncing_preset = false;
-@@ -437,5 +433,5 @@
+         }
+@@ -436,7 +433,7 @@
+                 return;
              }
 
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Temporary), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Temporary);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset, OptionChangeContext::Temporary)) {
                  syncing_preset = true;
-@@ -448,5 +444,5 @@
+                 get_graphics_config().update_option_value(graphics::options::preset, static_cast<uint32_t>(matched));
+@@ -447,7 +444,7 @@
+         // On load the saved preset is set to what the saved options match (a config from before presets has none, and
          // the file can be edited by hand), through the same set/apply calls as the fullscreen toggle.
          static void reconcile_saved_preset() {
 -            const presets::Preset matched = presets::matching_preset(preset_settings(OptionChangeContext::Permanent), preset_limits());
 +            const presets::Preset matched = rendering_preset(OptionChangeContext::Permanent);
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
                  syncing_preset = true;
-@@ -468,9 +464,14 @@
+                 get_graphics_config().set_option_value(graphics::options::preset, static_cast<uint32_t>(matched));
+@@ -467,11 +464,17 @@
+             new_config.msaa_option = get_graphics_enum_value<ultramodern::renderer::Antialiasing>(graphics::options::msaa_option);
              new_config.rr_option = get_graphics_enum_value<ultramodern::renderer::RefreshRate>(graphics::options::rr_option);
              new_config.hpfb_option = get_graphics_enum_value<ultramodern::renderer::HighPrecisionFramebuffer>(graphics::options::hpfb_option);
 -            new_config.rr_manual_value = get_graphics_number_value<int>(graphics::options::rr_manual_value);
@@ -166,20 +188,25 @@
 +                get_graphics_enum_value<nomercy::Interpolation>(nomercy::interpolationKey)
 +            };
 +            nomercy::smoothRequested.store(rate.smooth);
++            megamix::display::doubled = rate.interpolation == nomercy::Interpolation::Double;
 +            new_config.rr_option = rate.target() == 30 ? RefreshRate::Original : RefreshRate::Manual;
 +            new_config.rr_manual_value = rate.target();
 +            std::fprintf(stderr, "[linux graphics] base=%u interpolation=%s target=%u\n",
 +                rate.base(), rate.interpolation == nomercy::Interpolation::Double ? "2X" : "Off", rate.target());
 
              // [wcw] How many times the output size the game renders at: Downsampling Quality at Original and
-@@ -485,4 +486,6 @@
+             // Original 2x, Supersampling at Auto (graphics_rules.h).
+@@ -484,6 +487,8 @@
+             RT64::WcwTextureEdges::setSmooth(get_graphics_enum_value<TextureEdgesOption>(graphics::options::texture_edges_option) == TextureEdgesOption::Smooth);
 
              // [wcw rt] Takes effect on the next frame (no renderer restart needed).
 +            RT64::setVulkanSampling(get_graphics_enum_value<RT64::RtUpdates>(rt_updates_id),
 +                rate.target());
              RT64::WcwRaytracer::setUserSettings(
                  get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option) == RayTracingOption::On,
-@@ -507,4 +510,15 @@
+                 uint32_t(get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option)));
+@@ -506,6 +511,17 @@
+
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
 +            // Called after RT64 creates the Vulkan device and its renderer.
@@ -195,7 +222,9 @@
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
-@@ -532,6 +546,6 @@
+                 config.update_option_enum_details(
+@@ -531,8 +547,8 @@
+
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
 -            "Outputs in HDR on displays with Windows HDR turned on. Recommended with the CRT filter: it uses the display's extra "
@@ -204,7 +233,9 @@
 +            "Graphics presets keep your HDR choice."
              "<br />"
              "<br />"
-@@ -627,11 +641,22 @@
+             "<recomp-color primary>Takes effect after restarting the game.</recomp-color>";
+@@ -626,28 +642,36 @@
+         }
 
          void graphics::update_hdr_status(bool requested, bool active) {
 +            // This reflects the live swap chain, which can differ from the saved option until restart.
@@ -230,8 +261,14 @@
 +                    "Enable HDR in your compositor and restart the game.";
              }
 
-@@ -641,12 +666,5 @@
+             get_graphics_config().update_option_description(graphics::options::hdr_option, hdr_description + status);
+             update_hdr_picture_readout();
+         }
 
++        // Publish the saved base and multiplier together after all tabs finish
++        // initialising. Even a newly-created profile takes this path.
++        void sync_launch_graphics() { apply_graphics_config(); }
++
          void graphics::update_refresh_rate(uint32_t refresh_rate) {
 -            recomp::config::Config& config = get_graphics_config();
              preset_display_rate = refresh_rate;
@@ -243,7 +280,9 @@
 -            }
          }
 
-@@ -692,10 +710,10 @@
+         void graphics::toggle_fullscreen() {
+@@ -691,12 +715,12 @@
+                 "<br />"
                  "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
                  "<br />"
 -                "<recomp-color primary>Max</recomp-color>: Ultra ray tracing, HDR, smooth motion."
@@ -256,7 +295,9 @@
 +                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
                  preset_options,
                  presets::Preset::Enhanced
-@@ -818,46 +836,31 @@
+             );
+@@ -817,48 +841,33 @@
+                 wm_default()
              );
 
 -            // [wcw hfr] Framerate: games that declare frame interpolation (programconfig::set_frame_interpolation)
@@ -271,7 +312,7 @@
 +                "<recomp-color primary>30 (Original)</recomp-color> draws a match 30 times per second."
 +                "<br /><br /><recomp-color primary>60 (Smooth)</recomp-color> calculates a halfway pose from joint angles, hips and camera movement, "
 +                "then draws the match again. The old 60 FPS mode filled the gap in the renderer after the game had built each scene."
-+                "<br /><br />Controls, AI and match timing stay at 30 Hz. Menus and entrances use renderer interpolation for smoother motion.",
++                "<br /><br />Controls, AI and match timing stay at 30 Hz. Solo RAW and Nitro entrances also sample extra poses. Menus use renderer interpolation.",
                  framerate_options,
                  enhanced.framerate
              );
@@ -324,21 +365,27 @@
 +            });
 
              config.add_enum_option(
-@@ -964,5 +967,5 @@
+                 graphics::options::msaa_option,
+@@ -963,7 +972,7 @@
+
              config.add_enum_option(
                  graphics::options::hdr_option,
 -                "HDR (Experimental)",
 +                "HDR output (restart required)",
                  hdr_description,
                  hdr_options,
-@@ -1015,5 +1018,5 @@
+                 enhanced.hdr
+@@ -1014,7 +1023,7 @@
+                 "Adds ray-traced shadows from the arena lights and contact shadows, replacing the game's blob shadows."
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
 +                "<recomp-color primary>Requires Vulkan ray queries and acceleration structures.</recomp-color> Start with Balanced for softer shadows.",
                  ray_tracing_options,
                  enhanced.rt
-@@ -1027,6 +1030,5 @@
+             );
+@@ -1026,8 +1035,7 @@
+                 "<recomp-color primary>Balanced</recomp-color> traces at reduced resolution and adds soft ambient occlusion where surfaces meet "
                  "(under arms, between the legs, where wrestlers touch the mat). "
                  "<recomp-color primary>Quality</recomp-color> traces every pixel up to 1440p (at 4K, two thirds of the lines) for sharper shadows and deeper ambient occlusion. "
 -                "<recomp-color primary>Ultra</recomp-color> keeps Quality's look with twice the rays and traces every pixel at any resolution, for the cleanest result; "
@@ -346,7 +393,9 @@
 +                "<recomp-color primary>Ultra</recomp-color> traces every pixel at any resolution with the largest sample budget.",
                  ray_tracing_quality_options,
                  enhanced.rt_quality
-@@ -1039,4 +1041,16 @@
+             );
+@@ -1038,6 +1046,18 @@
+                     RayTracingOption::Off
                  );
              }
 +
@@ -363,3 +412,4 @@
 +            config.add_option_hidden_dependency(rt_updates_id, graphics::options::rt_option, RayTracingOption::Off);
 
              // An option has one change callback, so this registers them for both uses: the HDR Picture readout follows
+             // the choices that change it while the menu is open, and the preset follows the options it sets.

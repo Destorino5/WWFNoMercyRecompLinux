@@ -2,6 +2,8 @@
 // threads. A single clock advances when the game queues audio, so pausing the
 // game also pauses a silent film, and 30/60/120 Hz presentation stays in sync.
 #include "media.h"
+#include "library.h"
+#include "display.h"
 
 #include <algorithm>
 #include <array>
@@ -37,8 +39,7 @@ struct Stereo { int16_t l, r; };
 static_assert(sizeof(Stereo) == 4);
 
 struct Clip {
-    std::string_view name;
-    std::string_view reference;
+    std::string name;
     fs::path movie, soundtrack;
 };
 
@@ -58,7 +59,7 @@ struct Session {
 };
 
 // No shell, URLs, remote playlists or downloaded executables. Only local,
-// regular files in the player's media directory enter the decoder.
+// regular files selected in the local profile enter the decoder.
 class Decoder {
     pid_t pid = -1;
     int pipeFd = -1;
@@ -193,11 +194,7 @@ void readVideo(Session& s) {
 }
 
 struct Deck {
-    std::array<Clip, 3> clips{{
-        {"tazz", "XXgQaazs1ho", {}, {}},
-        {"kane", "F5oqkXd_-ks", {}, {}},
-        {"ddp",  "QxuVYgf5Trk", {}, {}}
-    }};
+    std::vector<Clip> clips;
     std::atomic<std::shared_ptr<Session>> current;
     std::mutex gate;
     std::condition_variable changed;
@@ -243,16 +240,6 @@ struct Deck {
     ~Deck() { stop(); }
 } player;
 
-fs::path pick(const fs::path& folder, const Clip& source, std::initializer_list<const char*> extensions) {
-    for (auto stem : {source.name, source.reference}) {
-        for (auto ext : extensions) {
-            auto option = folder / (std::string(stem) + ext);
-            std::error_code ec;
-            if (fs::is_regular_file(option, ec) && fs::file_size(option, ec) > 0 && !ec) return option;
-        }
-    }
-    return {};
-}
 } // namespace
 
 void init(const fs::path& directory) {
@@ -260,20 +247,28 @@ void init(const fs::path& directory) {
     std::error_code ec;
     auto folder = fs::absolute(directory, ec);
     if (ec) return;
-    bool available = false;
-    for (auto& clip : player.clips) {
-        clip.movie = pick(folder, clip, {".mp4", ".webm", ".mkv", ".m4v", ".mov", ".avi"});
-        clip.soundtrack = pick(folder, clip, {".flac", ".wav", ".ogg", ".opus", ".mp3", ".m4a", ".aac"});
+    player.clips.clear();
+    const auto settings = library::Settings::load(folder.parent_path());
+    display::diagnostics = settings.diagnostics || (std::getenv("NM_DIAGNOSTICS") && *std::getenv("NM_DIAGNOSTICS")=='1');
+    const auto paths = library::effective(folder,settings);
+    for (auto& entry : catalogue::entries) {
+        if (!entry.id) continue;
+        auto key=entry.key();
+        auto files=paths.at(key);
+        for (unsigned i=0;i<2;++i) {
+            if (!files[i].is_absolute() || library::type(files[i])!=i || !library::playable(files[i]))
+                files[i].clear();
+        }
+        if (files[0].empty() && files[1].empty()) continue;
+        Clip clip{entry.slug,files[0],files[1]};
         if (clip.soundtrack.empty()) clip.soundtrack = clip.movie;
-        // A previously installed DDP movie remains a valid theme source.
-        // Nitro has no video wall. Never start a video decoder for DDP.
-        if (clip.name == "ddp") clip.movie.clear();
-        if (clip.soundtrack.empty()) continue;
-        available = true;
+        // Old DDP installations used an MP4 as an audio-only theme.
+        if (clip.name == "ddp" && !settings.paths.contains(key)) clip.movie.clear();
+        player.clips.push_back(clip);
         std::fprintf(stderr, "[megamix] %s video=%s sound=%s\n", clip.name.data(),
                      clip.movie.filename().c_str(), clip.soundtrack.filename().c_str());
     }
-    if (available) {
+    if (!player.clips.empty()) {
         try {
             std::lock_guard guard(player.gate);
             player.stopping = false;
@@ -288,7 +283,7 @@ void init(const fs::path& directory) {
 
 void shutdown() { player.stop(); }
 
-void select(std::string_view name, bool fullscreen, bool titantron) {
+void select(std::string_view name, bool fullscreen, bool titantron, bool audioOnly) {
     std::lock_guard guard(player.gate);
     if (player.stopping) return;
     auto old = player.current.load();
@@ -301,7 +296,9 @@ void select(std::string_view name, bool fullscreen, bool titantron) {
     std::shared_ptr<Session> next;
     for (const auto& clip : player.clips) {
         if (clip.name == name && !clip.soundtrack.empty()) {
-            next = std::make_shared<Session>(clip);
+            Clip local=clip;
+            if (audioOnly) local.movie.clear();
+            next = std::make_shared<Session>(local);
             next->visible = fullscreen;
             next->titantron = titantron;
             break;
@@ -310,6 +307,17 @@ void select(std::string_view name, bool fullscreen, bool titantron) {
     if (old) old->cancelled = true;
     player.current.store(next);
     player.changed.notify_all();
+}
+
+int clockTick() {
+    auto s=player.current.load();
+    if (!s || !s->started.load()) return -1;
+    return static_cast<int>(s->pictureTarget.load());
+}
+
+bool movieReady() {
+    auto s=player.current.load();
+    return s && s->pictureCount.load();
 }
 
 void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t queued) {

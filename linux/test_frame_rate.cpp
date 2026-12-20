@@ -113,3 +113,21 @@ TEST_CASE("Smooth drops one extra pose if a single retrace catches up") {
     CHECK(!clock.take(time, false));
     CHECK(clock.take(time + clock.tick/2, false));
 }
+
+TEST_CASE("First load and subsequent loads agree for partial and numeric settings") {
+    using json = nlohmann::json;
+    for (auto base : {json{}, json(60), json("60"), json("Smooth"), json("Manual")}) {
+        json j={{"rr_option",base}};
+        nomercy::migrateFrameRate(j,false);
+        CHECK(j["rr_option"]=="Manual" && j["rr_interpolation"]=="Off");
+        const auto saved=j;
+        nomercy::migrateFrameRate(j,false);
+        CHECK(saved==j);
+    }
+    json original={{"graphics_preset","Authentic"}};
+    nomercy::migrateFrameRate(original,false);
+    CHECK(original["rr_option"]=="Original");
+    json doubled={{"rr_option",120}};
+    nomercy::migrateFrameRate(doubled,false);
+    CHECK(doubled["rr_option"]=="Manual" && doubled["rr_interpolation"]=="2X");
+}

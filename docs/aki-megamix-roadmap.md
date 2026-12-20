@@ -2,9 +2,22 @@
 
 The aim is a single wrestling game with a six-game roster, interchangeable arenas and a graphics switch you can press during a match. Keep No Mercy's controls and timing as the reference. A player who changes graphics during a grapple should see the same hold, at the same point in the animation, with the same result.
 
-The 30, 60 and 120 FPS options are on main. [Megamix Test 3](megamix-test-3.md) is an experimental two-match build. The plan below describes future work. In particular, Test 3 still uses the original art style.
+The 30, 60 and 120 FPS options are on main. [Megamix Test 4](megamix-test-4.md) adds a singles Exhibition picker and a launcher media library to the experimental branch. Classic graphics remain the baseline.
 
-## Order of work
+## Playtest schedule
+
+| Build | Scope | Acceptance checks |
+| --- | --- | --- |
+| Test 4 | Select DDP in **WCW 1998 1** and choose Nitro. Assign entrance video and music by edition. | Face The Rock on RAW and Nitro in both orders. Check names, moves, entrances, rematches, original saves, both Jericho mappings and frame rate after restart. |
+| Test 5 | Import the paired Revenge Diamond Cutter as an independent action. Add in-game button prompts for Steam Controller and Xbox. | Compare attack and fall, contact frame, impact, reversals, recovery and transition to a pin against the donor. Check controller diagrams and prompts after remapping, reconnecting and changing player slots. Exercise Steam Input's Gamepad layout and direct Xbox input. When Steam exposes an Xbox-style pad, provide a manual device-family choice. |
+| Test 6 | Modernise every distinct No Mercy entrance pyro preset before adding more wrestlers. Retain the original effects and IDs. | Enumerate the cartridge's preset and roster assignments, including alternate attires. Ship a checklist naming every wrestler to test and a creator setup for unused presets. Check sound and ignition against the original, RT off and on, skips, repeats and 60/120 pacing. |
+| Test 7 onward | Expand the playable Revenge roster in batches. Start with a second edition of a WWF wrestler and check independent media. | Preserve WCW 1998 1, allow more numbered stables and reserve separate nWo and Raven groups. Verify Chris Jericho (WCW 1998) and Chris Jericho (WWF 2000) together before scaling up. |
+
+After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
+
+## Longer-term engineering plan
+
+These work areas can span several test builds. The numbers below refer to work areas.
 
 | Step | What to build | What proves it works |
 | --- | --- | --- |
@@ -18,7 +31,7 @@ The 30, 60 and 120 FPS options are on main. [Megamix Test 3](megamix-test-3.md) 
 
 **4B. Switch styles mid-match** is an independent, lower-priority feature. Schedule it after the 4A pilot and its performance checks. It can run alongside roster work and never gates steps 5–7. Start by toggling from pause, then try a live binding at the bell, during a held grapple, under the ropes, on a camera cut and during a pin. Record the worst frame time and peak VRAM. Verify the same inputs, match time and collision results as 4A, even if a load fails.
 
-**My next milestone would be DDP vs The Rock.** The two must coexist in the same match. It is a much stronger test of identity, moves and save isolation than a second imported wrestler running in the same exhibition setup. Start the art pilot in parallel once the body and skeleton interfaces are stable.
+The Test 4 stress case is DDP vs The Rock because the game uses a temporary copy of The Rock as the starting rig for DDP. The art pilot can proceed separately once the body and skeleton interfaces are stable.
 
 ## Catalogue and save design
 

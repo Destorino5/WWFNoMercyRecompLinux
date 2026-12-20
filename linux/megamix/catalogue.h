@@ -1,0 +1,102 @@
+#pragma once
+#include "registry.h"
+#include <algorithm>
+#include <array>
+#include <string>
+
+namespace megamix::catalogue {
+// US Rev 1 identity table, 80047124. Each bit selects one of the four
+// attires. A named alternate has its own key even when the engine ID is shared.
+// Slugs are stable within an edition and never depend on the sort order.
+struct Entry {
+    unsigned id, attire;
+    const char *name, *slug, *aliases;
+    bool wcw = false;
+    std::string key() const { return (wcw ? "wcw-1998/" : "wwf-2000/") + std::string(slug); }
+    std::string label() const { return std::string(name) + (wcw ? " (WCW 1998)" : " (WWF 2000)"); }
+};
+inline constexpr Entry entries[]{
+    {0x0001, 0x0f, "The Rock", "rock", "rock|dwayne johnson"},
+    {0x0002, 0x0f, "Steve Austin", "steve-austin", "austin|stone cold|stone cold steve austin|scsa"},
+    {0x0003, 0x0f, "Undertaker", "undertaker", "the undertaker|taker"},
+    {0x0004, 0x0f, "Kane", "kane", ""},
+    {0x0005, 0x0f, "Steven Richards", "steven-richards", "stevie richards"},
+    {0x0006, 0x0f, "Mankind", "mankind", ""},
+    {0x0007, 0x0f, "Cactus Jack", "cactus-jack", ""},
+    {0x0008, 0x0f, "Mick Foley", "mick-foley", "foley"},
+    {0x0009, 0x0f, "Shawn Michaels", "shawn-michaels", "hbk"},
+    {0x0101, 0x0f, "Triple H", "triple-h", "hhh|hunter hearst helmsley"},
+    {0x0102, 0x0f, "X-Pac", "x-pac", "xpac"},
+    {0x0103, 0x0f, "Mr. Ass", "mr-ass", "billy gunn|mr ass"},
+    {0x0104, 0x0f, "Road Dogg", "road-dogg", "road dogg jesse james"},
+    {0x0201, 0x0f, "Chris Benoit", "chris-benoit", "benoit"},
+    {0x0202, 0x0f, "Dean Malenko", "dean-malenko", "malenko"},
+    {0x0203, 0x0f, "Perry Saturn", "perry-saturn", "saturn"},
+    {0x0204, 0x0f, "Eddie Guerrero", "eddie-guerrero", "guerrero"},
+    {0x0301, 0x0f, "Chris Jericho", "chris-jericho", "jericho|y2j"},
+    {0x0302, 0x0f, "Kurt Angle", "kurt-angle", "angle"},
+    {0x0303, 0x0f, "Tazz", "tazz", "taz"},
+    {0x0304, 0x0f, "Test", "test", ""},
+    {0x0305, 0x05, "Godfather", "godfather", "the godfather"},
+    {0x0305, 0x0a, "The Goodfather", "the-goodfather", ""},
+    {0x0306, 0x0f, "D'Lo Brown", "d-lo-brown", "dlo brown|dlo"},
+    {0x0307, 0x0f, "Val Venis", "val-venis", "venis"},
+    {0x0308, 0x0f, "Ken Shamrock", "ken-shamrock", "shamrock"},
+    {0x0401, 0x0f, "Rikishi", "rikishi", ""},
+    {0x0402, 0x0f, "Grand Master Sexay", "grand-master-sexay", "grandmaster sexay"},
+    {0x0403, 0x0f, "Scotty Too Hotty", "scotty-too-hotty", "scotty 2 hotty"},
+    {0x0404, 0x0f, "Edge", "edge", ""},
+    {0x0405, 0x0f, "Christian", "christian", ""},
+    {0x0406, 0x0f, "Matt Hardy", "matt-hardy", "matt"},
+    {0x0407, 0x0f, "Jeff Hardy", "jeff-hardy", "jeff"},
+    {0x0501, 0x0f, "Faarooq", "faarooq", "farooq"},
+    {0x0502, 0x0f, "Bradshaw", "bradshaw", "jbl"},
+    {0x0503, 0x0f, "D-Von Dudley", "d-von-dudley", "dvon dudley|d von"},
+    {0x0504, 0x0f, "Buh Buh Ray Dudley", "buh-buh-ray-dudley", "bubba ray dudley|bubba ray"},
+    {0x0505, 0x0f, "Hardcore Holly", "hardcore-holly", "bob holly"},
+    {0x0506, 0x0f, "Crash", "crash", "crash holly"},
+    {0x0507, 0x0f, "Big Boss Man", "big-boss-man", "boss man|bossman"},
+    {0x0508, 0x0f, "Albert", "albert", ""},
+    {0x0601, 0x0f, "Al Snow", "al-snow", ""},
+    {0x0602, 0x0f, "Steve Blackman", "steve-blackman", "blackman"},
+    {0x0603, 0x0f, "British Bulldog", "british-bulldog", "davey boy smith|bulldog"},
+    {0x0604, 0x0f, "Mark Henry", "mark-henry", "henry"},
+    {0x0605, 0x0f, "Viscera", "viscera", ""},
+    {0x0606, 0x0f, "Andre The Giant", "andre-the-giant", ""},
+    {0x0607, 0x0f, "Bull Buchanan", "bull-buchanan", "bull"},
+    {0x0608, 0x0f, "Essa Rios", "essa-rios", "essa"},
+    {0x0609, 0x05, "Taka Michinoku", "taka-michinoku", "taka"},
+    {0x0609, 0x0a, "Funaki", "funaki", ""},
+    {0x0701, 0x0f, "Chyna", "chyna", ""},
+    {0x0702, 0x0f, "Stephanie McMahon", "stephanie-mcmahon", "stephanie"},
+    {0x0703, 0x0f, "Tori", "tori", ""},
+    {0x0704, 0x05, "Terri", "terri", ""},
+    {0x0704, 0x0a, "Debra", "debra", ""},
+    {0x0705, 0x0f, "Trish Stratus", "trish-stratus", "trish"},
+    {0x0706, 0x0f, "Lita", "lita", ""},
+    {0x0801, 0x05, "Ivory", "ivory", ""},
+    {0x0801, 0x0a, "Jacqueline", "jacqueline", ""},
+    {0x0802, 0x0f, "Linda McMahon", "linda-mcmahon", "linda"},
+    {0x0803, 0x0f, "The Kat", "the-kat", ""},
+    {0x0804, 0x05, "Mae Young", "mae-young", ""},
+    {0x0804, 0x0a, "Fabulous Moolah", "fabulous-moolah", ""},
+    {0x0805, 0x0f, "Ho", "ho", ""},
+    {0x0901, 0x0f, "Vince McMahon", "vince-mcmahon", "vince|mr mcmahon"},
+    {0x0902, 0x0f, "Shane McMahon", "shane-mcmahon", "shane"},
+    {0x0903, 0x01, "Earl Hebner", "earl-hebner", "hebner"},
+    {0x0903, 0x02, "Howard Finkel", "howard-finkel", ""},
+    {0x0903, 0x04, "Paul Bearer", "paul-bearer", ""},
+    {0x0903, 0x08, "Michael Cole", "michael-cole", ""},
+    {0x0904, 0x01, "Jim Ross", "jim-ross", "jr"},
+    {0x0904, 0x02, "Jerry Lawler", "jerry-lawler", ""},
+    {0x0904, 0x04, "Pat Patterson", "pat-patterson", ""},
+    {0x0904, 0x08, "Gerald Brisco", "gerald-brisco", ""},
+    {unsigned(Wrestler::Ddp), 15, "Diamond Dallas Page", "ddp", "ddp|d d p", true},
+    // A media reservation only. No speculative wrestler ID is exposed to the game.
+    {0, 0, "Chris Jericho", "jericho", "jericho|lionheart|lion heart", true}
+};
+inline const Entry* lookup(unsigned id, unsigned attire) {
+    for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;
+    return nullptr;
+}
+}

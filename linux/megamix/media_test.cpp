@@ -1,6 +1,7 @@
 // Drive the Linux mixer without a game, display or physical audio device.
 #include "media.h"
 #include "panel.h"
+#include "library.h"
 
 #include <algorithm>
 #include <array>
@@ -171,5 +172,20 @@ int main(int argc, char** argv) {
     await([] { return pump() && media::frame(); });
     media::shutdown();
     assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);
+    // A manual assignment may live outside the profile. The second track
+    // should play over a silent movie. Nitro skips picture decoding entirely.
+    megamix::library::Settings settings;
+    settings.paths["wwf-2000/rock"]={folder/"kane.webm",folder/"override.wav"};
+    const auto mapped=folder/"profile";
+    assert(settings.save(mapped));
+    media::init(mapped/"media");
+    media::select("rock",true,true);
+    await([] { return pump() && media::frame() && media::frame(wall); });
+    assert(media::frame()->rgba[0]>240 && media::clockTick()>=0);
+    media::select("",false);
+    media::select("rock",false,false,true);
+    await([] { return pump(); });
+    assert(!media::movieReady() && !media::frame(wall));
+    media::shutdown();
     std::puts("Megamix media smoke tests passed.");
 }

@@ -1,18 +1,32 @@
 --- a/lib/RecompFrontend/recompui/src/base/ui_state.cpp
 +++ b/lib/RecompFrontend/recompui/src/base/ui_state.cpp
-@@ -32,4 +32,5 @@
+@@ -31,6 +31,8 @@
+ #include "composites/ui_mod_installer.h"
  #include "composites/ui_assign_players_modal.h"
  #include "renderer/ui_renderer.h"
 +#include "megamix/media_overlay.h"
++#include "megamix/screens.h"
  #include "rml_hacks/ui_rml_hacks.hpp"
  #include "rml_elements/ui_rml_elements.h"
-@@ -225,4 +226,5 @@
+ #include "util/file.h"
+@@ -224,6 +226,7 @@
+     int last_active_mouse_position[2] = {0, 0};
      std::unique_ptr<SystemInterface_SDL> system_interface;
      recompui::RmlRenderInterface_RT64 render_interface;
 +    megamix::media::Overlay entrance_overlay;
      Rml::Context* context;
      recompui::UiEventListenerInstancer event_listener_instancer;
-@@ -889,5 +891,15 @@
+
+@@ -703,6 +706,7 @@
+     bool all_input_is_disabled = recompinput::all_input_disabled();
+
+     while (recompui::try_deque_event(cur_event)) {
++        if (megamix::screens::handle(cur_event)) continue;
+         bool context_capturing_input = recompui::is_context_capturing_input();
+         bool context_capturing_mouse = recompui::is_context_capturing_mouse();
+
+@@ -888,7 +892,18 @@
+     ui_state->update_primary_input(mouse_moved, non_mouse_interacted);
      ui_state->update_focus(mouse_moved, non_mouse_interacted);
 
 -    if (recompui::is_any_context_shown()) {
@@ -20,18 +34,30 @@
 +    // In-world clips are consumed separately by the arena's texture path.
 +    auto* video_renderer = ui_state->render_interface.get_rml_interface();
 +    const bool video_visible = video_renderer && ui_state->entrance_overlay.prepare(*video_renderer);
-+    if (video_visible && !recompui::is_any_context_shown()) {
++    const bool overlay = megamix::screens::update(ui_state->context, ultramodern::is_game_started(), config_was_open);
++    if (video_visible && !overlay && !recompui::is_any_context_shown()) {
 +        const int w = swap_chain_framebuffer->getWidth(), h = swap_chain_framebuffer->getHeight();
 +        ui_state->render_interface.start(command_list, w, h);
 +        ui_state->entrance_overlay.draw(*video_renderer, float(w), float(h));
 +        ui_state->render_interface.end(command_list, swap_chain_framebuffer);
 +    }
-+    else if (recompui::is_any_context_shown()) {
++    else if (overlay || recompui::is_any_context_shown()) {
          if (recompui::is_context_shown(recompui::get_launcher_context_id())) {
              recompui::update_launcher_menu();
-@@ -903,4 +915,5 @@
+         }
+@@ -902,6 +917,7 @@
+         ui_state->context->SetDensityIndependentPixelRatio((height) / 1080.0f);
 
          ui_state->render_interface.start(command_list, width, height);
 +        if (video_visible) ui_state->entrance_overlay.draw(*video_renderer, float(width), float(height));
 
          static int prev_width = 0;
+         static int prev_height = 0;
+@@ -922,6 +938,7 @@
+     recompui::destroy_all_contexts();
+
+     std::lock_guard lock {ui_state_mutex};
++    megamix::screens::dispose();
+     Rml::Debugger::Shutdown();
+     Rml::Shutdown();
+     ui_state->unload();

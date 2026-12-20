@@ -1,18 +1,36 @@
---- a/rt64/src/hle/rt64_present_queue.cpp
-+++ b/rt64/src/hle/rt64_present_queue.cpp
-@@ -15,4 +15,5 @@
+--- a/lib/rt64/src/hle/rt64_present_queue.cpp
++++ b/lib/rt64/src/hle/rt64_present_queue.cpp
+@@ -14,6 +14,8 @@
+ #include "render/rt64_wcw_raytracer.h"
  #include "render/rt64_wcw_device_lost.h"
  #include "rhi/rt64_render_hooks.h"
 +#include "megamix/entrance_frame.h"
++#include "megamix/display.h"
 
  #include "rt64_workload_queue.h"
-@@ -1346,4 +1347,5 @@
+
+@@ -1009,6 +1011,11 @@
+                 presentTimestamp = Timer::current();
+                 const WcwPerf::Clock::time_point wcwPresentStart = WcwPerf::enabled() ? WcwPerf::Clock::now() : WcwPerf::Clock::time_point();
+                 swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
++                if (swapChainValid && megamix::display::diagnostics.load(std::memory_order_relaxed)) {
++                    ++megamix::display::presents;
++                    if (i > 0) ++megamix::display::generated;
++                    megamix::display::rayTracing = WcwRaytracer::active();
++                }
+                 if (WcwPerf::enabled()) {
+                     wcwPerfPresentCall(wcwPresentStart, WcwPerf::Clock::now());
+                 }
+@@ -1345,6 +1352,7 @@
+
          int processCursor = -1;
          bool skipPresent = false;
 +        uint32_t previousVI = 0;
          uint32_t displayTimingRate = UINT32_MAX;
          const bool displayTiming = ext.device->getCapabilities().displayTiming;
-@@ -1458,9 +1460,15 @@
+         bool swapChainValid = !ext.swapChain->needsResize();
+@@ -1457,10 +1465,16 @@
+                 // [wcw fix] Don't show a buffer the game has already cleared for its next frame (aki-roadmap#171).
                  static bool wcwPresentedBefore = false;
                  static bool wcwKeptLast = false;
 +                // Keep the last complete image for one repeated VI during

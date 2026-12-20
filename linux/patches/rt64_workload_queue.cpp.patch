@@ -1,12 +1,12 @@
 --- a/rt64/src/hle/rt64_workload_queue.cpp
 +++ b/rt64/src/hle/rt64_workload_queue.cpp
-@@ -12,4 +12,5 @@
+@@ -13,4 +13,5 @@
  #include "common/rt64_wcw_perf.h"
  #include "render/rt64_wcw_device_lost.h"
 +#include "megamix/entrance_frame.h"
 
  #include "rt64_present_queue.h"
-@@ -384,12 +384,14 @@
+@@ -384,12 +385,14 @@
          }
 
 -        const bool processTransforms = prevFrame.matched;
@@ -24,14 +24,14 @@
 +            transformParams.prevFrame = prevFrame.matched ? &prevFrame : nullptr;
              transformParams.curFrameWeight = curFrameWeight;
              transformParams.prevFrameWeight = prevFrameWeight;
-@@ -452,6 +454,4 @@
+@@ -452,6 +455,4 @@
              }
 
 -            // [wcw rt] The hybrid ray tracer builds its acceleration structures from world positions every frame.
 -            const bool processWorldVertices = prevFrame.matched || WcwRaytracer::active();
              if (processWorldVertices) {
                  workload.resetWorldOutputBuffers();
-@@ -700,5 +700,8 @@
+@@ -700,5 +701,8 @@
              fbManager.resetOperations();
              if (framebufferRenderer->wcwRaytracer != nullptr) {
 -                framebufferRenderer->wcwRaytracer->beginWorkload(workload.presentId, curFrameWeight, wcwFramesPerGameFrameNow);
@@ -41,7 +41,13 @@
 +                framebufferRenderer->wcwRaytracer->beginWorkload(workload.wcwRunSerial, curFrameWeight, wcwFramesPerGameFrameNow);
              }
 
-@@ -1225,4 +1228,11 @@
+@@ -1157,4 +1161,5 @@
+         // in every displayed frame (WcwLogic::CameraCutCounter).
+         bool wcwRunCameraCut = false;
++        unsigned entranceCut = 0;
+         // [wcw diag] The per-layer logs (WCW_PAIR_LOG, WCW_RUN_LOG) write thousands of lines a minute; unbuffered
+         // stderr made the renderer fall to 13-25 presents/s once a 3D scene started. Buffer stderr while they're on.
+@@ -1225,4 +1230,11 @@
                  workloadProfiler.start();
                  threadConfigurationUpdate(workload.viFbSize, workloadConfig);
 +                // The submitted source cadence is fixed per draw. Smooth needs
@@ -53,7 +59,16 @@
 +                }
 
                  // [wcw fix] Detect multi-layer frames: several consecutive workloads drawing to the same colour
-@@ -1739,4 +1749,8 @@
+@@ -1308,5 +1320,7 @@
+                     wcwCompositeRunLength = 1;
+                     wcwRunGenIncomplete = false;
+-                    wcwRunCameraCut = false;
++                    const unsigned cut = megamix::layers::cutSerial.load();
++                    wcwRunCameraCut = cut != entranceCut && megamix::layers::entrance.load();
++                    entranceCut = cut;
+                     wcwRunGeneratedLayers = 0;
+                     wcwRunSerialCounter++;
+@@ -1739,4 +1753,8 @@
 
                  uint32_t targetIndex = 0;
 +                // With a single VI per Smooth draw the present thread can wake
@@ -62,17 +77,18 @@
 +                const bool smoothPair = generateInterpolatedFrames && workload.viOriginalRate == 60 && displayFrames == 2;
                  uint32_t framesRendered = 0;
                  int64_t renderTimeTotalMicro = 0;
-@@ -1815,5 +1829,8 @@
+@@ -1815,5 +1833,9 @@
 
                      // After one frame is rendered, we indicate the workload has been processed so the present thread can start presenting frames as soon as it can.
 -                    if (frame == 0) {
 +                    if (frame == 0 && !smoothPair) {
 +                        megamix::layers::rendered(workload.workloadId, thisWorkloadColorAddress,
-+                            workload.viOriginalRate == 30 && workloadConfig.targetRate == 0 && !workload.paused &&
++                            (wcwRunCameraCut || (workload.viOriginalRate == 30 && workloadConfig.targetRate == 0)) &&
++                            !workload.paused &&
 +                            !immediateRepeat && knownComposite);
                          threadAdvanceWorkloadId(workload.workloadId);
                      }
-@@ -1862,4 +1876,17 @@
+@@ -1862,4 +1884,17 @@
 
                              wcwFlushNow = WcwLogic::publishRunAtLayer(wcwCompositeRunLength, wcwExpectedRunLen, wcwNext);
 +                            // A transient extra overlay must not cost the next
@@ -90,13 +106,10 @@
 +                            }
                          }
 
-@@ -1929,5 +1956,9 @@
-
+@@ -1930,2 +1965,6 @@
                      ext.sharedResources->interpolatedCondition.notify_all();
 +                }
 +
 +                if (smoothPair) {
 +                    threadAdvanceWorkloadId(workload.workloadId);
                  }
-
-                 // [wcw fix] Snapshot this layer (CPU-side data) into a slot past the ring that the producer never

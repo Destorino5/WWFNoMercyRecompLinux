@@ -17,10 +17,12 @@ struct Frame {
 // Scan the player's directory once. No network access or automatic downloads.
 void init(const std::filesystem::path& directory);
 void shutdown();
+int clockTick();
+bool movieReady();
 
 // An empty name stops playback. Changing surfaces preserves the clock so
 // the stage video and music continue through the cut back to the walkout.
-void select(std::string_view name, bool fullscreen, bool titantron = false);
+void select(std::string_view name, bool fullscreen, bool titantron = false, bool audioOnly = false);
 
 // Stereo, interleaved, native-endian s16. The game's contribution has already
 // passed through its volume slider. Apply the same slider to the new audio.

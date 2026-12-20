@@ -1,15 +1,16 @@
 # RAW entrance pyrotechnics
 
 Run `./NoMercyRecompiled --megamix raw` for Tazz followed by Kane.
-Both stage shows now happen **before** the full-screen video. Kane also
+With a local Kane clip the full-screen video runs from 2 to 8 seconds.
+His stage fire follows at about 12 seconds. Tazz keeps his original order. Kane also
 fires all four ring posts on the hand drop. Only the RAW arena gets these
 effects. Nitro, other wrestlers and existing creator settings keep their
 own pyrotechnics.
 
 ## Comparing the timing
 
-- The default test holds the camera on the effects a little longer. The jet tails and the central burst last longer, while the original ignition times, sound cues, particle speeds and gravity stay on the game clock.
-- `NM_PYRO_EXTENDED=0 ./NoMercyRecompiled --megamix raw` keeps the new effects and uses the shorter envelopes and original establishing shot lengths.
+- The default test holds the camera on the effects a little longer. The jet tails and the central burst last longer. Kane's edit holds the stage script before its original group 0 command so that both its flash and sound stay together.
+- `NM_PYRO_EXTENDED=0 ./NoMercyRecompiled --megamix raw` keeps the new effects and uses the shorter envelopes. The local Kane edit still follows the music.
 - `NM_PYRO_STOCK=1 ./NoMercyRecompiled --megamix raw` uses the game's original stage sprites and timing, without the new sound cues or extra post salute. This also disables the extended preview if both options are set.
 
 ## What runs when
