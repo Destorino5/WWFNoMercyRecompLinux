@@ -150,6 +150,7 @@ void graphics(Data& ram) {
             struct Binding { unsigned matrix, shade, uv; };
             std::array<std::map<uint64_t, Binding>, 21> meshes;
             unsigned count = 0;
+            std::array<unsigned, 4> tex{}, palette{};
             for (unsigned part = 1; part < 28; ++part) {
                 const auto dl = get(nodes + (player*28+part)*0xb8 + 52);
                 if (!player && (part == 4 || part == 20)) {
@@ -175,6 +176,14 @@ void graphics(Data& ram) {
                             const unsigned page=0x790000-player*0x10000;
                             check(arg>=page && arg<page+0x8600, "Wrong costume material");
                             check(op == (id == part ? 0xde010000u : 0xde000000u), "Bad material link");
+                            if (player == 1 && (id == 2 || id == 3)) {
+                                for (unsigned cmd = arg; cmd < arg + 16*8; cmd += 8) {
+                                    if (get(cmd) == 0xfd100000) palette[id] = get(cmd+4);
+                                    if (get(cmd) == 0xfd500000) tex[id] = get(cmd+4);
+                                }
+                                check(tex[id] >= page && tex[id]+2048 <= page+0x8600 &&
+                                      palette[id] == tex[id]+2048, "Invalid diamond texture");
+                            }
                             break;
                         }
                         if (op == 0xdc38000e) { matrix = arg; continue; }
@@ -192,6 +201,12 @@ void graphics(Data& ram) {
             }
             if (!(mask & (1u<<player))) continue;
             check(count == (player==3 ? 582 : 567), "Incomplete DDP geometry");
+            if (player == 1) {
+                for (unsigned i = 0; i < 10*64; i += 4)
+                    check(get(tex[2]+i) == get(tex[3]+22*64+i), "Diamond texture seam");
+                for (unsigned i = 0; i < 32; i += 4)
+                    check(get(palette[2]+i) == get(palette[3]+i), "Diamond palette seam");
+            }
             // Same bind position + identical matrix address guarantees the
             // weld holds for every animated pose, including intermediate ones.
             unsigned front = 0;
@@ -203,6 +218,8 @@ void graphics(Data& ram) {
                     const auto target = nodes + (player*28+bone)*0xb8 + 0x38 + parity*0x40;
                     check(v.matrix == target && it->second.matrix == target, "Split joint seam");
                     if (a == 2) check(v.shade == it->second.shade, "Split shirt lighting");
+                    if (a == 2 && player == 1)
+                        check(uint16_t(v.uv) + 22*32 == uint16_t(it->second.uv), "Split shirt T");
                     if (a == 2 && int16_t(xyz >> 16) > 0) {
                         if (player==1) check(v.uv + 22 * 32 == it->second.uv, "Split diamond logo UV");
                         ++front;

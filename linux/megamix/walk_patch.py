@@ -46,6 +46,14 @@ def apply(directory):
             mark = "\n    " + hook
             if not src.startswith(mark, index):
                 src = src[:index] + mark + src[index:]
+        if unit == 37:
+            # Camera solved, before 800DA5A4 visits the title nodes.
+            call = "    func_800E2388(rdram, ctx);\n"
+            after = call + "    nm_walk_camera(rdram);\n"
+            if src.count(call) != 1:
+                raise ValueError(f"{path}: unexpected entrance camera call")
+            if after not in src:
+                src = src.replace(call, after)
         if unit == 47:
             # The story dispatcher temporarily borrows the regular entrance
             # driver. Release it before the next camera and cast are read.

@@ -200,7 +200,7 @@ void fitRingside(Files& target, const Blob& quarter) {
 // other holds the materials and the event graphics for the lower third.
 constexpr unsigned material = 0x70c8;
 constexpr unsigned walkFloor = 0x70da, matchFloor = 0x70db, approach = 0x70dc;
-constexpr unsigned towerLight = 0x70de, returnRamp = 0x70df;
+constexpr unsigned walkRails = 0x70dd, towerLight = 0x70de, returnRamp = 0x70df;
 constexpr unsigned closeParts = 31;
 
 using megamix::revenge::Bytes;
@@ -363,8 +363,33 @@ void stageList(std::array<Part,73>& out,bool fighting) {
     out[0]={uint16_t(fighting?matchFloor:walkFloor),material};
     out[1]={uint16_t(fighting?returnRamp:approach),material};
     out[closeParts+2]={towerLight,vfile(0x36f)};
+    if (!fighting && !file(files,walkRails).empty()) out[closeParts+3]={walkRails,rail};
     for (unsigned i=fighting?1:0;i<closeParts;i++)
         out[i+2]={uint16_t(pose+i),uint16_t(material+batches[i].surface)};
+}
+
+Blob localFile(Bytes rom, unsigned id) {
+    using namespace megamix::revenge;
+    const auto index=0x16c31d8+4*(id-1);
+    const auto start=u32(rom,index), end=u32(rom,index+4)&~1u;
+    if ((start&~1u)>=end || end>0x16c31d8-0x1bd150 || 0x1bd150+end>rom.size())
+        throw std::runtime_error("Invalid No Mercy venue file offset");
+    auto s=rom.subspan(0x1bd150+(start&~1u),end-(start&~1u));
+    return start&1 ? decompress(s) : Blob(s.begin(),s.end());
+}
+
+// In arena space 581 is drawn from the aisle origin at +1500. Preserve
+// its vertices, shading, winding and UVs in the close-up. A model's
+// signed origin is measured in 16 steps of the model scale.
+Blob closeRails(Bytes rom) {
+    auto model=localFile(rom,0x581);
+    if (model.size()!=8+20*8+16*3 || model[0]!=9 || model[1]!=20 ||
+        model[2]!=16 || model[6]!=0xff)
+        throw std::runtime_error("Unexpected No Mercy aisle rail");
+    constexpr int shift=1500-megamix::nitroStageOffset;
+    static_assert(shift % 160 == 0);
+    model[6]=uint8_t(int8_t(model[6])+shift/160);
+    return model;
 }
 
 // The venue names are pre-rendered CI4 artwork. Assemble the same
@@ -372,12 +397,7 @@ void stageList(std::array<Part,73>& out,bool fighting) {
 Blob menuLabel(std::span<const uint8_t> rom) {
     using namespace megamix::revenge;
     auto source=[&](unsigned id) {
-        const auto index=0x16c31d8+4*(id-1);
-        auto start=u32(rom,index), end=u32(rom,index+4)&~1u;
-        if ((start&~1u)>=end || end>0x16c31d8-0x1bd150)
-            throw std::runtime_error("Invalid Arena label offset");
-        auto s=rom.subspan(0x1bd150+(start&~1u),end-(start&~1u));
-        Blob b=start&1 ? decompress(s) : Blob(s.begin(),s.end());
+        auto b=localFile(rom,id);
         if (b.size()!=2096 || u32(b,0)!=0x54455800 || u32(b,4)!=0x00800020 ||
             u32(b,8)!=0x04020010) throw std::runtime_error("Unsupported Arena label");
         return b;
@@ -400,7 +420,7 @@ Blob menuLabel(std::span<const uint8_t> rom) {
     return out;
 }
 
-// Build the stress-test labels in the cartridge's Arena texture format.
+// Build the brand badges and optional capacity test labels in the cartridge's Arena texture format.
 // Lettering and palette come from the installed labels. Each number gets
 // its own cache key so the game can hold all ten visible rows at once.
 void menuArt(Files& target, std::span<const uint8_t> rom) {
@@ -432,7 +452,7 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
         {14,27,24,24,30,27,27,27,14},{31,3,3,6,6,12,12,12,12},
         {14,27,27,27,14,27,27,27,14},{14,27,27,27,15,3,3,27,14}
     };
-    for (unsigned n=1;n<=count;++n) {
+    if constexpr (count>1) for (unsigned n=1;n<=count;++n) {
         Blob b=blank();
         copyGlyph(b,4,16,98);
         for (unsigned j=0;j<2;++j) {
@@ -581,12 +601,14 @@ bool initNitro(std::span<const uint8_t> rom) {
     return ready;
 }
 bool nitroReady() { return ready; }
-bool initNitroMenu(std::span<const uint8_t> rom) {
+bool initNitroLocal(std::span<const uint8_t> rom) {
     if (!ready) return false;
     auto& label=file(files,venue::label);
     if (!label.empty()) return true;
     try {
+        auto rails=closeRails(rom);
         menuArt(files,rom);
+        file(files,walkRails)=std::move(rails);
         return true;
     } catch (const std::exception& e) {
         std::fprintf(stderr,"[Nitro] %s\n",e.what());

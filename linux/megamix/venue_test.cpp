@@ -50,6 +50,23 @@ int main() {
         assert(nm_venue_turn(ram,page+4,1)<0 && nm_venue_turn(ram,page,3)<0);
         assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page) && !nm_venue_moved(page));
         assert(nm_venue_decoration(ram,0,&rect)==venue::brand+1);
+        if constexpr (venue::count==1) {
+            assert(!nm_venue_decoration(ram,1,&rect));
+            assert(nm_venue_label(ram,rows)==venue::label);
+            assert(!(get(tag(0)-22)&15));
+            for (unsigned i=1;i<10;i++) assert(get(tag(i)-22)&15);
+            put(page+4,0);
+            assert(!nm_venue_scroll(ram,page,1) && !nm_venue_scroll(ram,page,9));
+            assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==11);
+            assert(nm_venue_turn(ram,page,2)==int(n-1));
+            for (unsigned i=0;i<10;i++) assert(bool(get(tag(i)-22)&15)==(i>=n));
+            for (unsigned id=11;id<=30;id++) {
+                assert(nm_event_layout(id)==0 && venue::selected(0)==Venue::Nitro);
+                assert(get(nm_event_name(ram,id)+14)==0x524f);
+            }
+            assert(nm_event_layout(31)==31 && !nm_event_extra(31));
+            continue;
+        }
         assert(nm_venue_decoration(ram,1,&rect)==venue::track);
         assert(nm_venue_decoration(ram,2,&rect)==venue::track+1);
         unsigned row=0;

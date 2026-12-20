@@ -2,7 +2,7 @@
 
 The import uses all four of Diamond Dallas Page's Revenge outfits and a partial gameplay conversion in the Megamix profile. His catalogue key is `0x57520001`. Since [Test 4.1](../../docs/megamix-test-4.1.md), Superstar Select uses wrestler ID `0x0D01` and ordinal `0x66` for DDP. The game constructs his rig from a separate profile seeded with wrestler 1's body parameters and command defaults. The Rock keeps his original ID, profiles and all four selectable attires. No stock roster record, animation table or CAW slot is replaced.
 
-[Test 4.4](../../docs/megamix-test-4.4.md) temporarily assigns 50 independent IDs `0x0D01–0x0D32` to the same donor. Separate guest records hold the names, selections and commands. The entrance media resolver maps all 50 to the original DDP key. Only the direct 40-CPU Rumble uses the strike elimination rule.
+[Test 4.4](../../docs/megamix-test-4.4.md) exercised 50 independent IDs. Test 4.5 exposes a single entry and reserves the old range `0x0D01–0x0D32` for saved events. The previous IDs and ordinals resolve to DDP’s current profile. The first ID and all four attire choices remain unchanged.
 
 ## Attire and preview
 
@@ -40,7 +40,7 @@ The USA Revenge and No Mercy USA Rev 1 joint solvers share an identical 80-byte 
 
 Mesh IDs and joint IDs differ. All 19 vertices of neck mesh 4 belong to chest joint 3 or head joint 5. Hair mesh 20 belongs to head joint 5. The face draw now submits all three meshes, so it has no dependency on the template drawing a separate neck or hair node. The original hairline, collar and UVs remain in place. The two shirt meshes also share eight border positions. The importer averages the normals once per position across the two pages. Both sides then use the same joint and light direction. The belt, skin, and clothing keep their distinct materials.
 
-The diamond print crosses two 128×32 texture pages. Comparing the overlapping artwork places the start of the lower image at row 22 of the upper one. The outer vertices of the front join were one texel out horizontally and vertically. The importer now takes all four front coordinates from the chest and subtracts 22 rows for the lower page. This keeps the logo aligned with the arms raised. The original dark areas within the print, the wrap on the back, the pose and the donor artwork stay intact. The rig test now checks the UV offset as well as the joint and lighting on both task buffers.
+The Type 2 diamond print crosses two 128×32 CI4 pages. The lower page begins at upper row 22. In addition to the front UV offsets, the two encodings differ in their shared strip and palette. In 4.5 the importer copies the ten overlapping rows and the 16 chest colours into the lower material. Both pages use the chest coordinates across the front. The rear keeps the two U coordinates at the wrap and aligns the shared T. The rig test decodes the material commands and checks the strip, palette, joint, normals and UVs on both draw parities.
 
 For another donor, compare the pivot, hierarchy, solve order and attachment runs before reusing the host rig. If they differ, preserve the donor bind pose and map each driven joint to a host pose with a bind-space correction. Keep render attachments separate from the joints used for hit detection. Verify both sides of paired grapples before extending that mapping to new moves.
 

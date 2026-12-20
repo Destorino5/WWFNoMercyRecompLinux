@@ -9,14 +9,12 @@ enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001 };
 struct Card {
     Wrestler first, second;
     Venue venue;
-    bool stressRumble = false;
     constexpr bool needsDonor() const {
         return first == Wrestler::Ddp || second == Wrestler::Ddp || venue == Venue::Nitro;
     }
 };
 inline constexpr Card raw{Wrestler::Tazz, Wrestler::Kane, Venue::Raw};
 inline constexpr Card nitro{Wrestler::Ddp, Wrestler::Kane, Venue::Nitro};
-inline constexpr Card rumble{Wrestler::Ddp, Wrestler::Ddp, Venue::Nitro, true};
 bool isDdp(unsigned playerZeroBased);
 bool usesDdpMoves(unsigned playerZeroBased);
 bool drawDdp(unsigned actorIndex);

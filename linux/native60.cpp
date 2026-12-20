@@ -6,6 +6,7 @@
 #include "megamix/display.h"
 #include "megamix/entrance_frame.h"
 #include "smooth_schedule.h"
+#include "prop_motion.h"
 
 #include <array>
 #include <chrono>
@@ -30,12 +31,17 @@ constexpr unsigned actorBytes = 0xdc, slotBytes = 28 * actorBytes;
 constexpr unsigned jointBytes = 0x7c, poseBytes = 23 * jointBytes;
 constexpr unsigned drawOrder = 0x60ba0, drawCount = 0x619b2;
 constexpr unsigned maxDraws = (drawCount - drawOrder) / 4;
+// 80024F84 updates six independent actors before the 80084B58 effect
+// root. Even with a hand parent they are not in its child list.
+constexpr unsigned props = 0x84630, propCount = 6;
+static_assert(props + actorBytes * propCount == 0x84b58);
 constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
 constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
 // The game thread owns all pose history. The entrance overlay has its
 // own pair of graphics tasks and only one active wrestler in slot zero.
 constexpr unsigned introIndex = 0xf2974;
 unsigned entrancePhase = 0;
+std::atomic_bool soloWalk{false};
 using nomercy::singleRetrace;
 thread_local nomercy::GraphicsInterval interval;
 bool submittedExtra = false;
@@ -67,6 +73,7 @@ struct Sample {
     uint32_t venue;
     Matrix vp;
     std::array<Wrestler, 4> slots;
+    std::array<nomercy::prop::Sample, propCount> equipment;
 };
 Sample previous;
 bool haveHistory = false;
@@ -98,6 +105,11 @@ Sample capture(const uint8_t* ram, bool entrance) {
         for (unsigned j = 0; j < s.pose.size(); ++j) {
             s.pose[j] = read<AnglesAndPosition>(ram, joints + i * poseBytes + (j + 1) * jointBytes);
         }
+    }
+    for (unsigned i=0; i<propCount; ++i) {
+        const unsigned p=props+i*actorBytes;
+        scene.equipment[i]={read<uint32_t>(ram,p),read<uint32_t>(ram,p+12),
+                            read<uint32_t>(ram,p+20),read<Matrix>(ram,p+world)};
     }
     return scene;
 }
@@ -161,6 +173,24 @@ void sample_wrestler(uint8_t* ram, recomp_context& scratch, unsigned i,
     scratch.r4 = (int32_t)(0x80000000u + base);
     func_80002268(ram, &scratch);
 }
+
+void sample_prop(uint8_t* ram, recomp_context& scratch, unsigned i, const Sample& current) {
+    const auto& from=previous.equipment[i];
+    const auto& to=current.equipment[i];
+    const unsigned p=props+i*actorBytes;
+    const unsigned parent=to.parent-0x80000000u-actors;
+    if (parent<4*slotBytes && parent%actorBytes==0) {
+        // Reuse this tick's grip offset, including the first tick of a
+        // pickup. A grip is exact even on an arcing swing or hand change.
+        scratch.r4=int32_t(0x80000000u+p+local);
+        scratch.r5=int32_t(to.parent+world);
+        scratch.r6=int32_t(0x80000000u+p+world);
+        func_80001E08(ram,&scratch);
+    } else if (!to.parent && from.world!=to.world) {
+        Matrix middle;
+        if (nomercy::prop::halfway(from,to,middle)) write(ram,p+world,middle);
+    }
+}
 } // namespace
 
 // The worker signals the match thread before it waits for VI. Read the
@@ -173,11 +203,12 @@ uint32_t nm_retraces_per_frame() { return interval.retraces; }
 
 uint32_t nm_layer_sync(uint32_t task, uint32_t last) {
     static const bool batch = !flag("NM_SPLIT_DRAWS");
-    return interval.sync(task, last != 0, batch);
+    return interval.sync(task, last != 0, batch, soloWalk.load());
 }
 
 void nm_end_match() {
     entrancePhase = 0;
+    soloWalk = false;
     nomercy::matchActive = false;
     nomercy::smoothScene = false;
     singleRetrace = false;
@@ -190,6 +221,7 @@ void nm_entrance_phase(unsigned phase) {
     const unsigned next = phase >= 5 && phase <= 7 ? phase : 0;
     if (next == entrancePhase) return;
     entrancePhase = next;
+    soloWalk = next != 0;
     logFrames = flag("NM_NATIVE_60_LOG");
     haveHistory = submittedExtra = false;
     nomercy::smoothScene = false;
@@ -247,6 +279,7 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     };
     static std::array<Projection, maxDraws> projections;
     unsigned projected = 0;
+    std::array<bool, propCount> visibleProps{};
     for (unsigned i = 0; i < count; ++i) {
         const unsigned object = read<uint32_t>(ram, drawOrder + i * 4) - 0x80000000u;
         if (object > 0x800000 - 44 || (object & 3)) {
@@ -262,6 +295,8 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
         }
         // Match the projection guard at 8000231C, including hidden parts.
         if (read<uint32_t>(ram, actor + 0x18) & 0x80ff0000u) continue;
+        if (actor-props<propCount*actorBytes && (actor-props)%actorBytes==0)
+            visibleProps[(actor-props)/actorBytes]=true;
         projections[projected++] = {actor, read<Matrix>(ram, actor + clip)};
     }
     std::array<uint8_t, slotBytes * 4> savedActors;
@@ -272,6 +307,8 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     for (unsigned i = 0; i < (entrance ? 1u : 4u); ++i) {
         sample_wrestler(ram, scratch, i, previous.slots[i], current.slots[i]);
     }
+    for (unsigned i=0;i<propCount;++i)
+        if (visibleProps[i]) sample_prop(ram,scratch,i,current);
     Matrix view;
     for (unsigned i = 0; i < 16; ++i) view[i] = (previous.vp[i] + current.vp[i]) * .5f;
     write(ram, camera, view);
@@ -298,6 +335,8 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     write(ram, camera, current.vp);
     std::memcpy(ram + actors, savedActors.data(), savedActors.size());
     std::memcpy(ram + joints, savedJoints.data(), savedJoints.size());
+    for (unsigned i=0;i<propCount;++i)
+        if (visibleProps[i]) write(ram,props+actorBytes*i+world,current.equipment[i].world);
     for (unsigned i = 0; i < projected; ++i) {
         const auto& entry = projections[i];
         write(ram, entry.actor + clip, entry.mvp);

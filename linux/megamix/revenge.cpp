@@ -5,6 +5,7 @@
 #include "megamix/revenge_moves.h"
 #include "megamix/registry.h"
 #include "native60_timing.h"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cmath>
@@ -31,6 +32,7 @@ static_assert(scripts + scriptStride * 8 == base + 0x10000);
 
 struct Part {
     unsigned vertices{}, material{}, count{}, high{}, low{};
+    unsigned texWord{}, paletteWord{};
 };
 struct Outfit {
     // RDRAM word order. Only derived geometry and texture data live here.
@@ -111,6 +113,19 @@ constexpr unsigned chest = 3, neck = 4, headJoint = 5, hair = 20;
 void weldShirt(Outfit& out, bool diamond) {
     const auto& shirt = out.parts[2];
     const auto& upper = out.parts[chest];
+    // Type 2 stores two slightly different encodings of the same band.
+    // Filtering can still pick up that difference even at a welded edge.
+    // Use the chest's ten rows and its CI4 colour table on both sides.
+    constexpr unsigned overlap = 10, stride = 128 / 2 / 4; // words per row
+    constexpr unsigned rowOffset = (32 - overlap) * 32; // S10.5
+    if (diamond) {
+        if (upper.paletteWord - upper.texWord != 32 * stride ||
+            shirt.paletteWord - shirt.texWord != 32 * stride)
+            throw std::runtime_error("Unexpected DDP diamond shirt pages");
+        std::copy_n(out.gfx.begin() + upper.paletteWord - overlap * stride,
+                    overlap * stride, out.gfx.begin() + shirt.texWord);
+        std::copy_n(out.gfx.begin() + upper.paletteWord, 8, out.gfx.begin() + shirt.paletteWord);
+    }
     auto vertex = [&](const Part& part, unsigned i) { return &out.vertices[part.vertices / 4 + 4*i]; };
     auto coincides = [](const uint32_t* a, const uint32_t* b) {
         return a[0] == b[0] && a[1] == b[1];
@@ -124,17 +139,12 @@ void weldShirt(Outfit& out, bool diamond) {
         while (k < upper.count && !coincides(a, vertex(upper, k))) ++k;
         if (k == upper.count) throw std::runtime_error("Unmatched DDP shirt seam");
         const auto* b = vertex(upper, k);
-        // Revenge's two 128x32 CI4 images overlap by ten rows. Upper
-        // row 22 corresponds to lower row 0. The donor assigns the outer
-        // corners a one-texel offset on both axes, shearing the logo at
-        // this joint. Align the four front vertices to the chest page.
-        // Back vertices wrap the U axis at two different copies of the
-        // same position. Preserve that deliberate split.
-        if (diamond && int16_t(a[1] >> 16) > 0) {
-            constexpr unsigned rowOffset = (32 - 10) * 32; // S10.5
-            if (uint16_t(b[2]) < rowOffset) throw std::runtime_error("Bad DDP shirt UV");
-            a[2] = b[2] - rowOffset;
-        }
+        // Keep the chest coordinates across the logo. On the back the
+        // lower page starts exactly at the wrap, so move the upper T
+        // instead. Preserve both S copies where the shirt wraps around.
+        const bool front = int16_t(a[1] >> 16) > 0;
+        if (diamond && front && uint16_t(b[2]) < rowOffset)
+            throw std::runtime_error("Bad DDP shirt UV");
         uint32_t normal = 0xff;
         for (unsigned shift : {8u, 16u, 24u}) {
             int sum = int8_t(a[3] >> shift) + int8_t(b[3] >> shift);
@@ -143,7 +153,16 @@ void weldShirt(Outfit& out, bool diamond) {
         auto assign = [&](const Part& part, unsigned limit) {
             for (unsigned n = 0; n < limit; ++n) {
                 auto* v = vertex(part, n);
-                if (coincides(a, v)) v[3] = normal;
+                if (!coincides(a, v)) continue;
+                v[3] = normal;
+                if (!diamond) continue;
+                if (&part == &shirt) {
+                    if (front) v[2] = b[2] - rowOffset;
+                    else if (std::abs(int(v[2] >> 16) - int(b[2] >> 16)) <= 32)
+                        v[2] = (b[2] & 0xffff0000) | uint16_t(v[2]);
+                } else if (!front) {
+                    v[2] = (v[2] & 0xffff0000) | (uint16_t(a[2]) + rowOffset);
+                }
             }
         };
         assign(shirt, shirt.high);
@@ -168,7 +187,8 @@ void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     const auto texture = out.copy(payload);
     const auto palette = out.copy(pal.first(ci8 ? 512 : 32));
     auto& dst = out.parts[part];
-    dst = {unsigned(out.vertices.size()) * 4, 0, count, hi, lo};
+    dst = {unsigned(out.vertices.size()) * 4, 0, count, hi, lo,
+           (texture - out.page) / 4, (palette - out.page) / 4};
 
     // Revenge 0x8000486C. The origin is in sixteens, UVs in texels.
     for (unsigned i = 0; i < count; ++i) {

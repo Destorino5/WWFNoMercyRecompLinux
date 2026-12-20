@@ -1,0 +1,34 @@
+--- a/lib/RecompFrontend/recompinput/src/input_events.cpp
++++ b/lib/RecompFrontend/recompinput/src/input_events.cpp
+@@ -278,5 +278,9 @@
+     while (SDL_PollEvent(&cur_event) && !exited) {
+         exited = sdl_event_filter(nullptr, &cur_event);
+-
++    }
++
++    // Settings and file pickers can change focus between events.
++    // Update on the SDL thread even if the mouse hasn't moved.
++    if (!exited) {
+         bool has_mouse_sensitivity = recompui::config::general::has_mouse_sensitivity_option();
+
+@@ -284,11 +288,9 @@
+-        // [wcw freecam] A mod can also ask for the cursor lock (mouse-driven camera).
+-        bool cursor_locked = ((has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0) || recompinput::mouse_capture_requested()) && !recompinput::game_input_disabled() && ultramodern::is_game_started();
+-
+-        // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
+-        bool cursor_visible = recompui::get_cursor_visible();
+-        if (cursor_locked) {
+-            cursor_visible = false;
+-        }
+-
+-        SDL_ShowCursor(cursor_visible ? SDL_ENABLE : SDL_DISABLE);
+-        SDL_SetRelativeMouseMode(cursor_locked ? SDL_TRUE : SDL_FALSE);
++        // A mod can also request capture for the free camera.
++        const bool visible = !ultramodern::is_game_started() || recompui::get_cursor_visible();
++        const bool capture = !visible && !recompinput::game_input_disabled() &&
++            (recompinput::mouse_capture_requested() ||
++             (has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0));
++        if (bool(SDL_GetRelativeMouseMode()) != capture)
++            SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE);
++        const int show = visible ? SDL_ENABLE : SDL_DISABLE;
++        if (SDL_ShowCursor(SDL_QUERY) != show) SDL_ShowCursor(show);

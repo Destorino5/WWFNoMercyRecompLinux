@@ -72,6 +72,7 @@ bool prepare(uint8_t* ram) {
 }
 std::string displayName(unsigned id, bool abbreviated) {
     if (!imported(id)) return {};
+    if constexpr (count==1) return abbreviated ? "DDP" : "DIAMOND DALLAS PAGE";
     // Both the 11-byte short name and the nine-byte match field need
     // space for the terminator. Share the art, never the identity.
     const unsigned number = id - firstId + 1;
@@ -126,71 +127,6 @@ unsigned commandOwner(const uint8_t* ram, unsigned player) {
     }
     return read<uint32_t>(ram,0xa4038 + 4*player);
 }
-namespace {
-constexpr unsigned participants = 40;
-}
-
-void prepareTestRumble(uint8_t* ram) {
-    // Test 4.4, direct CPU Watch card. Use the stock ordered Rumble's
-    // 40-row table, opening four and replacement queue. No stable edits.
-    static_assert(participants <= count && 0x114*participants == 0x2b20);
-    put<uint8_t>(ram,0xa9578,1);
-    put<uint32_t>(ram,0xa957c,0x40200);
-    put<uint16_t>(ram,0x457a4,0x2a);
-    put<uint16_t>(ram,0x457a6,0x1b);
-    put<uint32_t>(ram,0x457ac,participants);
-    put<uint16_t>(ram,0xa9582,participants);
-    put<uint16_t>(ram,0xa9584,2);
-    put<uint16_t>(ram,0xa9586,0x10);
-    put<uint16_t>(ram,0xa9588,1);
-    put<uint16_t>(ram,0xa958a,8);
-    put<uint16_t>(ram,0xa958c,participants);
-    put<uint8_t>(ram,0xaa04e,0);
-    put<uint8_t>(ram,0xaa04f,1);
-    put<int32_t>(ram,0xaa084,-1);
-    for (unsigned i=0;i<participants;++i) {
-        const unsigned id = firstId+i, attire = i%4;
-        const unsigned row=0xa95a0+12*i;
-        put<uint16_t>(ram,row,id);
-        put<uint8_t>(ram,row+2,attire);
-        put<uint8_t>(ram,row+3,0);
-        put<uint8_t>(ram,row+4,255);
-        for (unsigned k=5;k<10;++k) put<uint8_t>(ram,row+k,50);
-        put<uint16_t>(ram,row+10,0);
-        put<uint16_t>(ram,0xbd4d0+2*i,id);
-        put<uint8_t>(ram,0xa9358+i,attire);
-        if (i<4) {
-            put<uint32_t>(ram,0xa4038+4*i,id);
-            put<uint32_t>(ram,0xa6028+4*i,0);
-            put<uint32_t>(ram,0xa8958+4*i,attire);
-        }
-    }
-}
-
-bool testRumbleStrike(uint8_t* ram, uint32_t source, uint32_t target) {
-    if (read<uint16_t>(ram,0x457a4)!=0x2a || read<uint32_t>(ram,0x159210)!=participants ||
-        !(read<uint32_t>(ram,0x97ec0)&0x4000)) return false;
-    constexpr unsigned base=0x80159990, stride=0x358;
-    source-=base;
-    target-=base;
-    if (source>=4*stride || target>=4*stride || source==target ||
-        source%stride || target%stride) return false;
-    auto number=[&](unsigned offset) {
-        return commandOwner(ram,offset/stride)-firstId+1;
-    };
-    const unsigned attacker=number(source), victim=number(target);
-    if (attacker-1>=participants || victim-1>=participants || attacker==victim) return false;
-    // Leave removal, scoring, the incoming wrestler and the winner to
-    // the native Rumble manager. Repeated hit callbacks are idempotent.
-    const unsigned status=base-0x80000000u+target+0x94;
-    const auto flags=read<uint16_t>(ram,status);
-    if (flags&0x20) return false;
-    put<uint16_t>(ram,status,flags|0x20);
-    std::fprintf(stderr,"[rumble] DDP %02u struck DDP %02u. Entrants drawn %u/%u\n",
-                 attacker,victim,read<uint32_t>(ram,0x159214),participants);
-    return true;
-}
-
 bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
 }
 using namespace megamix::roster;
@@ -211,18 +147,18 @@ extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
     return cell < read<uint16_t>(r,row+36) ? 0x80000000u+row+cell*4 : 0x800459a0;
 }
 extern "C" uint32_t nm_roster_index(uint32_t id) {
-    return enabled && imported(id) ? firstIndex+id-firstId : 0;
+    return enabled && imported(id) ? firstIndex+(count==1 ? 0 : id-firstId) : 0;
 }
 extern "C" uint32_t nm_roster_id(uint32_t index) {
-    return enabled && index-firstIndex<count ? firstId+index-firstIndex : 0;
+    return enabled && index-firstIndex<reserved ? firstId+(count==1 ? 0 : index-firstIndex) : 0;
 }
 extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
     if (!nm_roster_id(index) || !prepare(r)) return 0;
-    return 0x80000000u + profiles + (index-firstIndex)*stride + (moves?commands:0);
+    return 0x80000000u + profiles + (nm_roster_id(index)-firstId)*stride + (moves?commands:0);
 }
 extern "C" uint32_t nm_roster_position(uint32_t id) {
     if (!nm_roster_index(id)) return 0;
-    const auto i=id-firstId;
+    const auto i=nm_roster_index(id)-firstIndex;
     return ((stockPages+i/pageSize)<<8) | (i%pageSize);
 }
 extern "C" uint32_t nm_roster_random(uint8_t* r, uint32_t roll) {

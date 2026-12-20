@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
         std::ifstream in(argv[2],std::ios::binary);
         std::vector<uint8_t> game(0x2000000);
         assert(in.read(reinterpret_cast<char*>(game.data()),game.size()));
-        assert(megamix::initNitroMenu(game));
+        assert(megamix::initNitroLocal(game));
     }
     auto stage = []{ return nm_nitro_list(ram,0x80050370,0x8005038c,13); };
     assert(!stage() && !nm_nitro_material(ram,0x7f8,0x7f7));
@@ -107,7 +107,8 @@ int main(int argc, char** argv) {
     constexpr uint32_t other=dest+0x1000;
     auto part = [&](unsigned i){return readGuest<uint16_t>(closeup+i*2);};
     assert(part(0)==0x70da && part(1)==0x70dc);
-    for (unsigned i=0; i<34; ++i) {
+    if (argc==3) assert(part(34)==0x70dd && readGuest<uint16_t>(closeup+0x100+68)==0x70e6);
+    for (unsigned i=0; i<(argc==3 ? 35u : 34u); ++i) {
         if (i>=2 && i<33) assert(part(i)==0x70a0+i-2);
         assert(nm_nitro_file(ram,desc,part(i),dest));
         const auto nv=readGuest<uint8_t>(dest+1), nf=readGuest<uint8_t>(dest+2);
@@ -123,6 +124,11 @@ int main(int argc, char** argv) {
                 return (1+readGuest<uint8_t>(dest))*(16*readGuest<int8_t>(dest+4+axis)+
                                                       readGuest<int8_t>(dest+8+8*j+axis));
             };
+            if (i==34) {
+                assert(nv==20 && nf==16 && (at(1)==0 || at(1)==90));
+                int z=at(2)+megamix::nitroStageOffset;
+                assert(z==880 || z==1450 || z==2020);
+            }
             if (i==2) assert(at(1)==0 && (at(2)==-680 || at(2)==220));
             if (i==21 || i==22) {
                 assert(std::abs(at(0))>=178 && std::abs(at(0))<640 && at(2)>=-122);
@@ -132,6 +138,7 @@ int main(int argc, char** argv) {
     }
     writeGuest<uint32_t>(0x80159628,10);
     assert(nm_nitro_list(ram,0x800508a0,0x80050934,73)==closeup);
+    assert(part(34)==0x7014);
     assert(part(0)==0x70db && part(1)==0x70df && part(2)==0x7014);
     for (unsigned i=3;i<33;i++) assert(part(i)==0x70a0+i-2);
     assert(nm_nitro_file(ram,desc,part(1),dest));
@@ -202,14 +209,16 @@ int main(int argc, char** argv) {
     if (argc==3) {
         using namespace megamix::venue;
         std::set<std::vector<uint8_t>> labels;
-        for (unsigned i=numbered;i<track+2;i++) {
+        const unsigned firstLabel=count==1 ? brand : numbered;
+        if constexpr (count==1) assert(!nm_nitro_file(ram,desc,numbered,dest));
+        for (unsigned i=firstLabel;i<track+2;i++) {
             assert(nm_nitro_file(ram,desc,i,dest));
             assert(readGuest<uint32_t>(dest)==0x54455800);
             const unsigned n=readGuest<uint32_t>(desc+8);
             assert(n==(i<track ? 2096 : 304));
             labels.emplace(ram+0x200000,ram+0x200000+n);
         }
-        assert(labels.size()==count+4 && !nm_nitro_file(ram,desc,track+2,dest));
+        assert(labels.size()==track+2-firstLabel && !nm_nitro_file(ram,desc,track+2,dest));
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());

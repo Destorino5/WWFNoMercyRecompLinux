@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <stop_token>
 #include <vector>
 
 namespace megamix::library {
@@ -27,7 +28,7 @@ struct Scan {
 };
 bool playable(const fs::path& p);
 std::optional<Track> type(const fs::path& file);
-Scan scan(const fs::path& folder, const Map& current);
+Scan scan(const fs::path& folder, const Map& current, std::stop_token cancel = {});
 Pair legacy(const fs::path& directory, const catalogue::Entry& w);
 Map effective(const fs::path& directory, const Settings& settings);
 }

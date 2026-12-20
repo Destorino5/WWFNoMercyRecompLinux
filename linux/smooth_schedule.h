@@ -22,11 +22,15 @@ struct GraphicsInterval {
         introWait = false;
     }
 
-    uint32_t sync(uint32_t task, bool last, bool batch) {
+    uint32_t sync(uint32_t task, bool last, bool batch, bool walk = false) {
         const bool intro = task == introTasks || task == introTasks + 8;
         const bool match = task == matchTasks || task == matchTasks + 8;
         introWait = intro && last && retraces == 1;
-        return batch && retraces == 1 && (intro || match) && !last ? continueScene : 0;
+        // The first arena pose after a cut has no previous joints. It
+        // takes two retraces even on Smooth. Submit the arena, actor and
+        // nameplate together there too, including on Original 30.
+        const bool combine = (intro && walk) || (retraces == 1 && (intro || match));
+        return batch && combine && !last ? continueScene : 0;
     }
 };
 

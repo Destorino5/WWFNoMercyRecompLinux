@@ -1,3 +1,4 @@
+#include "prop_motion.h"
 #include "frame_rate_config.h"
 #include "native60_timing.h"
 #include "smooth_schedule.h"
@@ -58,6 +59,8 @@ TEST_CASE("Smooth entrance barrier shares the two retraces with the two poses") 
             worker.latch(true, false);
             CHECK(worker.sync(address, false, batch) == 0);
             CHECK(worker.sync(address, true, batch) == 0);
+            CHECK(worker.sync(address, false, batch, true) == (batch ? nomercy::continueScene : 0u));
+            CHECK(worker.sync(address, true, batch, true) == 0);
             worker.latch(false, false);
             CHECK(worker.retraces == 2);
         }
@@ -130,4 +133,27 @@ TEST_CASE("First load and subsequent loads agree for partial and numeric setting
     json doubled={{"rr_option",120}};
     nomercy::migrateFrameRate(doubled,false);
     CHECK(doubled["rr_option"]=="Manual" && doubled["rr_interpolation"]=="2X");
+}
+
+TEST_CASE("No Mercy: weapon release preserves a rigid pose and skips replacements") {
+    using namespace nomercy::prop;
+    Sample hand{0x80092b5c, 11, 22, {1,0,0,0, 0,1,0,0, 0,0,1,0, 10,80,20,1}};
+    Sample flight{0, 11, 22, {0,1,0,0, -1,0,0,0, 0,0,1,0, 30,40,10,1}};
+    Matrix m{};
+    CHECK(halfway(hand,flight,m));
+    CHECK(m[12]==20 && m[13]==60 && m[14]==15);
+    CHECK(std::abs(m[0]-.70710678f)<.0001f && std::abs(m[1]-m[0])<.0001f);
+    CHECK(std::abs(m[4]+m[1])<.0001f && m[10]==1 && m[15]==1);
+    auto changed=flight;
+    changed.geometry++;
+    CHECK(!halfway(hand,changed,m));
+    changed=flight;
+    changed.object++;
+    CHECK(!halfway(hand,changed,m));
+    changed=flight;
+    changed.world[13]+=400;
+    CHECK(!halfway(hand,changed,m));
+    changed=hand;
+    changed.world[0]=changed.world[5]=-1;
+    CHECK(!halfway(hand,changed,m));
 }

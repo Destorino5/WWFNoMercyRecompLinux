@@ -1203,7 +1203,7 @@ int main(int argc, char** argv) {
                 menus=true;
                 card=megamix::nitro;
             } else if (i==argc || !megamix::parse(argv[i], card)) {
-                fprintf(stderr, "Choose exhibition, ddp-rumble, raw, nitro or two different wrestlers and a venue (e.g. ddp,rock,raw).\n");
+                fprintf(stderr, "Choose exhibition, raw, nitro or two different wrestlers and a venue (e.g. ddp,rock,raw).\n");
                 return 2;
             }
             exhibition = true;
@@ -1590,10 +1590,11 @@ int main(int argc, char** argv) {
             game_options_menu->add_start_game_or_load_rom_option();
 #ifdef __linux__
             // Keep the regular start button and conversion picker independent.
-            auto launch_card = [](megamix::Card card, bool menus = false) {
+            auto launch_megamix = [] {
+                constexpr auto card = megamix::nitro;
                 const auto profile = recomp::get_config_path();
-                const auto start = [menus] {
-                    if (menus) megamix::openExhibition();
+                const auto start = [] {
+                    megamix::openExhibition();
                     recompui::update_game_mod_id("wwfnomercy");
                     recomp::start_game(u8"wwf.nomercy.us", {});
                     recompui::hide_all_contexts();
@@ -1610,18 +1611,15 @@ int main(int argc, char** argv) {
                 recompui::file::open_file_dialog([profile, card, start](bool success, const std::filesystem::path& path) {
                     if (!success) return;
                     if (!megamix::choose(card, profile, path)) {
-                        recompui::message_box("Nitro requires WCW/nWo Revenge (USA). Choose a valid ROM or ZIP and check profile write permissions.");
+                        recompui::message_box("AKI Megamix requires WCW/nWo Revenge (USA). Choose a valid ROM or ZIP and check profile write permissions.");
                         return;
                     }
                     start();
                 });
             };
             game_options_menu->set_bottom(7.5f, recompui::Unit::Percent);
-            game_options_menu->add_option("AKI Megamix", [launch_card] { launch_card(megamix::nitro, true); });
+            game_options_menu->add_option("AKI Megamix", launch_megamix);
             game_options_menu->add_option("Entrances", [] { megamix::display::openLibrary = true; });
-            game_options_menu->add_option("DDP Rumble  /  40 CPU", [launch_card] { launch_card(megamix::rumble); });
-            game_options_menu->add_option("RAW  /  Tazz vs Kane", [launch_card] { launch_card(megamix::raw); });
-            game_options_menu->add_option("Nitro  /  DDP vs Kane", [launch_card] { launch_card(megamix::nitro); });
 #endif
             game_options_menu->add_setup_controls_option();
             game_options_menu->add_settings_option();

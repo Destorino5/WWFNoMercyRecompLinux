@@ -45,6 +45,10 @@ int main(int argc, char** argv) {
     add("Undertaker WCW 1998.webm");
     add("Kane.txt");
     add("stock.avi");
+    std::stop_source cancel;
+    cancel.request_stop();
+    auto abandoned=scan(scanRoot,{},cancel.get_token());
+    assert(!abandoned.found && abandoned.suggestions.empty() && abandoned.review.empty());
     auto result=scan(scanRoot,{});
     assert(!result.error && result.found==6 && result.review.size()==6);
     assert(result.suggestions.at("wwf-2000/kane")==Pair({v,m}));

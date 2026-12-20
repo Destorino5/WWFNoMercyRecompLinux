@@ -85,6 +85,12 @@ struct Manager final : Rml::EventListener {
     Map original, edits;
     Scan result;
     std::future<Scan> pending;
+    std::stop_source cancel;
+    bool discarding=false;
+    void request(string cmd) {
+        // Wheel events and pointer-up can arrive in the same poll as Back.
+        if (action!="close" && action!="discard") action=std::move(cmd);
+    }
     std::vector<size_t> order;
     string action, query, message;
     bool dirty=false, changed=false, review=false, assigned=false;
@@ -99,7 +105,7 @@ struct Manager final : Rml::EventListener {
                 break;
             }
             if (event.GetId()==Rml::EventId::Click && el->HasAttribute("data-do")) {
-                action=el->GetAttribute<string>("data-do","");
+                request(el->GetAttribute<string>("data-do",""));
                 break;
             }
             el=el->GetParentNode();
@@ -114,7 +120,7 @@ struct Manager final : Rml::EventListener {
         message=config.writable ? "Select a folder to match local files, or click a video or music slot." :
             "Cannot read entrances.json. Saving disabled to protect your mappings.";
         page=reviewIndex=0;
-        assigned=review=changed=false;
+        discarding=assigned=review=changed=false;
         dirty=true;
         doc=make(context,style,true);
         if (doc) {
@@ -123,6 +129,7 @@ struct Manager final : Rml::EventListener {
         }
     }
     void finish() {
+        cancel.request_stop();
         if (!doc) return;
         doc->RemoveEventListener(Rml::EventId::Click,this);
         doc->RemoveEventListener(Rml::EventId::Mouseover,this);
@@ -142,6 +149,9 @@ struct Manager final : Rml::EventListener {
     void applyScan() {
         if(!pending.valid() || pending.wait_for(0s)!=std::future_status::ready) return;
         dirty=true;
+        // A cancelled job may finish after the library has reopened.
+        // Drain it without merging any assignments from the old visit.
+        if (cancel.stop_requested()) { pending={}; return; }
         try { result=pending.get(); }
         catch (...) { message="Could not read that folder. Existing assignments kept."; return; }
         unsigned applied=0;
@@ -164,15 +174,21 @@ struct Manager final : Rml::EventListener {
         if (action.empty()) return;
         string cmd=std::exchange(action,{});
         dirty=true;
-        if (cmd=="close" || cmd=="save") {
-            if (pending.valid()) {message="Finishing folder scan...";return;}
+        if (cmd=="close" || cmd=="discard" || cmd=="save") {
+            if (cmd=="close" && changed && !discarding) {
+                discarding=true;
+                message="Discard unsaved changes? Press Back again to discard or Save to keep them.";
+                return;
+            }
             if (cmd=="save") {
+                if (pending.valid() && !cancel.stop_requested()) {message="Finishing folder scan...";return;}
                 for (auto& [key,pair]:edits) if (pair!=original[key]) config.paths[key]=pair;
                 if (!config.save(dir)) { message="Could not save entrances.json. Check your profile folder."; return; }
                 media::init(dir/"media");
             }
             finish(); return;
         }
+        if (discarding) {discarding=false; message="Editing assignments.";}
         if (cmd=="stats") {config.diagnostics=!config.diagnostics;changed=true;}
         if (cmd=="next") ++page;
         if (cmd=="prev" && page) --page;
@@ -181,7 +197,9 @@ struct Manager final : Rml::EventListener {
         if (cmd=="scan" && !pending.valid()) {
             if (auto folder=browse(true);!folder.empty()) {
                 message="Scanning "+folder.filename().string()+"...";
-                pending=std::async(std::launch::async,scan,folder,edits);
+                cancel=std::stop_source{};
+                try { pending=std::async(std::launch::async,scan,folder,edits,cancel.get_token()); }
+                catch (...) { message="Cannot start scan. Existing assignments kept."; }
             }
         }
         if (cmd=="review" && !result.review.empty()) {
@@ -239,7 +257,7 @@ struct Manager final : Rml::EventListener {
         html<<"<div class='box'><div class='toolbar'><div class='heading'>Entrances</div>";
         button("stats",config.diagnostics?"FPS on":"FPS off");
         button("scan",pending.valid()?"Scanning...":"Scan folder");
-        button("close",changed?"Discard":"Back");
+        button(discarding?"discard":"close",discarding?"Discard":"Back");
         button("save","Save &amp; close",true);
         html<<"</div><div class='small'>Videos use their own audio unless you choose a music file. Nitro plays audio only.</div>"
             <<"<div class='filters'><div class='query'>"<<(query.empty()?"Type to search all wrestlers":esc(query))<<"</div>";
@@ -308,24 +326,27 @@ void pollStats() {
 }
 }
 
+bool libraryOpen() { return manager.doc!=nullptr; }
+
 bool handle(const SDL_Event& event) {
     if (!manager.doc && event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_F9 && !event.key.repeat) {
         diagnostics=!diagnostics; return true;
     }
     if (!manager.doc) return false;
+    if (event.type==SDL_CONTROLLERAXISMOTION || event.type==SDL_KEYUP) return true;
     if (event.type==SDL_MOUSEWHEEL) {
-        manager.action=event.wheel.y>0?"prev":"next"; return true;
+        manager.request(event.wheel.y>0?"prev":"next"); return true;
     }
     if (event.type==SDL_CONTROLLERBUTTONDOWN || event.type==SDL_CONTROLLERBUTTONUP) {
         if (event.cbutton.button==SDL_CONTROLLER_BUTTON_B && event.type==SDL_CONTROLLERBUTTONDOWN)
-            manager.action="close";
+            manager.request("close");
         return true;
     }
     if (event.type==SDL_KEYDOWN) {
         auto key=event.key.keysym.sym;
-        if(key==SDLK_ESCAPE) manager.action="close";
-        else if(key==SDLK_PAGEDOWN) manager.action="next";
-        else if(key==SDLK_PAGEUP) manager.action="prev";
+        if(key==SDLK_ESCAPE) { if (!event.key.repeat) manager.request("close"); }
+        else if(key==SDLK_PAGEDOWN) manager.request("next");
+        else if(key==SDLK_PAGEUP) manager.request("prev");
         else if(key==SDLK_BACKSPACE && !manager.query.empty()) manager.query.pop_back();
         else if(key>=32 && key<=126 && manager.query.size()<50) manager.query+=char(key);
         manager.dirty=true;
@@ -338,6 +359,7 @@ bool handle(const SDL_Event& event) {
 bool update(Rml::Context* context, bool inGame, bool paused) {
     if (!inGame && openLibrary.exchange(false) && !manager.doc) manager.start(context);
     if (manager.doc) { manager.process(); manager.render(); }
+    else if (manager.pending.valid()) manager.applyScan();
     if (!inGame || paused || !diagnostics) {
         close(hud);lastBits=~0u;return false;
     }

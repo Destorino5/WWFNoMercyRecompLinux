@@ -57,3 +57,8 @@
 +                        addBox(box, callBase[pr] + d);
                      }
                  }
+@@ -1832,3 +1852,3 @@
+             // without the Z-buffer, back to front, so depth writes can't identify the 3D scene.)
+-            const bool wcwRtProj = (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
++            const bool wcwRtProj = !nomercy::matchupScene.load() && (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
+                 (p.fbStorage->colorTarget != nullptr) && proj.usesViewport();

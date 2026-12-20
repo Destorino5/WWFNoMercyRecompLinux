@@ -2,13 +2,19 @@
 
 The game reads optional local files. It does not contact YouTube or bundle music and videos. Use **Entrances** in the launcher to make changes before starting the game. Playback requires the `ffmpeg` command in the game's PATH. If a clip or decoder is unavailable, the game keeps its own entrance for that stream.
 
-## Test 4 library
+## Launcher library
+
+Back, Escape and controller B leave the library. With unsaved edits the first press asks for confirmation. Save & close keeps the edits. Discard or a second cancel drops them. Leaving during a scan cancels it. An old result cannot apply suggestions to a later visit.
 
 Choose **Scan folder** to preview local assignments. Matching uses whole names, aliases, common spelling errors and era tags. The scanner accepts mixed-case extensions and searches up to 12 nested folders. It does not follow directory symlinks. The scan looks for nonempty regular files with supported extensions. FFmpeg checks the actual streams during playback. A folder scan skips existing assignments. **Review** handles competing tracks and unclear identities.
 
 Use the video and music columns independently. Select a cell to browse, use the cross to clear, then choose **Save & close**. The versioned profile file `megamix/entrances.json` stores absolute paths under independent edition keys such as `wwf-2000/chris-jericho` and `wcw-1998/jericho`. An explicitly cleared assignment suppresses a legacy filename for that row. Saving replaces the settings file atomically. A corrupt or unknown version disables saving to protect the original.
 
 The automatic name table uses `catalogue.h` for each original ID and attire mask. The same lookup selects the playback key at entrance time. Both Jericho rows can store files now. Only the WWF version has a playable ID in this build. The Rock is `wwf-2000/rock`. The default music is his in-game theme until a local track is supplied.
+
+## Victory music
+
+On replay, the game selects the winning participant before it looks up the theme byte at `800DBB40`. The hook uses that live ID and attire for an audio-only request. It starts once, even when the winner was also the last run-in. With no playable local audio DDP uses the neutral result cue and a stock wrestler keeps their game theme. Exit the match to clear the selection. Test DDP and The Rock in both orders with distinct tracks.
 
 ## Royal Rumble
 

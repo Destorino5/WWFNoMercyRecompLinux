@@ -289,6 +289,10 @@ int main() {
     }
     update(5);
     assert(phase==6 && anim()==0x4471);
+    set(0x1044a4,std::bit_cast<uint32_t>(2110.f));
+    set(0x133aa0,0x80105900);
+    nm_walk_camera(ram.data());
+    assert(position(0x133aa0+0x54)==2110.f && position(0x1338e0+0x54)==0.f);
     const float height=position(actor+0x258);
     assert(height<121.5f && height>115.f);
     set(0xa1130+8*0x7c+16, 0x7fc00000);

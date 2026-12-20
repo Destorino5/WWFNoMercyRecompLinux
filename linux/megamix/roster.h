@@ -9,9 +9,16 @@ namespace megamix::roster {
 inline constexpr unsigned stockPages = 12, pageSize = 9, rowSize = 56;
 inline constexpr unsigned firstId = 0x0d01, firstIndex = 0x66;
 inline constexpr unsigned portraitFile = 0x7100;
-inline constexpr unsigned count = 50; // Test 4.4, unique guest profiles with one shared moveset
+// Reserve the old IDs for saved 4.4 events. Only the standalone capacity
+// tests expose numbered entries to the menu and Random.
+inline constexpr unsigned reserved = 50;
+#ifdef NM_MEGAMIX_CAPACITY_TEST
+inline constexpr unsigned count = reserved;
+#else
+inline constexpr unsigned count = 1;
+#endif
 inline constexpr unsigned pageCount = (count + pageSize - 1) / pageSize;
-constexpr bool imported(unsigned id) { return id - firstId < count; }
+constexpr bool imported(unsigned id) { return id - firstId < reserved; }
 constexpr Wrestler resolve(unsigned id) {
     return imported(id) ? Wrestler::Ddp : static_cast<Wrestler>(id);
 }
@@ -21,9 +28,6 @@ constexpr unsigned participant(Wrestler w) {
 std::string displayName(unsigned id, bool abbreviated);
 void loadPortrait();
 void begin();
-// Temporary 4.4 capacity test. Only the launcher's explicit CPU card opts in.
-void prepareTestRumble(uint8_t* ram);
-bool testRumbleStrike(uint8_t* ram, uint32_t source, uint32_t target);
 void update(uint8_t* ram);
 bool preview(unsigned actor);
 struct Actor {

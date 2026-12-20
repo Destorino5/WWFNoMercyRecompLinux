@@ -21,6 +21,9 @@ namespace nomercy {
     inline std::atomic<bool> smoothRequested{false};
     inline std::atomic<bool> smoothScene{false};
     inline std::atomic<bool> matchActive{false};
+    // The native VS card has a baked portrait light and a 2D background.
+    // Its two models are not a subset of the next match's arena.
+    inline std::atomic<bool> matchupScene{false};
     inline std::atomic<bool> storyScene{false};
     constexpr bool storyScreen(unsigned screen) {
         return screen == 0x17 || screen == 0x18 || screen == 0x1d;

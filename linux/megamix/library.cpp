@@ -152,7 +152,8 @@ Map effective(const fs::path& directory, const Settings& settings) {
     return result;
 }
 
-Scan scan(const fs::path& folder, const Map& current) {
+Scan scan(const fs::path& folder, const Map& current, std::stop_token cancel) {
+    if (cancel.stop_requested()) return {};
     Scan result;
     using Key=std::pair<std::string,Track>;
     std::map<Key,std::vector<fs::path>> choices;
@@ -161,6 +162,7 @@ Scan scan(const fs::path& folder, const Map& current) {
     if(ec) result.error=true;
     for (;it!=end;it.increment(ec)) {
         if (ec) { result.error=true; break; }
+        if (cancel.stop_requested()) return {};
         if (it.depth()>=12) it.disable_recursion_pending();
         const auto& path=it->path();
         auto track=type(path);
@@ -176,6 +178,7 @@ Scan scan(const fs::path& folder, const Map& current) {
     }
     if (ec) result.error=true;
     for (auto& [key,files]:choices) {
+        if (cancel.stop_requested()) return {};
         if (files.size()==1) {
             result.suggestions[key.first][key.second]=files[0];
             ++result.found;

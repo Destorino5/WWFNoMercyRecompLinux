@@ -55,6 +55,12 @@ would need its own authored transition. He uses his original long in-ring
 pose (0x43E4) for the corner effect. Tazz uses 0x442E. Other solo walkers
 reuse an observed taunt if available, otherwise a short stance.
 
+## Stage camera cut
+
+On RAW the stage and arena solve the camera in different coordinate systems. On the first arena frame the three native screen-layer nodes can still carry the old translation. After `800E2388` the solo walk refreshes their positions from the new camera before culling. A parent check protects other uses of these nodes. The game keeps control of the nameplate’s animation. DDP’s Nitro title finishes before his run.
+
+The first pose after a cut has no interpolation history. The worker keeps the solo entrance layers together even when that pose takes two retraces. This prevents an intermediate display list appearing by itself between complete frames. Group choreography and gameplay room changes are independent of this setting.
+
 ## DDP motion path
 
 The Nitro entrance uses the close-up truss set in the stage room and
@@ -69,7 +75,7 @@ z=350. No Mercy's 0x4473 running sequence matches the keyframes of Revenge
 0xE6E and No Mercy 0x2E3F. The latter uses this speed at 0x8010F100.
 The final shot moves inside the ropes for the raised fist and diamond.
 The staging follows DDP's movements in the supplied Revenge recording.
-This solo entrance omits the accompanying manager, smoke and flashes.
+This solo entrance omits the accompanying manager. The current pyro adds smoke and flashes.
 The level aisle affects presentation only. Match collision and backstage
 routes still use the original layout.
 

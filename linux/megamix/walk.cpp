@@ -12,6 +12,7 @@
 #include "megamix/roster.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
+#include "megamix/nitro.h"
 
 extern "C" {
 void func_8001E7A4(uint8_t*, recomp_context*);
@@ -116,10 +117,9 @@ constexpr unsigned stageLead = 23;
 // US Rev 1 0x4473 is the same 18-tick run as 0x2E3F (12 cm/tick at 8010F100)
 // and has the same keyframes as Revenge 0xE6E.
 constexpr unsigned approachTicks = 200, runCycle = 18;
-constexpr float nitroOrigin = 2490.f - 190.f;
 constexpr float runStride = 12.f;
 constexpr float runStart = apron + runStride * 6 * runCycle;
-constexpr float diamondZ = runStart - nitroOrigin;
+constexpr float diamondZ = runStart - megamix::nitroStageOffset;
 float ease(float t) {
     t = std::clamp(t, 0.f, 1.f);
     return t*t*(3.f-2.f*t);
@@ -240,6 +240,18 @@ void diamondFinale(uint8_t* r, unsigned tick) {
              217 + 50*raising - 49*lowered, -28);
     }
 }
+}
+
+// 801075DC and 80107964 anchor three native screen layers to the old
+// camera via 800E20C4. On the cut they can be 2300 units behind the new
+// lens and fail culling for one frame. Refresh just their translations
+// after 800E2388, before the game evaluates the display hierarchy.
+extern "C" void nm_walk_camera(uint8_t* r) {
+    if (!entrance.extended || word(r,multiActor)) return;
+    for (unsigned node : {0x1338e0u, 0x1339c0u, 0x133aa0u}) {
+        if (word(r,node)==0x80105900)
+            std::memcpy(r+node+0x1c+48, r+0x10449c, 3*sizeof(float));
+    }
 }
 
 extern "C" void nm_walk_stop(uint8_t* r) {
@@ -400,7 +412,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         shot(r, -160.f+frame*1.6f, 170, -720, 106, -218);
     }
     if (!e.extended) return;
-    write32(r, nameplate, 0);
+    if (e.revengeIntro() || e.step>49) write32(r, nameplate, 0);
     write32(r, 0x1056e0, -6);
     if (e.phase == 6) {
         const unsigned aisle = e.aisleTicks - slideTicks - ringWalkTicks;

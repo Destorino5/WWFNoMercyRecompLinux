@@ -15,7 +15,7 @@ movie is present, no entrance video should appear in this venue.
 
 ## Venue ownership
 
-Test 4.4 assigns Nitro 01–20 host IDs `0x564e0001–0x564e0014`. In Arena, use C-left or C-right to switch between WWF and WCW. The existing ten-row menu keeps the native preview, cursor, confirmation and tab transitions. The WCW list scrolls over 20 choices. The selected event is resolved before the game indexes the fixed-size RAW layout tables. PPV uses event IDs `0x0B–0x1E`. Nitro 01 keeps the previous ID. The opening pan on screen `0x28` activates the chosen venue before the VS screen. Artwork and geometry are shared for this capacity test.
+Use C-left or C-right in Arena to switch between WWF and WCW. Test 4.5 shows one Monday Nitro in the same list with the native preview and cursor. Nitro retains host ID `0x564e0001` and PPV ID `0x0B`. Existing PPV events from Test 4.4 using `0x0B–0x1E` all load Nitro. The opening pan on screen `0x28` activates the chosen venue before the VS screen.
 
 The build runs `nitro_patch.py` on temporary copies of generated functions.
 The script checks its target addresses, accepts an identical second run and
@@ -69,6 +69,8 @@ keeps the four trusses in depth and rotates each WCW plinth with its
 letters to meet the No Mercy wall at `z=-120`. This keeps the side lanes
 clear without replacing collision segments `12E` and `134`. The donor's
 tower lights use the same material as the distant set.
+
+The close-up walkout reads the arena’s own No Mercy rail mesh `581` from the local cartridge. Its arena origin is 1500, so the close-up uses 1500 − 2300 = −800 in addition to its authored origin. Only that origin changes. File `70DD` uses the same Revenge rail material as the arena. This retains both sides of the aisle during the pose and run. Fight room 10 leaves this slot empty to keep the playable return route clear.
 
 The walkout uses a flat approach. In fight room 10 the loader substitutes
 a level floor down to `z=-540` and the sloping return surface that drops

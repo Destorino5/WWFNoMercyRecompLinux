@@ -35,14 +35,15 @@ bool launched = false;
 bool picker = false;
 unsigned entrant = 4;
 bool installed = false;
-bool runIn = false;
+enum class Music { None, RunIn, Victory };
+Music matchMusic = Music::None;
 // The menu's four opening wrestlers are only valid for match setup and
 // full entrances. Mid-match replacements and story actors have their own IDs.
 const uint8_t* matchRam = nullptr;
-void endRunIn() {
-    if (!runIn) return;
+void endMatchMusic() {
+    if (matchMusic == Music::None) return;
     media::select("",false);
-    runIn=false;
+    matchMusic=Music::None;
 }
 
 fs::path donorFile(const fs::path& profile) { return profile/"megamix"/"wcw.revenge.us.z64"; }
@@ -130,7 +131,6 @@ bool importDonor(const fs::path& profile, const fs::path& path) {
 bool parse(std::string_view arg, Card& out) {
     if (arg=="raw") { out=raw; return true; }
     if (arg=="nitro") { out=nitro; return true; }
-    if (arg=="ddp-rumble") { out=rumble; return true; }
     auto fighter=[](std::string_view v) -> std::optional<Wrestler> {
         if (v=="rock") return Wrestler::Rock;
         if (v=="ddp") return Wrestler::Ddp;
@@ -171,7 +171,7 @@ void menus(uint8_t* ram) {
     roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
     if (screen!=0x2a) {
-        endRunIn();
+        endMatchMusic();
         finishEntrance();
     }
     if (screen==0 || screen==2 || screen==7 || screen==6) {
@@ -183,8 +183,11 @@ void menus(uint8_t* ram) {
     if (screen==5 || screen==0x1a || screen==0x1b) active=false;
     // The PPV opening pan (28) loads the arena before the VS screen.
     if (screen==0x19 || screen==0x28 || screen==0x2a) {
+        const bool wasNitro=isNitro();
         selected.venue=venue::selected(get<uint8_t>(ram,0xbd5a0));
         active=true;
+        // Restoring a PPV can skip the venue selector.
+        if (!wasNitro && isNitro()) initNitroLocal(recomp::get_rom());
     }
 }
 
@@ -193,7 +196,7 @@ extern "C" int nm_venue_enabled() {
 }
 
 extern "C" unsigned nm_venue_open(uint8_t* ram, unsigned cursor, unsigned unlocked) {
-    if (!nm_venue_enabled() || !initNitroMenu(recomp::get_rom())) return cursor;
+    if (!nm_venue_enabled() || !initNitroLocal(recomp::get_rom())) return cursor;
     return venue::open(ram,cursor,unlocked);
 }
 
@@ -246,13 +249,16 @@ extern "C" void nm_megamix_intro(uint8_t* ram) {
 // used as an index into the ROM's wrestler or arena tables.
 extern "C" int nm_megamix_card(uint8_t* ram) {
     using namespace megamix;
-    nomercy::storyScene = nomercy::storyScreen(get<uint16_t>(ram,0x457a4));
+    const unsigned screen=get<uint16_t>(ram,0x457a4);
+    nomercy::storyScene = nomercy::storyScreen(screen);
+    nomercy::matchupScene = screen==0x19;
     if (!privateExhibition) return 0;
     if (picker) {
         menus(ram);
         return 0;
     }
     if (launched) {
+        if (get<uint16_t>(ram,0x457a4)!=0x2a) endMatchMusic();
         // Keep the card for a direct rematch. Disarm it on return to setup.
         if (active && get<uint16_t>(ram,0x457a4)<=7) {
             finishEntrance();
@@ -263,10 +269,7 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
     if (get<uint16_t>(ram,0x457a4)!=0 || get<int32_t>(ram,0x457a0)!=0) return 0;
     matchRam=ram;
     active=launched=true;
-    if (selected.stressRumble) {
-        roster::prepareTestRumble(ram);
-        return 1;
-    }
+    if (isNitro()) initNitroLocal(recomp::get_rom());
     put<uint32_t>(ram,0xa957c,1);   // singles
     put<uint16_t>(ram,0x457a4,0x2a); // launch match
     put<uint16_t>(ram,0x457a6,0x1b); // previous screen, player selection
@@ -311,7 +314,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
                                       unsigned tick, unsigned venue, const recomp_context* ctx) {
     using namespace megamix;
     if (!phase || player>=4) { finishEntrance(); return; }
-    endRunIn();
+    endMatchMusic();
     entrant=player;
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
@@ -341,24 +344,36 @@ extern "C" int nm_flat_aisle(const uint8_t* ram) {
 }
 
 extern "C" void nm_runin_end() {
-    megamix::endRunIn();
+    megamix::endMatchMusic();
 }
 
 // 800E22D8 selects the theme before loading a new model. Its negative
 // request releases the runner, but the music continues until 800DA148
 // switches back to the match track. Unloading the match also ends it.
-extern "C" void nm_runin_theme(uint32_t id, uint32_t attire) {
+namespace {
+void playMatchTheme(unsigned id, unsigned attire, megamix::Music event) {
     using namespace megamix;
-    if (!active) return;
-    nm_runin_end();
+    endMatchMusic();
     const auto* entry = catalogue::lookup(unsigned(roster::resolve(id)),attire);
     if (!entry) return;
     media::select(entry->slug,false,false,true);
-    runIn=true;
-    std::fprintf(stderr,"[megamix] Run-in id=%04x type=%u clip=%s\n", id,(attire&3)+1,entry->slug);
+    matchMusic=event;
+    std::fprintf(stderr,"[megamix] %s id=%04x type=%u clip=%s\n",
+                 event==Music::Victory ? "Victory" : "Run-in",id,(attire&3)+1,entry->slug);
+}
 }
 
-extern "C" void nm_rumble_strike(uint8_t* ram, uint32_t source, uint32_t target) {
+extern "C" void nm_runin_theme(uint32_t id, uint32_t attire) {
+    if (megamix::active) playMatchTheme(id,attire,megamix::Music::RunIn);
+}
+
+extern "C" int nm_victory_theme(uint32_t id, uint32_t attire) {
     using namespace megamix;
-    if (active && selected.stressRumble) roster::testRumbleStrike(ram,source,target);
+    if (!active) return 0;
+    // 800DA0F4 polls this choice every tick through the entire replay.
+    if (matchMusic!=Music::Victory) playMatchTheme(id,attire,Music::Victory);
+    // An imported biography inherits the template's music byte. Use
+    // the neutral result if no local track is playable. Stock wrestlers
+    // retain their own fallback, including alternate gimmicks.
+    return installed && roster::imported(id);
 }

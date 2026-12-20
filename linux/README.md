@@ -1,8 +1,8 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 4.4** · [Setup and testing checklist](../docs/megamix-test-4.4.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.5** · [Setup and testing checklist](../docs/megamix-test-4.5.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
 
-Choose **AKI Megamix** to test 50 numbered DDP entries across **WCW 1998 1–6**. Press N64 **L** once from **SUPERSTARS 1** to reach 46–50. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW**. Use Up and Down to scroll through Nitro 01–20. The numbered entries share artwork and media. **DDP Rumble / 40 CPU** starts a separate one-strike elimination test. Regular Rumbles keep the original rules. **Start Game** opens the normal save. DDP's gameplay conversion remains partial.
+Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find DDP in **WCW 1998 1**. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW** for Nitro. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Test 4.5 retires the launcher matches and the numbered stress test. DDP’s gameplay conversion remains partial.
 
 This is the native x86-64 Linux fork of [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp).
 It runs through SDL2 and Vulkan. Bring your own **WWF No Mercy (USA) Rev 1** ROM.
@@ -35,7 +35,7 @@ Extract the archive into a separate directory and open **Settings → Graphics**
 | 60 (Smooth) | Off | 60 FPS | Test 3 motion. The game builds an extra pose and draws the whole scene again |
 | 60 (Smooth) | 2X | 120 FPS | RT64 adds one intermediate frame between each pair of Smooth draws |
 
-**Smooth** calculates a halfway pose using joint angles, hip positions and camera motion. The game solves the skeleton and submits a second display list. This keeps body parts together better during complex moves than interpolating only in the renderer. All modes preserve the original 30 Hz controls, AI, collisions and match clock. Smooth can add up to one 60 Hz frame of visual delay.
+**Smooth** calculates a halfway pose using joint angles, hip positions and camera motion. The game solves the skeleton and submits a second display list. This keeps body parts together better during complex moves than interpolating only in the renderer. Held props follow the hand on the extra pose. Free weapons with continuous motion get an intermediate position and rotation. All modes preserve the original 30 Hz controls, AI, collisions and match clock. Smooth can add up to one 60 Hz frame of visual delay.
 
 **Interpolation** controls the additional RT64 frames above the chosen base rate. Smooth also samples the wrestler and camera during the stage, aisle and ring sections of Megamix solo entrances. The opening shot, 3D menus and stock entrances still use RT64 to reach 60 or 120 FPS. Prerecorded clips, some effects and 2D animations keep their original timing. Pauses, camera cuts and late frames can reduce the number of intermediate frames. A GPU under sustained load can still slow the game.
 
