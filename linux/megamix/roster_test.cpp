@@ -142,7 +142,7 @@ int main() {
     write<uint16_t>(cast+0x264,rock);
     write<uint16_t>(cast+0x318+0x264,firstId);
     write<uint16_t>(cast+0x318+0x26c,2);
-    for (unsigned scene : {0x17,0x18}) {
+    for (unsigned scene : {0x17,0x18,0x1d}) {
         write<uint16_t>(0x457a4,scene);
         update(r);
         assert(!preview(0) && model(r,0).id==rock && commandOwner(r,0)==firstId);

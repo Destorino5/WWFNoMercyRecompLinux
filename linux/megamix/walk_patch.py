@@ -15,6 +15,9 @@ HOOKS = {
     },
     7: {
         "80011D30": "if (nm_motion_private(ctx->r4)) { ctx->r2 = 0; return; }",
+        # Championship and preview actors can also restart a motion at
+        # a specified frame, without going through the sequential loader.
+        "80012994": "if (nm_motion_seek(rdram, ctx)) return;",
         "80012A8C": "if (nm_motion_frame(rdram, ctx, 1)) return;",
         "80012B24": "if (nm_motion_frame(rdram, ctx, 0)) return;",
     },
@@ -43,6 +46,16 @@ def apply(directory):
             mark = "\n    " + hook
             if not src.startswith(mark, index):
                 src = src[:index] + mark + src[index:]
+        if unit == 47:
+            # The story dispatcher temporarily borrows the regular entrance
+            # driver. Release it before the next camera and cast are read.
+            label = "L_8010E9C0:\n"
+            call = "    // 0x8010E9C0: jal         0x8010D29C\n"
+            end = label + "    nm_walk_stop(rdram);\n" + call
+            if end not in src:
+                if src.count(label + call) != 1:
+                    raise ValueError(f"{path}: unexpected Championship scene handoff")
+                src = src.replace(label + call, end)
         if src != original:
             edits[path] = src
     for path, src in edits.items():

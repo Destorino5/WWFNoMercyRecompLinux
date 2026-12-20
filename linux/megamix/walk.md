@@ -92,6 +92,27 @@ The two sets of keyframes are also present unchanged in the USA Rev 1 data
 under 0x4310 and 0x432E, with different header tags. The POC reads Revenge
 directly to exercise the new loading path.
 
+## Championship handoff
+
+Rebellion runs the entrance inside the story overlay. At 0x8010E9C0 the
+dispatcher returns from the entrance to the story. Release the walk, camera,
+audio and cues there before 0x8010D29C can assign the next role. The saved
+chapter supplies its own participant list even before any match has loaded.
+
+The previous actor's decoder can still request a key from the outgoing pose.
+The action resolver checks who may select a clip. The reader services an
+already selected private clip independently of whether the walk is still
+active. This covers header reads, sequential playback (0x80012A8C and
+0x80012B24) and the direct frame seek at 0x80012994. Passing 0x6D11 to
+the stock file lookup at 0x80003BD0 leaves it spinning in 0x80003BEC.
+
+A seek drains outstanding cartridge DMA, resets effects on a clip change
+and invalidates the last decoded frame. It copies the preceding even key
+into the current buffer of the requested actor, clamped to the available
+source keys. The native decoder still evaluates the intermediate pose.
+Ordinary actions retain their original lookup, effects and cache paths.
+The scene script, its white flash and the story save format are unchanged.
+
 ## Verification
 
 Run the standalone checks from the repository root with submodules available.

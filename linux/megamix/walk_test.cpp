@@ -16,7 +16,7 @@ namespace {
 std::array<uint8_t, 8*1024*1024> ram;
 std::array<uint8_t, 4+98*74> sample;
 std::array<uint8_t, 4+98*64> finale;
-unsigned phase, tick, stops, switches, drained;
+unsigned phase, tick, stops, switches, drained, cleared;
 bool ddp, useNitro;
 constexpr unsigned actor = 0x280000;
 void set(unsigned index, uint32_t value) {
@@ -76,7 +76,11 @@ void func_80011A54(uint8_t*, recomp_context* c) {
     assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
-void func_80012B24(uint8_t*, recomp_context*) { ++drained; }
+void func_80013EB0(uint8_t*, recomp_context* c) { assert(c->r4 < 4); ++cleared; }
+void func_80012B24(uint8_t* r, recomp_context* c) {
+    ++drained;
+    r[(0x69f20+c->r4*0xc0+3)^3] = 0;
+}
 }
 
 int main() {
@@ -162,12 +166,40 @@ int main() {
     ctx.r4 = 0x6d11;
     assert(nm_motion_header(&ctx, 0) && ctx.r2 == 147);
     sample[3] = 0;
-    assert(!nm_motion_header(&ctx, 0));
+    assert(nm_motion_header(&ctx, 0) && !ctx.r2);
+    ctx.r4 = 0;
+    assert(nm_motion_frame(ram.data(), &ctx, 1) && ram[0x100000^3] == 0xcd);
+    assert(nm_motion_seek(ram.data(), &ctx) && ram[0x100000^3] == 0xcd);
+    ctx.r4 = 0x6d11;
     sample[3] = 147;
     ddp = false;
-    assert(!nm_motion_header(&ctx, 0));
     nm_walk_stop(ram.data());
     assert(stops == 3);
+    // Rebellion returns to dialogue on the same overlay. A cached 6D11
+    // is rewound through 80012994 after the entrance has released player 1.
+    // The first action of the next role still belongs to the cartridge.
+    set(0x457a4,0x00170017);
+    set(0xa872c,0x2a);
+    set(slot+4,0x6d11001b);
+    assert(nm_motion_header(&ctx, 0) && ctx.r2==147);
+    ctx.r4=0;
+    ctx.r5=0x6d11;
+    ctx.r6=0;
+    assert(nm_motion_seek(ram.data(), &ctx));
+    assert(readWord(slot+4)==0x6d11ffff && ram[0x100000^3]==0xab);
+    assert(!cleared && nm_motion_status(ram.data(),&ctx));
+    ctx.r6=3;
+    assert(nm_motion_seek(ram.data(), &ctx) && ram[0x100000^3]==0xcd);
+    sample[4+73*98]=0xef;
+    ctx.r6=146;
+    assert(nm_motion_seek(ram.data(), &ctx) && ram[0x100000^3]==0xef);
+    ctx.r6=300;
+    assert(nm_motion_seek(ram.data(), &ctx) && ram[0x100000^3]==0xef);
+    ctx.r5=0x2dde;
+    assert(!nm_motion_seek(ram.data(), &ctx) && !cleared);
+    set(slot+4,0x2dde0001);
+    assert(!nm_motion_status(ram.data(),&ctx));
+    assert(!nm_motion_frame(ram.data(),&ctx,0));
 
     // Only DDP's model in Superstar Select can borrow the celebration.
     // The preview follows his sideways step without editing the ring clip.
@@ -190,18 +222,38 @@ int main() {
         set(0x1064b0,1);
         assert(!nm_motion_resolve(ram.data(),&ctx));
     }
+    // A second actor may have a different current buffer. Re-seeking
+    // the unscaled ring action must neither reuse the preview crop nor
+    // write to the first actor's buffer or a fifth slot.
+    constexpr unsigned second=slot+0xc0;
+    set(second,0x0101);
+    set(second+4,0x44680018);
+    set(second+12,0x80101000);
+    ctx.r4=1;
+    ctx.r5=0x6d36;
+    ctx.r6=0;
+    assert(nm_motion_seek(ram.data(), &ctx));
+    assert(drained==2 && cleared==1 && readWord(second+4)==0x6d36ffff);
+    assert(uint16_t(readWord(0x101004))==0x6450 && uint16_t(readWord(0x100004))==0x6414);
+    ctx.r4=4;
+    assert(nm_motion_seek(ram.data(),&ctx) && !readWord(slot+4*0xc0+4));
+    assert(nm_motion_frame(ram.data(),&ctx,1) && !readWord(slot+4*0xc0+4));
+    assert(cleared==1);
     set(0x457a4,0x2a0000);
     set(0x1064b0,0xd01);
     assert(!nm_motion_resolve(ram.data(),&ctx));
     ctx.r4=0x6d11;
     ctx.r5=0x6d11;
 
-    // The imported bytes remain accessible to the donor reader. An ordinary
-    // slot must still use the stock decoder, including on a later exhibition.
+    // The ordinary wrestler cannot select a private motion. Its cartridge
+    // ID must still use the stock decoder, including in a later exhibition.
     set(0xa4038, 1);
     update(3);
     update(4);
-    assert(!nm_motion_header(&ctx, 0) && !nm_motion_resolve(ram.data(), &ctx));
+    assert(!nm_motion_resolve(ram.data(), &ctx));
+    ctx.r4=ctx.r5=0x4468;
+    set(slot+4,0x44680000);
+    assert(!nm_motion_header(&ctx, 0));
     ctx.r4 = 0;
     assert(!nm_motion_frame(ram.data(), &ctx, 1));
     assert(!nm_motion_status(ram.data(), &ctx));

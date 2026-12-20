@@ -86,9 +86,10 @@ Actor model(const uint8_t* ram, unsigned actor) {
     if (!ram || actor >= 4) return {};
     const auto id = read<uint16_t>(ram,0x76264 + 2*actor);
     const auto screen = read<uint16_t>(ram,0x457a4);
-    if (screen == 0x17 || screen == 0x18) {
+    if (screen == 0x17 || screen == 0x18 || screen == 0x1d) {
         // 800E6D9C commits the role's ID. Its attire lives with the role,
-        // since the match loader's costume byte is unused in dialogue.
+        // since the match loader's costume byte is unused in dialogue
+        // and on the post-match results screen.
         const unsigned ptr = read<uint32_t>(ram,0x106128);
         if (!source(ptr,4*0x318)) return {};
         const unsigned role = ptr-0x80000000u + actor*0x318;

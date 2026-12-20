@@ -17,6 +17,7 @@ extern "C" {
 void func_8001E7A4(uint8_t*, recomp_context*);
 void func_8002173C(uint8_t*, recomp_context*);
 void func_8011D2F8(uint8_t*, recomp_context*);
+void func_80013EB0(uint8_t*, recomp_context*);
 void func_80012B24(uint8_t*, recomp_context*);
 void func_80011A54(uint8_t*, recomp_context*);
 }
@@ -79,14 +80,19 @@ Entrance entrance{};
 // The Revenge celebration (move 351) is also the diamond taunt on
 // Superstar Select. Its animation cache is separate from the entrance.
 bool menuPose = false;
-Bytes motion(uint16_t id) {
+// Only DDP can request a private action. Once it is in a pose cache,
+// the decoder can still need its bytes after the entrance has ended.
+Bytes clipData(uint16_t id) {
     if (!nm_motion_private(id)) return {};
-    if (!(menuPose && id == ddpRing) &&
-        (!entrance.active || !entrance.ddp || !megamix::isDdp(entrance.player))) return {};
     Bytes data = megamix::ddpMotion(id - foreignBase);
     const unsigned frames = id == ddpStage ? 147 : 126;
     if (data.size() != 4 + frameSize*(1+frames/2) || be16(data, 2) != frames) return {};
     return data;
+}
+Bytes motion(uint16_t id) {
+    if (!(menuPose && id == ddpRing) &&
+        (!entrance.active || !entrance.ddp || !megamix::isDdp(entrance.player))) return {};
+    return clipData(id);
 }
 
 constexpr unsigned playerIndex = 0x133b94;
@@ -478,39 +484,42 @@ extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
     return 1;
 }
 extern "C" int nm_motion_header(recomp_context* ctx, unsigned field) {
-    auto data = motion(ctx->r4);
-    if (data.empty()) return 0;
+    if (!nm_motion_private(ctx->r4)) return 0;
+    const auto data = clipData(ctx->r4);
+    // Even a stale cache entry must never index the cartridge's header table.
+    if (data.empty()) {
+        if (field == 1) ctx->f0.fl = 0.f;
+        else ctx->r2 = 0;
+        return 1;
+    }
     if (field == 0) ctx->r2 = be16(data,2);
     else if (field == 1) ctx->f0.fl = 360.f/1024 * (be16(data,0) & 0x3ff);
     else ctx->r2 = be16(data,0) >> 10;
     return 1;
 }
 extern "C" int nm_motion_status(const uint8_t* r, recomp_context* ctx) {
-    unsigned slot = uint16_t(ctx->r4);
-    if (slot != 0 || motion(half(r, cache + slot*cacheStride + 4)).empty()) return 0;
+    const unsigned slot = uint16_t(ctx->r4);
+    if (slot >= 4 || !nm_motion_private(half(r, cache + slot*cacheStride + 4))) return 0;
     ctx->r2 = 0;
     return 1;
 }
-extern "C" int nm_motion_frame(uint8_t* r, const recomp_context* ctx, int first) {
-    const unsigned slot = uint16_t(ctx->r4);
-    if (slot != 0) return 0; // the entrance overlay uses its first model
-    const unsigned base = cache + slot*cacheStride;
-    const uint16_t id = first ? uint16_t(ctx->r5) : half(r, base+4);
-    const auto data = motion(id);
-    if (data.empty()) return 0;
-    if (first) {
-        // Drain the prior motion's queued read before borrowing its buffer.
-        write32(r, base+0x14, 0);
-        if (r[(base+3)^3]) {
-            auto args = *ctx;
-            func_80012B24(r, &args);
-        }
-        write16(r, base+4, id);
+
+namespace {
+// The stock decoder alternates two 98-byte keyframe buffers per actor.
+// Direct reads share those buffers with the cartridge DMA reader.
+void startClip(uint8_t* r, const recomp_context* ctx, unsigned base, uint16_t id) {
+    write32(r, base+0x14, 0);
+    if (r[(base+3)^3]) {
+        auto args = *ctx;
+        func_80012B24(r, &args);
     }
+    write16(r, base+4, id);
+}
+
+void copyKey(uint8_t* r, unsigned base, uint16_t id, Bytes data, unsigned key) {
     const unsigned current = r[(base+2)^3] & 1;
     const unsigned buffer = word(r, base + 8 + 4*current);
-    if (buffer < 0x80000000 || buffer > 0x80800000-frameSize) return 1;
-    const unsigned key = first ? 0 : (half(r,base+6)+1)/2;
+    if (buffer < 0x80000000 || buffer > 0x80800000-frameSize) return;
     const unsigned offset = 4 + frameSize*std::min<unsigned>(key, (data.size()-4)/frameSize-1);
     for (unsigned i = 0; i < frameSize; ++i) r[((buffer-0x80000000)+i)^3] = data[offset+i];
     if (menuPose && id == ddpRing) {
@@ -521,5 +530,41 @@ extern "C" int nm_motion_frame(uint8_t* r, const recomp_context* ctx, int first)
         const auto root = be16(data, offset + 6);
         write16(r, buffer - 0x80000000u + 6, (root & 0xfc00) | ((root & 0x3ff) / 4));
     }
+}
+}
+
+// 80012994 seeks to the even key at or before the requested frame.
+// A scene can rewind the previous pose while rebinding the same actor.
+// 80003BD0 only knows cartridge files and spins on these private IDs.
+extern "C" int nm_motion_seek(uint8_t* r, const recomp_context* ctx) {
+    const uint16_t id = ctx->r5;
+    if (!nm_motion_private(id)) return 0;
+    const unsigned slot = uint16_t(ctx->r4);
+    const auto data = clipData(id);
+    if (slot >= 4 || data.empty()) return 1;
+    const unsigned base = cache + slot*cacheStride;
+    if (half(r,base+4) != id) {
+        auto args = *ctx;
+        func_80013EB0(r, &args); // clear the previous action's effects
+    }
+    startClip(r,ctx,base,id);
+    write16(r,base+6,0xffff); // 80012A58 invalidates the decoded frame
+    copyKey(r,base,id,data,unsigned(std::max<int>(0,int16_t(ctx->r6))) / 2);
+    return 1;
+}
+
+extern "C" int nm_motion_frame(uint8_t* r, const recomp_context* ctx, int first) {
+    const unsigned slot = uint16_t(ctx->r4);
+    if (slot >= 4) return first && nm_motion_private(ctx->r5);
+    const unsigned base = cache + slot*cacheStride;
+    // Only the stock reader queues DMA. Let it finish any outstanding read.
+    if (!first && r[(base+3)^3]) return 0;
+    const uint16_t id = first ? uint16_t(ctx->r5) : half(r,base+4);
+    if (!nm_motion_private(id)) return 0;
+    const auto data = clipData(id);
+    if (data.empty()) return 1;
+    if (first) startClip(r,ctx,base,id);
+    const unsigned key = first ? 0 : (half(r,base+6)+1)/2;
+    copyKey(r,base,id,data,key);
     return 1;
 }

@@ -196,7 +196,11 @@ extern "C" unsigned nm_venue_open(uint8_t* ram, unsigned cursor, unsigned unlock
 }
 
 bool isDdp(unsigned slot) {
-    return installed && active && slot<4 && matchRam &&
+    if (!installed || !matchRam || slot>=4) return false;
+    // Championship fills this list for each scripted entrance. A saved
+    // chapter can go straight there without passing a match setup screen.
+    const auto screen=get<uint16_t>(matchRam,0x457a4);
+    return (active || screen==0x17 || screen==0x18) &&
            roster::imported(get<uint32_t>(matchRam,0xa4038+4*slot));
 }
 bool usesDdpMoves(unsigned player) {

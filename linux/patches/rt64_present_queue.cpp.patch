@@ -1,18 +1,106 @@
 --- a/lib/rt64/src/hle/rt64_present_queue.cpp
 +++ b/lib/rt64/src/hle/rt64_present_queue.cpp
-@@ -14,6 +14,8 @@
+@@ -14,6 +14,9 @@
  #include "render/rt64_wcw_raytracer.h"
  #include "render/rt64_wcw_device_lost.h"
  #include "rhi/rt64_render_hooks.h"
 +#include "megamix/entrance_frame.h"
 +#include "megamix/display.h"
++#include "megamix/present_timing.h"
 
  #include "rt64_workload_queue.h"
 
-@@ -1009,6 +1011,11 @@
+@@ -187,6 +190,7 @@
+
+     // [wcw hfr] Spike diagnostics: present waits that timed out since the last WCW_HFR_LOG line.
+     static uint32_t wcwHfrTimeouts = 0;
++    static thread_local megamix::display::PresentTiming nmTiming;
+
+     void PresentQueue::threadPresent(const Present &present, bool &swapChainValid) {
+         FramebufferManager &fbManager = ext.sharedResources->framebufferManager;
+@@ -559,6 +563,8 @@
+                         wcwHfrPresents / wcwHfrSecs, wcwHfrInterpolated / wcwHfrSecs, wcwHfrMaxBurst, wcwHfrFresh, wcwHfrFallback, wcwHfrStale,
+                         (long long)wcwHfrMaxAge, wcwHfrTimeouts, wcwHfrForced.exchange(0), wcwHfrPure.exchange(0), wcwHfrPurePairs.exchange(0),
+                         wcwHfrWorkloadsCompared.exchange(0), wcwHfrIds.exchange(0), wcwHfrIdPairs.exchange(0));
++                    nmTiming.report(wcwHfrSecs, ext.swapChain->getWidth(), ext.swapChain->getHeight(),
++                        ext.appWindow->getRefreshRate(), viOriginalRate, std::max(viOriginalRate, targetRate), presentWaitEnabled);
+                     wcwHfrStart = std::chrono::steady_clock::now();
+                     wcwHfrPresents = wcwHfrInterpolated = wcwHfrMaxBurst = 0;
+                     wcwHfrFresh = wcwHfrFallback = wcwHfrStale = wcwHfrTimeouts = 0;
+@@ -588,6 +594,7 @@
+                 }
+             }
+
++            if (wcwHfrLog) nmTiming.start();
+             // [wcw hfr] WCW_HFR_PACE=1: spread a game frame's presents evenly over its duration (present i at
+             // start + i * gameFrame / framesToPresent). Presenting on the next refresh bunches them on fast
+             // displays (2 frames ~7 ms apart at 144 Hz, then a long gap), which looks like judder.
+@@ -638,11 +645,13 @@
+                 wcwGamePacer.reset();
+             }
+
++            if (wcwHfrLog) nmTiming.split(nmTiming.pace);
+             double wcwAcqMs = 0.0;
+             if (presentFrame) {
+                 auto wcwAcq0 = std::chrono::steady_clock::now();
+                 swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
+                 const auto wcwAcq1 = std::chrono::steady_clock::now();
++                if (wcwHfrLog) nmTiming.split(nmTiming.acquire);
+                 wcwAcqMs = std::chrono::duration_cast<std::chrono::microseconds>(wcwAcq1 - wcwAcq0).count() / 1000.0;
+                 if (WcwPerf::enabled()) {
+                     WcwPerf::cpuPhase(WcwPerf::CpuPhase::Acquire, wcwAcq0, wcwAcq1);
+@@ -655,6 +664,7 @@
+                 RenderFramebuffer *swapChainFramebuffer = swapChainFramebuffers[swapChainIndex].get();
+                 RenderCommandList *commandList = ext.presentGraphicsWorker->commandList.get();
+                 const bool wcwPerf = WcwPerf::timingEnabled();
++                if (wcwHfrLog) nmTiming.start();
+                 const WcwPerf::Clock::time_point wcwRecordStart = wcwPerf ? WcwPerf::Clock::now() : WcwPerf::Clock::time_point();
+                 commandList->begin();
+                 wcwGpuTimer.begin(commandList);
+@@ -802,9 +812,11 @@
+                     const RenderCommandList *commandList = ext.presentGraphicsWorker->commandList.get();
+                     RenderCommandSemaphore *waitSemaphore = acquiredSemaphore.get();
+                     RenderCommandSemaphore *signalSemaphore = drawSemaphores[swapChainIndex].get();
++                    if (wcwHfrLog) nmTiming.split(nmTiming.record);
+                     const WcwPerf::Clock::time_point wcwSubmit = wcwPerf ? WcwPerf::Clock::now() : WcwPerf::Clock::time_point();
+                     ext.presentGraphicsWorker->commandQueue->executeCommandLists(&commandList, 1, &waitSemaphore, 1, &signalSemaphore, 1, ext.presentGraphicsWorker->commandFence.get());
+                     ext.presentGraphicsWorker->wait();
++                    if (wcwHfrLog) nmTiming.split(nmTiming.fence);
+                     if (wcwPerf) {
+                         WcwPerf::cpuPhase(WcwPerf::CpuPhase::PresentRecord, wcwRecordStart, wcwSubmit);
+                         WcwPerf::cpuPhase(WcwPerf::CpuPhase::PresentGpuWait, wcwSubmit, WcwPerf::Clock::now());
+@@ -988,6 +1000,7 @@
+             }
+
+             if (presentFrame && swapChainValid) {
++                if (wcwHfrLog) nmTiming.start();
+                 // Wait until the approximate time the next present should be at the current intended rate.
+                 // [wcw crt] Not with the beam simulator (WcwLogic::sleepFramePeriodBeforePresent).
+                 if (WcwLogic::sleepFramePeriodBeforePresent(presentTimestamp != Timestamp(), targetRate, viOriginalRate, crtFilter->beamActive())) {
+@@ -995,11 +1008,13 @@
+                     Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
+                 }
+
++                if (wcwHfrLog) nmTiming.split(nmTiming.pace);
+                 if (presentWaitEnabled) {
+                     WcwPerf::CpuScope wcwSwapWaitScope(WcwPerf::CpuPhase::SwapChainWait);
+                     ext.swapChain->wait();
+                 }
+
++                if (wcwHfrLog) nmTiming.split(nmTiming.wait);
+                 // [wcw crt] Keep the beam simulator's sub-frames one per display refresh.
+                 if (crtFilter->beamActive()) {
+                     crtFilter->skipBeamRefreshes(beamWaitForVBlank(ext.appWindow->windowHandle, ext.appWindow->getRefreshRate()));
+@@ -1008,7 +1023,17 @@
+                 RenderCommandSemaphore *waitSemaphore = drawSemaphores[swapChainIndex].get();
                  presentTimestamp = Timer::current();
                  const WcwPerf::Clock::time_point wcwPresentStart = WcwPerf::enabled() ? WcwPerf::Clock::now() : WcwPerf::Clock::time_point();
++                if (wcwHfrLog) nmTiming.start();
                  swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
++                if (wcwHfrLog) {
++                    nmTiming.split(nmTiming.present);
++                    if (swapChainValid) ++nmTiming.completed;
++                }
 +                if (swapChainValid && megamix::display::diagnostics.load(std::memory_order_relaxed)) {
 +                    ++megamix::display::presents;
 +                    if (i > 0) ++megamix::display::generated;
@@ -21,15 +109,46 @@
                  if (WcwPerf::enabled()) {
                      wcwPerfPresentCall(wcwPresentStart, WcwPerf::Clock::now());
                  }
-@@ -1345,6 +1352,7 @@
+@@ -1345,6 +1370,8 @@
 
          int processCursor = -1;
          bool skipPresent = false;
 +        uint32_t previousVI = 0;
++        const bool logTiming = getenv("WCW_HFR_LOG") != nullptr;
          uint32_t displayTimingRate = UINT32_MAX;
          const bool displayTiming = ext.device->getCapabilities().displayTiming;
          bool swapChainValid = !ext.swapChain->needsResize();
-@@ -1457,10 +1465,16 @@
+@@ -1363,7 +1390,9 @@
+                     continue;
+                 }
+
++                if (logTiming) nmTiming.start();
+                 cursorCondition.wait(cursorLock, hasWork);
++                if (logTiming) nmTiming.split(nmTiming.idle);
+
+                 if (presentThreadRunning) {
+                     processCursor = threadCursor;
+@@ -1409,6 +1438,7 @@
+
+             if (processCursor >= 0) {
+                 std::unique_lock<std::mutex> threadLock(threadMutex);
++                if (logTiming) nmTiming.start();
+                 const bool needsResize = ext.swapChain->needsResize() || !swapChainValid;
+                 if (needsResize) {
+                     ext.presentGraphicsWorker->commandList->begin();
+@@ -1446,9 +1476,11 @@
+                 }
+
+                 skipPresent = skipPresent || ext.swapChain->isEmpty();
++                if (logTiming) nmTiming.split(nmTiming.window);
+
+                 Present &present = presents[processCursor];
+                 ext.workloadQueue->waitForWorkloadId(present.workloadId);
++                if (logTiming) nmTiming.split(nmTiming.workload);
+
+                 if (!presentThreadRunning) {
+                     continue;
+@@ -1457,10 +1489,20 @@
                  // [wcw fix] Don't show a buffer the game has already cleared for its next frame (aki-roadmap#171).
                  static bool wcwPresentedBefore = false;
                  static bool wcwKeptLast = false;
@@ -41,6 +160,10 @@
                  const bool wcwKeep = !skipPresent && present.screenVI.visible() &&
 -                    WcwLogic::keepPreviousImage(wcwBufferTrailingClear(present.screenVI.fbAddress()), wcwPresentedBefore, wcwKeptLast, !present.fbOperations.empty());
 +                    WcwLogic::keepPreviousImage(backdrop || wcwBufferTrailingClear(address), wcwPresentedBefore, wcwKeptLast, !present.fbOperations.empty());
++                if (logTiming) {
++                    nmTiming.skipped += unsigned(skipPresent);
++                    nmTiming.held += unsigned(wcwKeep);
++                }
                  wcwKeptLast = wcwKeep;
                  skipPresent = skipPresent || wcwKeep;
 +                if (!skipPresent) previousVI = present.screenVI.visible() ? address : 0;
