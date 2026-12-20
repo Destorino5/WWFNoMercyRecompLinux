@@ -4,6 +4,8 @@ The aim is a single wrestling game with a six-game roster, interchangeable arena
 
 The 30, 60 and 120 FPS options are on main. [Megamix Test 4](megamix-test-4.md) adds a singles Exhibition picker and a launcher media library to the experimental branch. Classic graphics remain the baseline.
 
+The [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) apply throughout. Test 4's extra selection pages and match card are temporary. They demonstrate a playable exhibition while leaving roster and arena integration open.
+
 ## Playtest schedule
 
 | Build | Scope | Acceptance checks |
@@ -15,6 +17,25 @@ The 30, 60 and 120 FPS options are on main. [Megamix Test 4](megamix-test-4.md) 
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 
+## Proposed follow-up to Test 4, before Test 5
+
+Test 4 gives DDP and Nitro independent catalogue keys, but the selection code still presents The Rock in Type 1 and RAW to the original game. This explains the attire conflict. The shared joint layout is a separate issue. First trace the fixed-size tables and all the places that read a wrestler or venue ID. Prove the following with one wrestler and one arena before expanding either list.
+
+| Area | What a player should be able to do |
+| --- | --- |
+| Superstar Select | Cycle to **WCW 1998 1** with the usual stable controls. See DDP in the grid, the green selection frame, his portrait, model and details. Match the supplied headshot to the stock crop, background, scale and contrast. Pick DDP and any of The Rock's four attires in either order. Exercise Random, Back and reselection. |
+| Arena and VS | Scroll through Nitro in the normal list in both directions, including wraparound. See its preview, then its logo and both correct names in the original match graphic. Preserve the original type, green VS, translucent strip, timing and sounds. Return to RAW without any Nitro branding. |
+| Match identity | Carry each choice through the entrance, moves, AI, HUD, results and rematch. Test both orders on RAW and Nitro, then a stock match and a restart. Verify that saves, unlocks and CAW capacity survive. Record any remaining borrowed behaviour separately. |
+
+### Other issues to check before moving on
+
+- **Launcher.** Keep the pointer visible over the launcher and settings through gamepad input, loss of focus and file-picker return. Test Back, Escape and controller cancel on first open, after a picker, during a scan and with unsaved edits. Leave a reliable way out and protect saved mappings.
+- **Optional link import.** Consider a per-wrestler and era YouTube link in Entrances after navigation is reliable. Check for yt-dlp and FFmpeg, preview the assignment, support audio only or video with sound, and allow cancellation without losing an existing file. Keep local imports usable offline.
+- **Smooth 60.** Compare Al Snow's Head and Triple H's bottle frame by frame. Check hands and weapons during pickup, swings, release, flight and landing. Keep game timing and hit detection unchanged. Compare Original 30, Smooth 60 and Smooth 60 with 2X.
+- **DDP.** Hold the raised-arm pose at the same instant and inspect the shirt join in flat colour, textured and lit views. Compare 30 and 60 at the original resolution and 1440p with RT off and on. Separate a mesh gap from a texture or lighting discontinuity.
+- **Lighting.** Compare The Rock vs Al Snow and DDP vs The Rock on the VS screen with RT off and Steady. Preserve intentional fades. On RAW keep Kane's arena dark from the first note until the stage blast, then hold red through the walk. Carry Tazz's walkout pulses into his intro. Check cuts, skips and the next entrant for leaking light cues.
+- **The Rock.** Check the supplied game's climb, taunt and descent motions for a second-rope pose. Prefer an approach from the apron. Try the inside corner if it gives better foot and hand contact. Check the raised arm, head tilt, rope height, dismount and exit on skip before committing to either route.
+
 ## Longer-term engineering plan
 
 These work areas can span several test builds. The numbers below refer to work areas.
@@ -22,16 +43,29 @@ These work areas can span several test builds. The numbers below refer to work a
 | Step | What to build | What proves it works |
 | --- | --- | --- |
 | 1. Finish the first two matches | Compare DDP against Revenge, reconcile move variants, tune the entrance cameras, lighting and arena. Record repeatable matches with and without RT. | DDP and his opponent can trade places. No stock name, signature, video or ring branding bleeds through. Stock saves and creator slots stay identical. |
-| 2. Add a real roster and venue picker | Put the catalogue in the host and build a paginated selection screen. Allow the same DDP to face any stock wrestler in any supported arena. Add wrestler preview, attire, teams and saved favourites. | DDP vs The Rock in RAW and the reverse in Nitro. Then a four-player match with both and two CAWs. Reorder the catalogue, restart and replay both matches. |
+| 2. Expand the original selection screens | Feed the catalogue into the game's stable grid and scrollable arena list. Preserve the original controls, portraits, model previews, attire selection and match graphics. Extend to teams and saved favourites. | DDP vs The Rock in RAW and the reverse in Nitro. Then a four-player match with both and two CAWs. Reorder the catalogue, restart and replay both matches. |
 | 3. Make move imports independent | Give each source action its own record, including both actors' tracks, timing, damage, spirit, reversals, counters, rope breaks, pin transitions and sound cues. Translate one complete DDP finisher first. | Play a front and a turnbuckle Diamond Cutter against a range of body sizes. Compare contact, landing, counter window and recovery against the donor. Test the CPU, a save/reload and a CAW using the move. |
 | 4A. Select a graphics style before loading | Author an original GameCube-style DDP, a second wrestler, ropes, mat and a small arena kit. Choose Classic or GameCube in the launcher. Load one set per match and fall back per missing asset. | Compare the same recorded match in both styles. Verify silhouettes, contact, poses, shadows, entrances, frame times and memory at 1440p. Match time, input and results must be identical. |
-| 5. Finish one donor | Expand from DDP and Nitro to the complete Revenge roster and venues. Automate per-wrestler and per-venue inventories. Assign status to every imported component. | Every wrestler is selectable, has a portrait, moves, entrance and tested AI. Every arena supports the entrances, camera limits, ringside interactions and match types it advertises. |
+| 5A. Finish one donor | Expand from DDP and Nitro to the complete Revenge roster and venues. Automate per-wrestler and per-venue inventories. Assign status to every imported component. | Every wrestler is selectable, has a portrait, moves, entrance and tested AI. Every arena supports the entrances, camera limits, ringside interactions and match types it advertises. |
+| 5B. Give named alternates their own slots | Schedule alongside completion of the Revenge roster. Promote all 11 named No Mercy alternates to independent entries. Preserve the existing media keys and map legacy wrestler and attire pairs to the correct person. | Select Taka vs Funaki and Jim Ross vs Jerry Lawler. Run the equivalent checks for every shared slot, including the four-person groups. Verify portraits, attires, entrances, names, rematches, old saves and intact CAW capacity. |
 | 6. Add four further catalogues | Prototype one performer, one distinctive move and one arena from each game before bulk import. Finish each pack only after its preview passes the same checks as Revenge. | Six sources coexist. Removing a donor leaves a named missing entry. Reinstalling it restores favourites, teams and saved cards without changing other data. |
 | 7. Add rules and modes | Start with an existing match and an alternate win condition. Then move to more complex team structures, tournaments and season booking. | Verify win/loss, CPU strategy, referee decisions, time limits, draws, rematches and saves separately. Keep a stock rules preset. |
 
 **4B. Switch styles mid-match** is an independent, lower-priority feature. Schedule it after the 4A pilot and its performance checks. It can run alongside roster work and never gates steps 5–7. Start by toggling from pause, then try a live binding at the bell, during a held grapple, under the ropes, on a camera cut and during a pin. Record the worst frame time and peak VRAM. Verify the same inputs, match time and collision results as 4A, even if a load fails.
 
-The Test 4 stress case is DDP vs The Rock because the game uses a temporary copy of The Rock as the starting rig for DDP. The art pilot can proceed separately once the body and skeleton interfaces are stable.
+### Named alternates at the Revenge milestone
+
+The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Keep each person's existing outfits when separating the seven shared slots.
+
+| Original slot | Additional independent entries |
+| --- | --- |
+| Godfather | The Goodfather |
+| Taka Michinoku | Funaki |
+| Terri | Debra |
+| Ivory | Jacqueline |
+| Mae Young | Fabulous Moolah |
+| Earl Hebner | Howard Finkel, Paul Bearer, Michael Cole |
+| Jim Ross | Jerry Lawler, Pat Patterson, Gerald Brisco |
 
 ## Catalogue and save design
 
@@ -69,3 +103,7 @@ Separate the visual asset handles from simulation IDs in 4A. Keep one animation 
 3. **Lighting and crowd.** Use light cues tied to the same clock as the music and pyro. Add short crowd reactions to near falls, believable flash photography and layered arena sound. Offer reduced flashing and independent smoke intensity.
 4. **Broadcast presentation.** Rebuild the nameplates, spirit bar frame and clock as scalable shapes with individually redrawn glyphs. Preserve the original alignment, colours, blinking, timer and fill values. Add adjustable safe areas and HUD scale, then optional instant replays from a short buffer of poses and camera targets. Hide signs and HUD elements from temporal lighting history. Test tag commands, overlays and rapid camera cuts first.
 5. **Performance.** Measure 1440p at 60 and 120 on the same card with RT off and Steady. Track frame times, dropped frames, shader compilation and peak memory. A 120 FPS target allows about 8.33 ms per displayed frame. Prioritise stable pacing and efficient lighting before a vendor-specific upscaler, frame generation or ray reconstruction. Smooth 60 still uses intermediate poses and 120 still interpolates. A higher simulation rate needs separate timing and gameplay validation.
+
+## Future arena lighting
+
+Once entrance lighting is stable, give the **RAW and Nitro metal trusses** rough metal reflections with RT enabled. Aim for a brief, coloured reflection of the pyro that follows the viewing angle. Check which struts have geometry and which are painted into the set. Keep signs, video screens and gaps between struts clear. Test wide and close shots for shimmer, lingering highlights after cuts and frame time at 1440p in 60 and 120 FPS modes. Preserve the original appearance with RT off.

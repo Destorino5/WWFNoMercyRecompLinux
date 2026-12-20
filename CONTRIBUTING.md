@@ -19,6 +19,16 @@ Thanks for your interest in improving WWF No Mercy: Recompiled!
   the five ports share their runtime stack, and No Mercy's libultra is being
   identified by fingerprint transfer from WrestleMania 2000's.
 
+## AKI Megamix project directives
+
+These apply to every addition, import and fix. Fidelity takes priority over speed, feature count and release dates.
+
+1. **Make it belong in the game.** Use WWF No Mercy as the reference for controls, selection, presentation and timing. Use the source AKI game where its distinctive behaviour matters. Follow the normal route through the game, including cancel, reselection and rematches. Avoid special buttons to access imported content, substitutions that take another wrestler's attire or slot, and modern panels covering in-game text or graphics. Keep launcher tools in the launcher.
+2. **Plan the finished behaviour before proposing a temporary test.** Establish how the final integration could work and whether it is feasible. Tell the project owner in advance what would be temporary, which question the test would answer, what would still be missing and how the temporary part would be retired. Identify it in the test notes. A successful experiment only proves what it tested.
+3. **Stop and discuss a poor fit.** If the result cannot feel natural, or the difficulty, time or token cost looks disproportionate, pause the current work. Explain the constraint and offer concrete options with trade-offs, including deferral. Use comparison screenshots or mock-ups when they would clarify a choice. Resolve the choice with the owner before proceeding.
+
+For each change, identify an original example to compare against. Report what was verified, what differs and what still needs a playtest. Keep existing saves, roster entries, moves, venues and creation slots intact. See the [roadmap](docs/aki-megamix-roadmap.md) for milestones and acceptance checks.
+
 ## Practical notes
 
 - The runtime libraries (N64ModernRuntime, RecompFrontend, RT64) carry project-local
