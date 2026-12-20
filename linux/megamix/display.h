@@ -13,9 +13,6 @@ inline void sample(bool extra) {
 }
 struct Picture { unsigned width{}, height{}; std::vector<char> rgba; };
 inline Picture portrait, arena;
-enum Page : unsigned { None, Arenas, Superstars, Versus };
-struct Selection {
-    unsigned page:3, slot:1, nitro:1, ddp:2, browsing:1, available:1, first:8, second:8;
-};
+struct Selection { bool arena, browsing; };
 inline std::atomic<Selection> selection{};
 }

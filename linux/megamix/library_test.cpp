@@ -21,6 +21,12 @@ int main(int argc, char** argv) {
     }
     assert(stock.size()==64 && !catalogue::lookup(0,0));
     assert(catalogue::lookup(0x609,3)->label()=="Funaki (WWF 2000)");
+    // Two gimmicks on one in-game roster slot. Alternating the attire
+    // changes the entrance without replacing the other media assignment.
+    for (unsigned i=0;i<4;i++) {
+        auto w=catalogue::lookup(0x305,i);
+        assert(w && w->key()==(i%2 ? "wwf-2000/the-goodfather" : "wwf-2000/godfather"));
+    }
     auto add=[&](const char* filename){
         auto path=scanRoot/filename;
         fs::create_directories(path.parent_path());
@@ -71,9 +77,10 @@ int main(int argc, char** argv) {
     // the game's selection alone. Ignore inputs belonging to the other pad.
     using namespace exhibition;
     auto input=[](unsigned pad,uint16_t bits){filter(pad,bits);return bits;};
-    constexpr unsigned arenas=(1u<<16)|1|4;
+    constexpr unsigned arenas=(1u<<16)|4;
     context=arenas;
     assert(input(1,0x800)==0x800 && !toggle);
+    assert(input(0,0x30)==0x30 && !toggle); // L and R remain native
     assert(input(0,0x800)==0 && toggle.exchange(0)==arenas);
     context=arenas|2;
     assert(input(0,0x800)==0 && !toggle);

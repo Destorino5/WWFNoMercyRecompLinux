@@ -1,6 +1,6 @@
 # DDP donor import
 
-The proof of concept loads Diamond Dallas Page's default Revenge outfit and a partial gameplay conversion for private exhibitions. The host identity is `0x57520001`. No Mercy still needs a valid wrestler to construct its skeleton and initialize every command. The exhibition uses wrestler 1 as that template. Nothing is installed into the stock roster, animation tables or CAW storage.
+The import uses Diamond Dallas Page's default Revenge outfit and a partial gameplay conversion for private exhibitions. His catalogue key is `0x57520001`. In [Test 4.1](../../docs/megamix-test-4.1.md), Exhibition uses wrestler ID `0x0D01` and ordinal `0x66` for DDP. The game constructs his rig from a separate profile seeded with wrestler 1's body parameters and command defaults. The Rock keeps his original ID, profiles and all four selectable attires. No stock roster record, animation table or CAW slot is replaced.
 
 ## What the move count means
 

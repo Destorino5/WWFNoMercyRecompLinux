@@ -18,7 +18,7 @@ def build(src, dst):
         stage = Path(stage)
         for unit in src.glob("funcs_*.c"):
             shutil.copyfile(unit, stage/unit.name)
-        for component in ("card", "media", "nitro", "revenge", "walk", "cue", "cadence"):
+        for component in ("card", "roster", "media", "nitro", "revenge", "walk", "cue", "cadence"):
             script = Path(__file__).with_name(component+"_patch.py")
             subprocess.run([sys.executable, "-B", script, stage], check=True)
         changed = []

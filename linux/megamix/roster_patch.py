@@ -1,0 +1,147 @@
+"""Extend US Rev 1 data lookups used by the original Exhibition menus."""
+from pathlib import Path
+import re
+import sys
+
+HEADER = """// AKI roster extension
+extern int nm_roster_pages(uint8_t*);
+extern uint32_t nm_roster_list(uint8_t*);
+extern uint32_t nm_roster_base(uint8_t*, uint32_t);
+extern uint32_t nm_roster_cell(uint8_t*, uint32_t, uint32_t);
+extern uint32_t nm_roster_index(uint32_t);
+extern uint32_t nm_roster_id(uint32_t);
+extern uint32_t nm_roster_record(uint8_t*, uint32_t, int);
+extern uint32_t nm_roster_position(uint32_t);
+extern uint32_t nm_roster_random(uint8_t*, uint32_t);
+extern uint32_t nm_roster_portrait(uint32_t, uint32_t);
+"""
+
+
+def patch(directory):
+    units = {}
+    def source(unit):
+        if unit not in units:
+            units[unit] = (directory/f"funcs_{unit}.c").read_text()
+        return units[unit]
+
+    def edit(unit, address, expected, replacement, copies=1):
+        code = source(unit)
+        marker = f"// 0x80{address}:"
+        if code.count(marker) != copies:
+            raise ValueError(f"Unexpected menu site {address}")
+        lines = list(re.finditer(marker+r"[^\n]*\n", code))
+        for match in reversed(lines):
+            at = match.end()
+            original = "    "+expected+"\n"
+            changed = "    "+replacement+"\n"
+            if code.startswith(changed, at):
+                continue
+            if not code.startswith(original, at):
+                raise ValueError(f"Unexpected instruction at {address}: {code[at:at+80]}")
+            code = code[:at]+changed+code[at+len(original):]
+        units[unit] = code
+
+    def enter(unit, function, hook):
+        code = source(unit)
+        marker = f"RECOMP_FUNC void func_80{function}(uint8_t* rdram, recomp_context* ctx) {{\n"
+        if code.count(marker)!=1:
+            raise ValueError(f"Unexpected menu function {function}")
+        if marker+hook not in code:
+            units[unit] = code.replace(marker,marker+hook+"\n")
+
+    # The bidirectional ID lookup also feeds the actor preview and VS card.
+    for function, query in {
+        "00A7D8":"nm_roster_cell(rdram, ctx->r4, ctx->r5)",
+        "00A6DC":"nm_roster_position(ctx->r4)",
+        "00AE38":"nm_roster_id(ctx->r4)",
+        "00AE78":"nm_roster_index(ctx->r4)",
+        "00B4B8":"nm_roster_record(rdram, ctx->r4, 0)",
+        "00B560":"nm_roster_record(rdram, ctx->r4, 1)",
+    }.items():
+        enter(4,function,f"    uint32_t extra = {query};\n    if (extra) {{ ctx->r2 = S32(extra); return; }}")
+
+    # Cartridge-default decoders index their own ROM-only pointer table.
+    # Never pass an expansion ordinal into that table.
+    for function,moves in [("00B834",0),("00B914",1)]:
+        reg=5 if moves else 6
+        enter(5,function,f"""    if (nm_roster_index(ctx->r4)) {{
+        uint32_t p = nm_roster_record(rdram, nm_roster_index(ctx->r4), {moves});
+        if (p) for (unsigned i=0; i<{216 if moves else 78}; ++i)
+            MEM_B(i,ctx->r{reg}) = MEM_B(i,(int64_t)S32(p));
+        return;
+    }}""")
+
+    enter(59,"1370FC","    if (nm_roster_index(ctx->r4)) { ctx->r2 = 1; return; }")
+    # Only the default Revenge costume is currently imported. Leave the
+    # game's duplicate check intact and do not advertise absent attires.
+    enter(51,"10A89C","    if (nm_roster_index(ctx->r4) && ctx->r5) { ctx->r2 = -1; return; }")
+    edit(50,"1095B8","ctx->r19 = ADD32(0, 0XB);","ctx->r19 = nm_roster_pages(rdram) - 1;")
+    for unit,pc,reg in [(50,"109600",2),(51,"10AA54",17),(51,"10C584",16),(52,"111018",2)]:
+        edit(unit,pc,f"ctx->r2 = SIGNED(ctx->r{reg}) < 0XC ? 1 : 0;",
+             f"ctx->r2 = SIGNED(ctx->r{reg}) < nm_roster_pages(rdram) ? 1 : 0;")
+
+    # Random uses the same RNG draw and eligibility checks. Include new
+    # records in its range without sampling locked or uninitialised rows.
+    edit(51,"10AA34","// 0x8010AA38: subu        $a0, $v0, $a0\n    ctx->r4 = SUB32(ctx->r2, ctx->r4);",
+        "// 0x8010AA38: subu        $a0, $v0, $a0\n    ctx->r4 = nm_roster_random(rdram, ctx->r2);")
+
+    # Cursor rotation, backtracking, initial load and stable title rendering.
+    for unit,pc,reg,off in [(50,"109638",3,2),(51,"10A5BC",3,2),(51,"10BBA4",3,2),
+                            (52,"111088",2,3),(52,"111918",4,3),(59,"13733C",3,2),
+                            (59,"137958",2,3),(55,"11F540",2,4),(55,"120FE4",5,3)]:
+        title=unit==55
+        edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r{reg}, -0X{'664A' if title else '6670'});",
+             f"ctx->r{reg} = S32(nm_roster_base(rdram, ctx->r{off}){' + 38' if title else ''});")
+    for unit,pc,reg in [(51,"10C684",2),(51,"10C6E4",2),(59,"13721C",2),
+                        (59,"137274",2),(59,"1372B0",1)]:
+        edit(unit,pc,f"ctx->r2 = MEM_HU(ctx->r{reg}, -0X664C);",
+             f"{{ uint32_t off = (uint32_t)ctx->r{reg} - 0x800b0000u;\n"
+             "      ctx->r2 = MEM_HU(36, (int64_t)S32(nm_roster_base(rdram, off) + off)); }")
+
+    # The game's stable jump list has a separate twelve-entry scratch array.
+    # Relocate its writer and all three readers together. The edit menu also
+    # uses the old scratch address for unrelated data and keeps that address.
+    edit(59,"137A78","ctx->r2 = SIGNED(ctx->r16) < 0XC ? 1 : 0;",
+         "ctx->r2 = SIGNED(ctx->r16) < nm_roster_pages(rdram) ? 1 : 0;")
+    for unit,pc,reg in [(59,"137A38",19),(55,"11F6BC",8)]:
+        edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r{reg}, -0X4760);",
+             f"ctx->r{reg} = S32(nm_roster_list(rdram));")
+    for unit,pc,dst,src in [(59,"137930",2,1),(55,"11F844",21,21)]:
+        edit(unit,pc,f"ctx->r{dst} = MEM_HU(ctx->r{src}, -0X4760);",
+             f"ctx->r{dst} = MEM_HU((int32_t)ctx->r{src} - (int32_t)0x80160000u, "
+             "(int64_t)S32(nm_roster_list(rdram)));")
+
+    # Ordinals after 64 normally identify creations. Use the stock green
+    # frame and profile strip for imports. Leave genuine CAWs red.
+    for unit,pc,reg,n in [(53,"114584",2,1),(53,"114674",5,1),(55,"11E08C",2,2)]:
+        edit(unit,pc,f"ctx->r{reg} = SIGNED(ctx->r2) < 0X41 ? 1 : 0;",
+             f"ctx->r{reg} = SIGNED(ctx->r2) < 0X41 || nm_roster_id(ctx->r2);",n)
+
+    # The participant frames use the general cache, while the grid owns a
+    # separate pool. Admit only the added portrait to the general cache.
+    edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
+         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100;")
+
+    # The native portrait lookup returns a *signed byte* relative to 45B3.
+    # Route to an independent image after that conversion, before the cache.
+    for unit,call,pc,reg in [(53,"114DB4","114DC4",2),(53,"115170","11518C",2),
+                             (53,"1153C4","1153E0",2),(54,"11A3E0","11A3F0",2),(55,"11DD3C","11DD4C",22)]:
+        code = source(unit)
+        pos = code.index(f"// 0x80{call}:")
+        at = code.index("    func_8000AB9C(rdram, ctx);",pos)
+        if at-pos>220:
+            raise ValueError("Unexpected portrait consumer")
+        capture = f"    uint32_t portrait_{pc} = ctx->r4;\n"
+        if capture not in code:
+            units[unit]=code[:at]+capture+code[at:]
+        edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r2, 0X45B3);",
+             f"ctx->r{reg} = nm_roster_portrait(portrait_{pc}, ADD32(ctx->r2, 0X45B3));")
+
+    for unit,code in units.items():
+        if HEADER not in code:
+            code=code.replace('#include "funcs.h"\n','#include "funcs.h"\n'+HEADER,1)
+        (directory/f"funcs_{unit}.c").write_text(code)
+
+
+if __name__ == "__main__":
+    patch(Path(sys.argv[1]))

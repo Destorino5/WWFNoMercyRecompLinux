@@ -1,4 +1,5 @@
 #include "registry.h"
+#include "roster.h"
 #include "catalogue.h"
 #include "display.h"
 #include "exhibition.h"
@@ -71,6 +72,7 @@ bool registerDonor(const std::vector<uint8_t>& donor) {
     installed = loadRevengeDdp(donor) && initNitro(donor);
     if (installed) {
         display::portrait=decode(donor,0xa95,0xa97);
+        roster::loadPortrait();
         display::arena=decode(donor,0x36b,0x36c);
     }
     return installed;
@@ -140,6 +142,7 @@ bool choose(Card card, const fs::path& profile, const fs::path& path) {
     if (card.needsDonor() && !installed && !registerDonor(donorBytes(donorFile(profile)))) return false;
     selected=card;
     privateExhibition = true;
+    if (installed) roster::begin();
     std::fprintf(stderr,"[megamix] Exhibition %08x vs %08x, arena %08x\n",
                  unsigned(card.first),unsigned(card.second),unsigned(card.venue));
     return true;
@@ -152,59 +155,18 @@ void openExhibition() {
     std::fprintf(stderr,"[megamix] Exhibition menus enabled\n");
 }
 
-// An extra selectable page, independent for each player. The 12-byte
-// participant record is a match-local selection. Never edit the stable table,
-// costume data or the saved cursor to insert a guest ID.
+// Test 4 venue picker. Only the arena screen needs this until 4.2.
+// Superstar selection, preview, attire checks and billing belong to the game.
 struct Menu {
-    unsigned previous=0, slot=0, mask=0;
+    unsigned previous=0;
     bool browsing=false, nitro=false;
 } menu;
 
-static void publish(uint8_t* ram, unsigned screen, unsigned slot, bool ready) {
-    using namespace display;
-    unsigned page=screen==5 ? Arenas : (screen==0x1a || screen==0x1b) ? Superstars : None;
-    const bool choosing=page==Superstars && slot<2;
-    if (!ready || (page==Superstars && !choosing)) page=None;
-    // Keep the billing through the native confirmation fade. The next
-    // dispatch loads the actual match records and removes the menu layer.
-    const bool billing=screen==0x19 || (screen==0x2a && ready);
-    if (page==None && (menu.mask || menu.nitro) && (billing || screen==0x15)) page=Versus;
-    const bool arenaPage=page==Arenas;
-    const bool canBrowse=arenaPage || (page==Superstars && !(menu.mask & ~(1u<<slot)));
-    unsigned context=0;
-    if (canBrowse) {
-        const auto index=get<uint16_t>(ram,arenaPage ? 0x15897c : 0xa9586);
-        unsigned pad=arenaPage ? 1 : get<uint8_t>(ram,0xa95a3+12*slot);
-        // CPU opponents are selected by the first human.
-        if (!pad || pad>4) pad=1;
-        context=(pad<<16)|(arenaPage?1:0)|(menu.browsing?2:0)|
-            (index==0?4:0)|(index==(arenaPage?7:11)?8:0)|(screen<<8);
-        auto command=exhibition::toggle.exchange(0);
-        if (command==context) {
-            menu.browsing=!menu.browsing;
-            context^=2;
-            std::fprintf(stderr,"[megamix] %s page %s P%u\n",arenaPage?"Arena":"Superstar",
-                         menu.browsing?"WCW":"WWF",slot+1);
-        }
-    } else {
-        menu.browsing=false;
-        exhibition::toggle=0;
-    }
-    exhibition::context=context;
-    auto index = [&](unsigned player) -> unsigned {
-        if (page!=Versus || !billing) return 0;
-        const auto* profile = catalogue::lookup(get<uint32_t>(ram,0xa4038+4*player),
-                                                get<uint32_t>(ram,0xa8958+4*player));
-        return profile ? unsigned(profile-catalogue::entries)+1 : 0;
-    };
-    selection.store({page,slot&1,menu.nitro,menu.mask,menu.browsing,canBrowse,index(0),index(1)});
-}
-
 void menus(uint8_t* ram) {
+    roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
     const bool singles=get<uint32_t>(ram,0xa957c)==1 && get<uint16_t>(ram,0xa9582)==2;
     const bool selecting=screen==0x1a || screen==0x1b;
-    const bool wasSelecting=menu.previous==0x1a || menu.previous==0x1b;
     const unsigned slot=get<uint32_t>(ram,0xbd948);
     if (!singles || screen==0 || screen==2 || screen==7 || screen==6) {
         active=false;
@@ -217,64 +179,46 @@ void menus(uint8_t* ram) {
     if (menu.previous==5 && screen!=5) {
         menu.nitro=menu.browsing && screen==0x15;
         menu.browsing=false;
-        if (menu.nitro) {
-            // Confirm RAW's supported layout under Nitro, never venue 8.
-            put<uint16_t>(ram,0x15897c,0);
-        }
+        if (menu.nitro) put<uint16_t>(ram,0x15897c,0);
     }
     if (screen==5 && menu.previous!=5) menu.browsing=menu.nitro;
-    if (selecting && !wasSelecting && slot==0) menu.mask=0;
-    if (wasSelecting && menu.slot<2 && slot!=menu.slot) {
-        if (slot==menu.slot+1 && slot<=2) {
-            unsigned i=menu.slot;
-            menu.mask&=~(1u<<i);
-            if (menu.browsing) {
-                menu.mask|=1u<<i;
-                put<int16_t>(ram,0xa95a0+12*i,1);
-                put<uint8_t>(ram,0xa95a2+12*i,0);
-                if (slot==2) {
-                    put<int32_t>(ram,0xa4038+4*i,1);
-                    put<int32_t>(ram,0xa8958+4*i,0);
-                }
-            }
-        }
-        menu.browsing=false;
-    }
-    if (wasSelecting && slot<menu.slot && slot<2) menu.mask&=(1u<<slot)-1;
-    if (wasSelecting && !selecting) menu.browsing=false;
     if (selecting && menu.nitro) {
         put<uint8_t>(ram,0xbd5a0,0);
         put<uint8_t>(ram,0xa10f1,0);
     }
-    if ((screen==0x19 || screen==0x2a || (selecting && slot==2)) && (menu.mask || menu.nitro)) {
-        auto who=[&](unsigned i) {
-            if (menu.mask & (1u<<i)) {
-                put<int32_t>(ram,0xa4038+4*i,1);
-                put<int32_t>(ram,0xa8958+4*i,0);
-                put<int16_t>(ram,0xa95a0+12*i,1);
-                put<uint8_t>(ram,0xa95a2+12*i,0);
-                return Wrestler::Ddp;
-            }
-            return static_cast<Wrestler>(get<uint32_t>(ram,0xa4038+4*i));
-        };
+    if (screen==0x19 || screen==0x2a || (selecting && slot==2)) {
+        const auto who=[&](unsigned i) { return roster::resolve(get<uint32_t>(ram,0xa4038+4*i)); };
         selected={who(0),who(1),menu.nitro ? Venue::Nitro : static_cast<Venue>(get<uint8_t>(ram,0xbd5a0))};
-        if (!active) std::fprintf(stderr,"[megamix] Selected %08x vs %08x venue=%08x\n",
-                                   unsigned(selected.first),unsigned(selected.second),unsigned(selected.venue));
-        active=true;
+        if (!active && selected.needsDonor())
+            std::fprintf(stderr,"[megamix] Selected %08x vs %08x venue=%08x\n",
+                         unsigned(selected.first),unsigned(selected.second),unsigned(selected.venue));
+        active=selected.needsDonor();
     }
-    if (active && (screen==5 || (selecting && slot<2))) active=false;
+    if (screen==5 || (selecting && slot<2)) active=false;
     menu.previous=screen;
-    menu.slot=slot;
-    publish(ram,screen,slot,get<uint32_t>(ram,0xa872c)==0);
+    const bool arena=screen==5 && get<uint32_t>(ram,0xa872c)==0;
+    unsigned context=0;
+    if (arena) {
+        const unsigned index=get<uint16_t>(ram,0x15897c);
+        context=(1u<<16)|(menu.browsing?2:0)|(index==0?4:0)|(index==7?8:0);
+        if (exhibition::toggle.exchange(0)==context) {
+            menu.browsing=!menu.browsing;
+            context^=2;
+        }
+    } else exhibition::toggle=0;
+    exhibition::context=context;
+    display::selection.store({arena,menu.browsing});
 }
-
 
 bool isDdp(unsigned slot) {
     return active && ((slot==0 && selected.first==Wrestler::Ddp) ||
                       (slot==1 && selected.second==Wrestler::Ddp));
 }
 bool isNitro() { return active && selected.venue==Venue::Nitro; }
-bool drawDdp(unsigned actor) { return entrant<4 ? actor==0 && isDdp(entrant) : isDdp(actor); }
+bool drawDdp(unsigned actor) {
+    if (entrant<4) return actor==0 && isDdp(entrant);
+    return active ? isDdp(actor) : roster::preview(actor);
+}
 
 void finishEntrance() {
     if (entrant!=4) {
@@ -323,9 +267,7 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
     put<int32_t>(ram,0xaa084,-1); // non-title exhibition
     for (unsigned i=0;i<4;++i) {
         const auto who = i==0 ? selected.first : selected.second;
-        // The engine requires a valid stock template to construct the rig.
-        // Its match-local copy gets the imported data after construction.
-        const int32_t rig = i>=2 ? -1 : who==Wrestler::Ddp ? 1 : int32_t(who);
+        const int32_t rig = i>=2 ? -1 : int32_t(roster::participant(who));
         const int32_t pad = i==0 ? 1 : i==1 ? 0 : -1;
         put<int32_t>(ram,0xa4038+i*4,rig);
         put<int32_t>(ram,0xa6028+i*4,pad);

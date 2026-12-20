@@ -1,0 +1,123 @@
+// No Mercy USA Rev 1 Exhibition. The original game owns cursors, page
+// animations, selection, confirmation and the twelve-byte participant rows.
+#include "roster.h"
+#include "session.h"
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <string_view>
+
+namespace megamix::roster {
+namespace {
+// Independent scratch space beyond the imported venue and vertex pages.
+constexpr unsigned bank = 0x7c0000, profiles = bank + 0x800, stride = 0x180;
+constexpr unsigned profileBytes = 78, commands = 0x50, commandBytes = 216;
+constexpr unsigned original = 0xa9990;
+constexpr unsigned pageList=bank+0x700;
+static_assert(rowSize*pageCount <= pageList-bank && stride >= commands+commandBytes);
+static_assert(stockPages+pageCount<=32 && pageList+2*(stockPages+pageCount)<=profiles);
+static_assert(profiles+stride*count <= bank+0x10000);
+bool enabled = false, ready = false;
+std::array<unsigned,4> previews{};
+
+template<class T> T read(const uint8_t* ram, unsigned off) {
+    T x;
+    std::memcpy(&x,ram+(off ^ (4-sizeof(T))),sizeof(T));
+    return x;
+}
+template<class T> void put(uint8_t* ram, unsigned off, T x) {
+    std::memcpy(ram+(off ^ (4-sizeof(T))),&x,sizeof(T));
+}
+void name(uint8_t* ram, unsigned a, unsigned n, std::string_view s) {
+    for (unsigned i=0;i<n;i++) put<uint8_t>(ram,a+i,i<s.size()?s[i]:0);
+}
+bool expanded(const uint8_t* ram) {
+    return enabled && read<uint32_t>(ram,0xa957c)==1 && read<uint16_t>(ram,0xa9582)==2;
+}
+bool source(unsigned address, unsigned bytes) {
+    return address>=0x80000400u && address <= 0x80400000u-bytes;
+}
+bool prepare(uint8_t* ram) {
+    if (ready) return true;
+    const auto bios=read<uint32_t>(ram,0x47e90);
+    const auto actions=read<uint32_t>(ram,0x47e94);
+    if (!source(bios,8*profileBytes) || !source(actions,2*commandBytes)) return false;
+    std::memset(ram+bank,0,pageCount*rowSize);
+    for (unsigned p=0;p<pageCount;p++) {
+        const auto row=bank+rowSize*p;
+        const auto n=std::min(pageSize,count-p*pageSize);
+        for (unsigned i=0;i<n;i++) {
+            const unsigned index=p*pageSize+i, entry=profiles+stride*index;
+            put<uint16_t>(ram,row+4*i,firstId+index);
+            put<uint16_t>(ram,row+4*i+2,firstIndex+index);
+            // Seed only the unsupported body parameters and command defaults.
+            // The source records and every existing attire stay untouched.
+            const auto seed=bios-0x80000000u+4*profileBytes;
+            for (unsigned j=0;j<profileBytes;j++)
+                put<uint8_t>(ram,entry+j,read<uint8_t>(ram,seed+j));
+            std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+commandBytes,commandBytes);
+            name(ram,entry,21,"DIAMOND DALLAS PAGE");
+            name(ram,entry+21,11,"DDP");
+            name(ram,entry+32,17,"");
+            // NW2E 0x39B34 and 0x39B3C, 6'5" and 235 lb. No Mercy stores
+            // pounds over 100 and inches over five feet.
+            put<uint16_t>(ram,entry+0x48,135);
+            put<uint8_t>(ram,entry+0x4a,17);
+        }
+        put<uint16_t>(ram,row+36,n);
+        name(ram,row+38,18,"WCW 1998 "+std::to_string(p+1));
+    }
+    return ready=true;
+}
+}
+void begin() { enabled=true; ready=false; previews={}; }
+void update(uint8_t* ram) {
+    const unsigned sc=read<uint16_t>(ram,0x457a4);
+    previews={};
+    if (sc==0x1a || sc==0x1b || sc==0x19) {
+        if (!expanded(ram)) return;
+        prepare(ram);
+        for (unsigned i=0;i<4;i++) previews[i]=read<uint32_t>(ram,0x1064b0+4*i);
+    }
+}
+bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
+}
+using namespace megamix::roster;
+
+extern "C" int nm_roster_pages(uint8_t* r) {
+    return stockPages + (expanded(r) && prepare(r) ? pageCount : 0);
+}
+extern "C" uint32_t nm_roster_list(uint8_t* r) {
+    return nm_roster_pages(r)>int(stockPages) ? 0x80000000u+pageList : 0x8015b8a0u;
+}
+extern "C" uint32_t nm_roster_base(uint8_t* r, uint32_t byteOffset) {
+    const bool extra=byteOffset>=stockPages*rowSize && byteOffset<unsigned(nm_roster_pages(r))*rowSize;
+    return 0x80000000u + (extra ? bank-stockPages*rowSize : original);
+}
+extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
+    if (page<stockPages || page>=unsigned(nm_roster_pages(r))) return 0;
+    const auto row=bank+(page-stockPages)*rowSize;
+    return cell < read<uint16_t>(r,row+36) ? 0x80000000u+row+cell*4 : 0x800459a0;
+}
+extern "C" uint32_t nm_roster_index(uint32_t id) {
+    return enabled && imported(id) ? firstIndex+id-firstId : 0;
+}
+extern "C" uint32_t nm_roster_id(uint32_t index) {
+    return enabled && index-firstIndex<count ? firstId+index-firstIndex : 0;
+}
+extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
+    if (!nm_roster_id(index) || !prepare(r)) return 0;
+    return 0x80000000u + profiles + (index-firstIndex)*stride + (moves?commands:0);
+}
+extern "C" uint32_t nm_roster_position(uint32_t id) {
+    if (!nm_roster_index(id)) return 0;
+    const auto i=id-firstId;
+    return ((stockPages+i/pageSize)<<8) | (i%pageSize);
+}
+extern "C" uint32_t nm_roster_random(uint8_t* r, uint32_t roll) {
+    if (!expanded(r) || !prepare(r)) return roll%65;
+    const unsigned pick=roll%(65+count);
+    return pick<65 ? pick : pick-65+firstIndex;
+}

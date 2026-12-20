@@ -2,24 +2,29 @@
 
 The aim is a single wrestling game with a six-game roster, interchangeable arenas and a graphics switch you can press during a match. Keep No Mercy's controls and timing as the reference. A player who changes graphics during a grapple should see the same hold, at the same point in the animation, with the same result.
 
-The 30, 60 and 120 FPS options are on main. [Megamix Test 4](megamix-test-4.md) adds a singles Exhibition picker and a launcher media library to the experimental branch. Classic graphics remain the baseline.
+The 30, 60 and 120 FPS options are on main. [Test 4](megamix-test-4.md) introduced singles Exhibition and a launcher media library. [Test 4.1](megamix-test-4.1.md) moves DDP into the regular roster grid on the experimental branch. Classic graphics remain the baseline.
 
-The [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) apply throughout. Test 4's extra selection pages and match card are temporary. They demonstrate a playable exhibition while leaving roster and arena integration open.
+Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) throughout. The temporary Nitro picker is due for removal in 4.2.
 
 ## Playtest schedule
 
 | Build | Scope | Acceptance checks |
 | --- | --- | --- |
 | Test 4 | Select DDP in **WCW 1998 1** and choose Nitro. Assign entrance video and music by edition. | Face The Rock on RAW and Nitro in both orders. Check names, moves, entrances, rematches, original saves, both Jericho mappings and frame rate after restart. |
+| 4.1 | Give DDP a separate wrestler ID in the normal **WCW 1998 1** grid. Use the original portrait and preview presentation. | Face The Rock with every attire in both orders. Confirm, cancel, reselect, use Random and rematch without losing a stock or CAW slot. |
+| 4.2 | Add Nitro to the original arena list and use the native matchup presentation. | Check preview, logo, wrapping, names and rematch. Compare against a stock match. |
+| 4.3 | Stress the expanded menus with 50 independently identified DDP entries and 20 independently identified Nitro venues. | Complete the [menu capacity checks](#menu-capacity-checks) before moving on. |
+| 4.4 | Investigate a continuous stage and aisle before entrance polish. Fix launcher input, Smooth 60 props and weapons, DDP's shirt seam and RT dimming. | Check focus changes, repeated imports, held and released objects, the raised-arm pose and both stock and imported matches. |
+| 4.5 | Refine entrances and add optional link import. | Check Kane's lighting fade, Tazz's intro, The Rock's corner sequence and local media fallback. |
 | Test 5 | Import the paired Revenge Diamond Cutter as an independent action. Add in-game button prompts for Steam Controller and Xbox. | Compare attack and fall, contact frame, impact, reversals, recovery and transition to a pin against the donor. Check controller diagrams and prompts after remapping, reconnecting and changing player slots. Exercise Steam Input's Gamepad layout and direct Xbox input. When Steam exposes an Xbox-style pad, provide a manual device-family choice. |
 | Test 6 | Modernise every distinct No Mercy entrance pyro preset before adding more wrestlers. Retain the original effects and IDs. | Enumerate the cartridge's preset and roster assignments, including alternate attires. Ship a checklist naming every wrestler to test and a creator setup for unused presets. Check sound and ignition against the original, RT off and on, skips, repeats and 60/120 pacing. |
 | Test 7 onward | Expand the playable Revenge roster in batches. Start with a second edition of a WWF wrestler and check independent media. | Preserve WCW 1998 1, allow more numbered stables and reserve separate nWo and Raven groups. Verify Chris Jericho (WCW 1998) and Chris Jericho (WWF 2000) together before scaling up. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 
-## Proposed follow-up to Test 4, before Test 5
+## Follow-up to Test 4, before Test 5
 
-Test 4 gives DDP and Nitro independent catalogue keys, but the selection code still presents The Rock in Type 1 and RAW to the original game. This explains the attire conflict. The shared joint layout is a separate issue. First trace the fixed-size tables and all the places that read a wrestler or venue ID. Prove the following with one wrestler and one arena before expanding either list.
+Test 4 used The Rock's Type 1 selection to initialise DDP. That consumed an attire and required a second layer of menu graphics. In 4.1 the game carries DDP's own ID and draws both participants through its normal routines. His underlying skeleton and unconverted command defaults are a separate issue. Nitro still relies on RAW's venue selection and collision. Prove the following with one wrestler and one arena before expanding either list.
 
 | Area | What a player should be able to do |
 | --- | --- |
@@ -27,13 +32,30 @@ Test 4 gives DDP and Nitro independent catalogue keys, but the selection code st
 | Arena and VS | Scroll through Nitro in the normal list in both directions, including wraparound. See its preview, then its logo and both correct names in the original match graphic. Preserve the original type, green VS, translucent strip, timing and sounds. Return to RAW without any Nitro branding. |
 | Match identity | Carry each choice through the entrance, moves, AI, HUD, results and rematch. Test both orders on RAW and Nitro, then a stock match and a restart. Verify that saves, unlocks and CAW capacity survive. Record any remaining borrowed behaviour separately. |
 
+### Menu capacity checks
+
+For 4.3 only, populate the same catalogue used by 4.1 and 4.2 with numbered test records. Use 50 DDP entries and 20 Nitro venues in total. Give every entry its own stable identifier, display name and selection state. Share the underlying art and motion assets. This checks menu and identity limits. It cannot measure the memory cost of 50 different models and 20 different sets.
+
+- Fill **WCW 1998 1** through **WCW 1998 5** with nine entries each. **WCW 1998 6** holds 46–50. Try every grid edge, the four empty cells, both directions of stable rotation and the transition to and from the stock roster. Confirm 01 vs 50 and 09 vs 10 in both orders.
+- Scroll through Nitro 01–20 and every stock arena in both directions. Check numbering, thumbnails, wrap, cancel, selection, matchup, rematch and a reset. Verify that no two records alias each other and the game never indexes past an original table.
+- Record the first failing ID, any truncation, frame times and memory use. Check originals, CAW capacity, media mappings and saves after the test. Retire the test catalogue after 4.3 and keep repeatable boundary tests for the real imports.
+
+### Continuous stage, aisle and ring
+
+Start this in 4.4, immediately after the capacity test. The close-up stage and the ring view use different coordinate systems. The [entrance code](../linux/megamix/walk.cpp) changes to the main arena in `ringView`. This says how the entrance renderer changes views. It does not establish that removing a backstage gameplay boundary would fix the flicker.
+
+Frame captures in 4.1 show two distinct problems with RT off and no external media. On RAW, Tazz's lower third disappears for the first arena frame and returns on the next, at both Original 30 and Smooth 60 with interpolation off. On Nitro, DDP's run starts with a new camera angle and the guardrails appear at that cut. The separate causes still need checking. Track the existing title and asset lifetimes across the cut before changing geometry. Check the last stage frame and the first two arena frames for the same actor, camera, railings, lighting and shadows. Repeat with Steady RT.
+
+1. **Entrance continuity.** Start with RAW. Keep a single arena loaded and drive the original close-ups, Titantron, walk and pyro from marks in that arena. Follow one pose and one light sequence through the handoff. Compare against Nitro's flat aisle, including the known 2300-unit depth offset. Verify skips, repeated entrances, frame times and memory at 60 and 120 FPS.
+2. **Playable floor.** Treat fighting on the ramp as a separate engineering task. Test slope collision, rails, camera bounds, CPU navigation and recovery, weapons, grapples, count-outs and a deliberate backstage transition. Keep normal backstage access until this works. Agree the cost and scope before changing match rules or retiring the existing transition.
+
 ### Other issues to check before moving on
 
 - **Launcher.** Keep the pointer visible over the launcher and settings through gamepad input, loss of focus and file-picker return. Test Back, Escape and controller cancel on first open, after a picker, during a scan and with unsaved edits. Leave a reliable way out and protect saved mappings.
 - **Optional link import.** Consider a per-wrestler and era YouTube link in Entrances after navigation is reliable. Check for yt-dlp and FFmpeg, preview the assignment, support audio only or video with sound, and allow cancellation without losing an existing file. Keep local imports usable offline.
 - **Smooth 60.** Compare Al Snow's Head and Triple H's bottle frame by frame. Check hands and weapons during pickup, swings, release, flight and landing. Keep game timing and hit detection unchanged. Compare Original 30, Smooth 60 and Smooth 60 with 2X.
 - **DDP.** Hold the raised-arm pose at the same instant and inspect the shirt join in flat colour, textured and lit views. Compare 30 and 60 at the original resolution and 1440p with RT off and on. Separate a mesh gap from a texture or lighting discontinuity.
-- **Lighting.** Compare The Rock vs Al Snow and DDP vs The Rock on the VS screen with RT off and Steady. Preserve intentional fades. On RAW keep Kane's arena dark from the first note until the stage blast, then hold red through the walk. Carry Tazz's walkout pulses into his intro. Check cuts, skips and the next entrant for leaking light cues.
+- **Lighting.** Compare The Rock vs Al Snow and DDP vs The Rock on the VS screen with RT off and Steady. Preserve intentional fades. On RAW keep Kane's arena dark from the first note until the stage blast, then hold red through the walk and ring pyro. Begin fading smoothly back to normal arena lighting as soon as the in-ring flames die away. Verify the transition at 30, 60 and 120 FPS, including a skip during the fade. Carry Tazz's walkout pulses into his intro. Check cuts, skips and the next entrant for leaking light cues.
 - **The Rock.** Check the supplied game's climb, taunt and descent motions for a second-rope pose. Prefer an approach from the apron. Try the inside corner if it gives better foot and hand contact. Check the raised arm, head tilt, rope height, dismount and exit on skip before committing to either route.
 
 ## Longer-term engineering plan
@@ -47,7 +69,7 @@ These work areas can span several test builds. The numbers below refer to work a
 | 3. Make move imports independent | Give each source action its own record, including both actors' tracks, timing, damage, spirit, reversals, counters, rope breaks, pin transitions and sound cues. Translate one complete DDP finisher first. | Play a front and a turnbuckle Diamond Cutter against a range of body sizes. Compare contact, landing, counter window and recovery against the donor. Test the CPU, a save/reload and a CAW using the move. |
 | 4A. Select a graphics style before loading | Author an original GameCube-style DDP, a second wrestler, ropes, mat and a small arena kit. Choose Classic or GameCube in the launcher. Load one set per match and fall back per missing asset. | Compare the same recorded match in both styles. Verify silhouettes, contact, poses, shadows, entrances, frame times and memory at 1440p. Match time, input and results must be identical. |
 | 5A. Finish one donor | Expand from DDP and Nitro to the complete Revenge roster and venues. Automate per-wrestler and per-venue inventories. Assign status to every imported component. | Every wrestler is selectable, has a portrait, moves, entrance and tested AI. Every arena supports the entrances, camera limits, ringside interactions and match types it advertises. |
-| 5B. Give named alternates their own slots | Schedule alongside completion of the Revenge roster. Promote all 11 named No Mercy alternates to independent entries. Preserve the existing media keys and map legacy wrestler and attire pairs to the correct person. | Select Taka vs Funaki and Jim Ross vs Jerry Lawler. Run the equivalent checks for every shared slot, including the four-person groups. Verify portraits, attires, entrances, names, rematches, old saves and intact CAW capacity. |
+| 5B. Give named alternates their own slots | Schedule alongside completion of the Revenge roster. Promote 10 of the 11 named No Mercy alternates to independent entries. Preserve the existing media keys and map legacy wrestler and attire pairs to the correct person. | Select Taka vs Funaki and Jim Ross vs Jerry Lawler. Run the equivalent checks for every shared slot, including the four-person groups. Verify portraits, attires, entrances, names, rematches, old saves and intact CAW capacity. |
 | 6. Add four further catalogues | Prototype one performer, one distinctive move and one arena from each game before bulk import. Finish each pack only after its preview passes the same checks as Revenge. | Six sources coexist. Removing a donor leaves a named missing entry. Reinstalling it restores favourites, teams and saved cards without changing other data. |
 | 7. Add rules and modes | Start with an existing match and an alternate win condition. Then move to more complex team structures, tournaments and season booking. | Verify win/loss, CPU strategy, referee decisions, time limits, draws, rematches and saves separately. Keep a stock rules preset. |
 
@@ -55,11 +77,10 @@ These work areas can span several test builds. The numbers below refer to work a
 
 ### Named alternates at the Revenge milestone
 
-The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Keep each person's existing outfits when separating the seven shared slots.
+The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Keep each person's existing outfits when separating six shared slots. **The Godfather and The Goodfather stay in one roster slot.** Keep their separate gimmick-specific entrance sequences, theme and video assignments, selected by attire. Verify that switching attires and rematching restores the correct entrance without changing the other gimmick.
 
 | Original slot | Additional independent entries |
 | --- | --- |
-| Godfather | The Goodfather |
 | Taka Michinoku | Funaki |
 | Terri | Debra |
 | Ivory | Jacqueline |

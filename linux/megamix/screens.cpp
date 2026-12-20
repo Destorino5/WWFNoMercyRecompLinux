@@ -340,17 +340,14 @@ bool update(Rml::Context* context, bool inGame, bool paused) {
     if (!inGame && openLibrary.exchange(false) && !manager.doc) manager.start(context);
     if (manager.doc) { manager.process(); manager.render(); }
     auto state=selection.load();
-    if (!inGame || paused || (!state.page && !diagnostics)) {
+    if (!inGame || paused || (!state.arena && !diagnostics)) {
         close(hud);lastBits=~0u;return false;
     }
     if (diagnostics) pollStats();
-    const unsigned bits=state.page|(state.slot<<3)|(state.ddp<<4)|(state.nitro<<6)|
-        (state.browsing<<7)|(unsigned(diagnostics.load())<<8)|(state.available<<9)|
-        (state.first<<10)|(state.second<<18);
+    const unsigned bits=state.arena|(state.browsing<<1)|(unsigned(diagnostics.load())<<2);
     if (bits==lastBits && hud) return true;
     lastBits=bits;
-    if (!queued && !portrait.rgba.empty() && !arena.rgba.empty()) {
-        recompui::queue_image_from_bytes_rgba32("?/mm/ddp",portrait.rgba,portrait.width,portrait.height);
+    if (!queued && !arena.rgba.empty()) {
         recompui::queue_image_from_bytes_rgba32("?/mm/nitro",arena.rgba,arena.width,arena.height);
         queued=true;
     }
@@ -362,47 +359,17 @@ bool update(Rml::Context* context, bool inGame, bool paused) {
         .title {font-size:48dp; font-weight:bold; color:#ffcb69;}
         .who {font-size:36dp; font-weight:bold; margin:14dp;}
         .photo {display:block; margin:23dp auto; height:252dp; width:252dp;}
-        .chosen {position:absolute; left:50%; top:83dp; margin-left:266dp; width:328dp; height:373dp;
-                 background-color:#101728; text-align:center; font-size:38dp; font-weight:bold;
-                 border:3dp #ad8856; border-radius:12dp; color:#ffd177;}
-        .bill {position:absolute; left:50%; top:712dp; margin-left:-720dp; width:1440dp; height:247dp;
-               text-align:center; background-color:#0c1221; padding:62dp 0dp 0dp; border-top:4dp #ad8856;
-               font-weight:bold; font-size:46dp; line-height:65dp;}
-        .event {font-size:30dp; color:#f6c476; line-height:48dp;}
     )css");
     if (!hud) return false;
     string out;
     if (diagnostics) out="<div class='bar' style='top:0;'>"+perf+"</div>";
-    string line;
-    if (state.page==Arenas || state.page==Superstars) {
-        const bool venue=state.page==Arenas;
-        if (state.browsing) {
-            out+="<div class='panel'><div class='title'>"+string(venue?"WCW 1998":"WCW 1998 1")+"</div>";
-            if (queued) out+="<img class='photo' src='?/mm/"+string(venue?"nitro":"ddp")+"' />";
-            out+="<div class='who'>"+string(venue?"Monday Nitro":"Diamond Dallas Page")+
-                "</div>Confirm to select   ·   Z to return</div>";
-        }
-        else if (queued && !venue && state.slot && (state.ddp&1)) {
-            out+="<div class='chosen'><img class='photo' src='?/mm/ddp' />DDP</div>";
-        }
-        line=state.browsing || !state.available?"":venue?"Z    WCW Monday Nitro":"Z    WCW 1998 1    /    Diamond Dallas Page";
+    if (state.arena && state.browsing) {
+        out+="<div class='panel'><div class='title'>WCW 1998</div>";
+        if (queued) out+="<img class='photo' src='?/mm/nitro' />";
+        out+="<div class='who'>Monday Nitro</div>Confirm to select   ·   Z to return</div>";
+    } else if (state.arena) {
+        out+="<div class='bar' style='bottom:0;'>Z    WCW Monday Nitro</div>";
     }
-    if (state.page==Versus && (state.first || state.second)) {
-        auto billing=[](unsigned fighter, bool guest, const char* fallback) -> string {
-            if (guest) return "DDP";
-            return fighter ? esc(catalogue::entries[fighter-1].name) : fallback;
-        };
-        out+="<div class='bill'><div class='event'>"+string(state.nitro?"WCW MONDAY NITRO   /   ":"")+
-             "SINGLE MATCH</div>"+billing(state.first, state.ddp&1, "Player 1")+"   vs   "+
-             billing(state.second, state.ddp&2, "Player 2")+"</div>";
-    }
-    else if (state.page && !state.browsing) {
-        if (state.nitro && state.page!=Arenas) line+="    ·    Nitro";
-        if (state.ddp & 1) line+="    ·    P1 DDP";
-        if (state.ddp & 2) line+="    ·    P2 DDP";
-    }
-    if (line.starts_with("    ·    ")) line.erase(0,string("    ·    ").size());
-    if (!line.empty()) out+="<div class='bar' style='bottom:0;'>"+line+"</div>";
     hud->SetInnerRML(out);
     return true;
 }

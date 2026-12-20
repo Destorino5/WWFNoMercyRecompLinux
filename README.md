@@ -2,9 +2,9 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**AKI Megamix Test 4** · [Setup and testing checklist](docs/megamix-test-4.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.1** · [Setup and testing checklist](docs/megamix-test-4.1.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
 
-Choose **Megamix Exhibition** for the WCW pages in a Single Match. Press the mapped **Z** button (left stick click or Q by default) on Arena for Nitro and on Superstar Select for DDP in **WCW 1998 1**. The game asks for your USA Revenge image once. **Entrances** scans or assigns optional local files. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
+Choose **Megamix Exhibition** and play a Single Match. On Superstar Select, press the mapped N64 **L** once from **SUPERSTARS 1** to reach **WCW 1998 1**. Select DDP in the normal grid. The Rock keeps his four attires. On the Arena screen, **Z** still opens the Test 4 Nitro page until the arena list update. The game asks for your USA Revenge image once. **Entrances** manages optional local media. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
 
 For the tested 30, 60 and 120 FPS build without Megamix, use [main](https://github.com/Destorino5/WWFNoMercyRecompLinux/tree/main). [How framerate and interpolation work](linux/README.md#framerate-and-interpolation)
 
