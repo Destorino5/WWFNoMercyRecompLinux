@@ -18,9 +18,35 @@ On a stage with a screen, a local movie plays automatically on the set. Press N6
 
 Without a video, the entrance reads the selected wrestler and attire’s original No Mercy image sequence, including holds, dissolves and the loop point. A music-only assignment keeps that sequence. A Revenge wrestler uses the WCW, Hollywood or Wolfpac emblem specified by the catalogue. DDP uses WCW. A finished movie returns to the underlying reel if available. See [the venue list](../../docs/megamix-test-4.6.md#screen-placement).
 
+## Revenge theme fallback
+
+A playable local audio assignment takes priority, followed by the audio
+from a local movie. With no playable soundtrack, an imported Revenge
+wrestler uses one of the two entrance sequences from the installed US
+cartridge. Every new profile gets a random value in
+`megamix/revenge-music.seed`. The roster ID and this value select the
+track. Attires, match order, restarts and additions to the roster keep
+the same assignment. Two wrestlers can draw the same song. A read-only
+profile without a seed uses the roster ID alone.
+
+The US Revenge music dispatcher at 8000E55C maps tracks 10 and 11
+(hex) to files 214 and 215. The importer converts the sequence header
+and channel offsets for No Mercy’s libmus player, preserving the
+instrument envelopes and note streams. Expansion space 80750000
+through 80758FFF holds the bank and two independent sequence buffers.
+The guest reads compressed sample blocks on demand through a separate
+PI window at cartridge offset 03000000. The original cartridge images
+stay unchanged. No exported songs or samples are required.
+
+The dispatcher shares the game’s normal music handle, fades and skip
+logic. The playback log records the fallback number and handle even
+when decoded media replaces the theme in the mixer. Only music voices
+are suppressed while that media has audio. Keep crowd and effect
+voices active. A video without sound still gets a theme.
+
 ## Victory music
 
-On replay, the game selects the winning participant before it looks up the theme byte at `800DBB40`. The hook uses that live ID and attire for an audio-only request. It starts once, even when the winner was also the last run-in. With no playable local audio DDP uses the neutral result cue and a stock wrestler keeps their game theme. Exit the match to clear the selection. Test DDP and The Rock in both orders with distinct tracks.
+On replay, the game selects the winning participant before it looks up the theme byte at `800DBB40`. The hook uses that live ID and attire for an audio-only request. It starts once, even when the winner was also the last run-in. Without playable local audio, DDP uses his assigned Revenge fallback and a stock wrestler keeps their game theme. Exit the match to clear the selection. Test DDP and The Rock in both orders with distinct tracks.
 
 ## Royal Rumble
 

@@ -47,8 +47,8 @@ Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
     float a=hash(float2(instance,1.9f)), b=hash(float2(73.1f,instance));
     float c=hash(float2(instance,81.5f)), k=hash(float2(35.1f,instance));
     bool stream=instance<190u;
-    bool mist=instance>=420u;
-    float release=stream ? 98.0f+63.0f*a : 177.0f+13.0f*a;
+    bool mist=instance>=252u;
+    float release=stream ? 98.0f+63.0f*a : 176.0f+12.0f*a;
     float age=cb.rightTime.w-release/30.0f;
     float life=stream ? 0.35f+0.20f*k : mist ? 0.56f+0.40f*k : 0.60f+0.50f*k;
     if (age<0 || age>life) return o;
@@ -68,11 +68,17 @@ Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
             velocity=radial*(24+72*k)+float3(0,-25+61*c,-18);
         }
     } else {
-        at=float3(0,172,0);
-        float cone=sqrt(c)*(mist?0.81f:0.49f);
-        float tilt=0.23f+0.29f*a;
-        float pressure=mist ? 236+205*k : 330+250*k;
-        velocity=normalize(float3(0,1,-tilt)+radial*cone)*pressure;
+        // Sample the mouth at the parcel's birth. During the twelve
+        // emission ticks the neck recedes as the shoulders pull back.
+        // The stage head faces along -Z. The apron head faces up.
+        float pull=smoothstep(176.0f,188.0f,release);
+        float neck=apron ? lerp(2.0f,8.0f,pull) : lerp(1.0f,7.0f,pull);
+        at=apron ? float3(0,166.5f,neck+11) : float3(0,161,neck-12);
+        float cone=sqrt(c)*(mist?0.48f:0.32f);
+        float pressure=mist ? 307+241*k : 344+167*k;
+        float3 axis=apron ? float3(0,1,-0.07f) : float3(0,0.12f,-1);
+        float3 scatter=apron ? radial : radial.xzy;
+        velocity=normalize(axis+scatter*cone)*pressure;
     }
     // Closed form of dv/dt = g - drag*v, in centimetres and seconds.
     float drag=mist ? 4.3f : 0.94f;
@@ -83,7 +89,7 @@ Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
     if (pos.y<1.0f) return o;
     velocity=velocity*(1-drag*tau)-float3(0,gravity*tau,0);
     if (apron) {
-        pos=float3(-293,90,0)+float3(pos.z,pos.y,-pos.x);
+        pos=float3(-261,90,0)+float3(pos.z,pos.y,-pos.x);
         velocity=float3(velocity.z,velocity.y,-velocity.x);
     } else pos.z-=512;
     float2 uv=float2((v==1u||v>=4u)?1.0f:-1.0f,(v==2u||v==3u||v==5u)?1.0f:-1.0f);
@@ -93,13 +99,13 @@ Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
     projected=len<0.01f ? float2(0,1) : projected/len;
     float3 axis=right*projected.x+up*projected.y;
     float3 across=up*projected.x-right*projected.y;
-    float radius=mist?2+age*(6+15*k):0.39f+0.51f*k;
+    float radius=mist ? 1.8f+age*(16+31*k) : stream ? 0.39f+0.51f*k : 0.24f+0.21f*k;
     pos+=across*(uv.x*radius)+axis*(uv.y*(radius+min(3.1f,len*0.008f)));
     float fade=1-smoothstep(life*0.38f,life,age);
     o.clip=mul(cb.viewProjection,float4(pos,1));
     o.clip.z=0.5f*o.clip.w;
     o.uv=uv;
-    o.params=float4(6,fade*(mist ? 0.12f : 0.81f),b,mist?1:0);
+    o.params=float4(6,fade*(mist ? (apron ? 0.094f : 0.11f) : stream ? 0.81f : 0.42f),b,mist?1:0);
     return o;
 }
 
@@ -250,7 +256,13 @@ float4 PSMain(Fragment i) : SV_TARGET {
         float rr=dot(i.uv,i.uv);
         if (rr>=1) discard;
         float rim=1-rr;
-        float alpha=i.params.y*rim*(i.params.w>0 ? rim : 1);
+        if (i.params.w>0) {
+            float2 p=i.uv*1.6f+float2(i.params.z*39,cb.rightTime.w*0.81f);
+            float cloud=churn(p);
+            float alpha=i.params.y*rim*rim*smoothstep(0.14f,0.78f,cloud);
+            return float4(float3(0.84f,0.93f,1)*alpha,alpha);
+        }
+        float alpha=i.params.y*rim;
         float glint=pow(saturate(1-abs(i.uv.x+0.25f)),5);
         float3 hue=lerp(float3(0.36f,0.67f,0.96f),float3(0.93f,0.7f,1),i.params.z);
         return float4((hue+0.79f*glint)*alpha,alpha);

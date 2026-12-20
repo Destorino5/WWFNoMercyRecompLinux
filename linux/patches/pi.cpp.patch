@@ -1,0 +1,33 @@
+--- a/src/pi.cpp
++++ b/src/pi.cpp
+@@ -17,6 +17,18 @@
+
+ static std::vector<uint8_t> rom;
+
++// The optional read-only cartridge window is populated by the host
++// before starting the guest. Its backing store is empty on normal boots.
++static uint32_t extraCartBase;
++static std::vector<uint8_t> extraCart;
++namespace recomp {
++void mount_rom_window(uint32_t offset, const uint8_t* data, size_t length) {
++    extraCartBase=rom_base+offset;
++    extraCart.assign(data,data+length);
++    extraCart.resize(length+4096); // permit a final aligned cache fill
++}
++}
++
+ bool recomp::is_rom_loaded() {
+     return !rom.empty();
+ }
+@@ -66,6 +78,11 @@
+ }
+
+ void recomp::do_rom_read(uint8_t* rdram, gpr ram_address, uint32_t physical_addr, size_t num_bytes) {
++    const uint32_t offset=physical_addr-extraCartBase;
++    if (offset<extraCart.size() && num_bytes<=extraCart.size()-offset) {
++        for (size_t i=0; i<num_bytes; ++i) MEM_B(i,ram_address)=extraCart[offset+i];
++        return;
++    }
+     // TODO use word copies when possible
+     // [wcw] DIAGNOSTIC: log every ROM read + flag out-of-range params.
+     {

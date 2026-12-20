@@ -46,24 +46,40 @@ Individual entrances on the RAW layout, including Nitro, use the extended
 walk. DDP, Kane, Tazz, The Rock and Triple H also follow it on other stages.
 Groups keep their original choreography except for the Triple H and
 Stephanie pair. Match types that suppress entrances keep that behaviour.
-The slide is shared, including Kane. His signature over-the-top-rope entry
-would need its own authored transition. He uses his original long in-ring
-pose (0x43E4) for the corner effect. Tazz uses 0x442E. Other solo walkers
-reuse an observed taunt if available, otherwise a short stance.
+Tazz follows the slide with 0x442E. Other solo walkers reuse an
+observed taunt if available, otherwise a short stance.
+
+## Kane
+
+Rev 1’s tall entry uses the apron climb (2E51) followed by 2F5C.
+At the end of 24 climb ticks the root has travelled 71 units. Move
+the origin from z=332 to z=261 and rebase the cached heights to the
+mat, once. The 58-tick second action presses the top rope and clears
+both boots. The entrance room has no match spring update. During
+contact, call the normal rope builder (80021B10) on the near side
+and restore its control points immediately. Ease the rope back
+before walking to the centre with the left foot leading. The
+original 43E4 pose drives the post flames and lighting recovery.
 
 ## The Rock and Triple H
 
-After sliding in, The Rock walks to the corner. Motion `43CF` includes
-the climb, raised arm and dismount. Position the origin from the measured
-ankle offsets to put the boots on adjacent middle ropes at the apex.
+After sliding in, The Rock approaches the corner from inside the ring.
+Use the ankle offsets of 43CF, the full climb, salute and descent,
+with the rope planes at x=−230 and z=230. The two boots meet the
+middle ropes around y=175. The camera stays to one side of the post.
 
-From the stage, Triple H rounds the post on the left. Stephanie follows
-a wider path on the floor when the script pairs them. During the apron
-shot, the bottle action and her clapping use private streams `6E00`
-and `6E01`. The game reads these from the local `43B0` and `43DC`
-keys at runtime. The second spray uses the same head snap as the stage.
-The clapping loops a short hands-together motion while he is on the
-apron. Check the pair against the post and steps at each venue.
+Triple H and Stephanie walk down the centre of the aisle with a small
+lateral separation. The camera stays on the centreline until the
+guardrails end. Turn at z=430, pass the steps at x=−432 and approach
+the left apron at z=0. Stephanie stops on the floor at z=119, faces
+outwards, plays one complete 31D2 applause action and turns back.
+
+Triple H uses 2E51 to step onto the apron. His private action 6E00
+reads the bottle section of the local 43B0 motion. For both sprays,
+the head and neck settle into their aim before joint evaluation. The
+stage uses a forward aim and the apron uses an upward aim. Smooth 60
+reads the finished poses. Motion 2E4F takes him through the ropes.
+See [the effect notes](pyro.md#water-and-overhead-lights).
 
 ## Stage camera cut
 

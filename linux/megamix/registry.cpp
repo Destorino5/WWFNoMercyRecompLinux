@@ -5,6 +5,7 @@
 #include "librecomp/game.hpp"
 #include "venue.h"
 #include "revenge_files.h"
+#include "revenge_music.h"
 #include "native60.h"
 #include "native60_timing.h"
 #include "walk.h"
@@ -24,6 +25,11 @@
 #include <optional>
 #include <utility>
 #include <unistd.h>
+#include <sys/random.h>
+
+// Provided by the Linux PI adapter. Only the verified, local donor
+// passed to registerDonor can populate this window.
+namespace recomp { void mount_rom_window(uint32_t, const uint8_t*, size_t); }
 
 namespace fs = std::filesystem;
 namespace megamix {
@@ -38,6 +44,8 @@ unsigned entrant = 4;
 bool installed = false;
 enum class Music { None, RunIn, Victory };
 Music matchMusic = Music::None;
+music::Score score;
+uint32_t themeSeed=0, themeIdentity=0;
 // The menu's four opening wrestlers are only valid for match setup and
 // full entrances. Mid-match replacements and story actors have their own IDs.
 const uint8_t* matchRam = nullptr;
@@ -45,6 +53,7 @@ void endMatchMusic() {
     if (matchMusic == Music::None) return;
     media::select("",false);
     matchMusic=Music::None;
+    themeIdentity=0;
 }
 
 fs::path donorFile(const fs::path& profile) { return profile/"megamix"/"wcw.revenge.us.z64"; }
@@ -80,11 +89,34 @@ display::Picture decode(revenge::Bytes rom, unsigned palette, unsigned image) {
     return out;
 }
 
-bool registerDonor(const std::vector<uint8_t>& donor) {
+// Randomise once per installation. An unreadable or read-only profile
+// falls back to a stable roster-only mapping. Never edit the user's media map.
+uint32_t scoreSeed(const fs::path& profile) {
+    const auto path=profile/"megamix"/"revenge-music.seed";
+    auto readSeed=[&] {
+        uint32_t value=0;
+        return std::ifstream(path)>>value ? value : 0u;
+    };
+    std::error_code ec;
+    if (fs::exists(path,ec)) return readSeed();
+    uint32_t value;
+    if (getrandom(&value,sizeof value,GRND_NONBLOCK)!=sizeof value) return 0;
+    if (auto out=std::fopen(path.c_str(),"wx")) {
+        std::fprintf(out,"%u\n",value);
+        std::fclose(out);
+    }
+    return readSeed();
+}
+
+bool registerDonor(const std::vector<uint8_t>& donor,const fs::path& profile) {
     if (donor.empty()) return false;
     // No exhibition can run with a partially installed import.
     installed = loadRevengeDdp(donor) && initNitro(donor);
     if (installed) {
+        score.load(donor);
+        const auto wave=music::waveData(donor);
+        recomp::mount_rom_window(music::waveBase,wave.data(),wave.size());
+        themeSeed=scoreSeed(profile);
         display::portrait=decode(donor,0xa95,0xa97);
         roster::loadPortrait();
         for (auto mark:{reels::Brand::Wcw,reels::Brand::Nwo,reels::Brand::Wolfpac})
@@ -116,7 +148,7 @@ bool importDonor(const fs::path& profile, const fs::path& path) {
     std::error_code ec;
     fs::create_directories(dest.parent_path(),ec);
     if (ec) return false;
-    if (fs::exists(dest,ec)) return registerDonor(donorBytes(dest));
+    if (fs::exists(dest,ec)) return registerDonor(donorBytes(dest),profile);
     // Write a complete validated image before publishing it. Never truncate
     // an existing file or the input archive, even if paths coincide.
     std::string temp = dest.string()+".XXXXXX";
@@ -128,7 +160,7 @@ bool importDonor(const fs::path& profile, const fs::path& path) {
     const bool closed = std::fclose(f)==0;
     if (ok && closed) fs::create_hard_link(temp,dest,ec);
     std::remove(temp.c_str());
-    return ok && closed && !ec && registerDonor(data);
+    return ok && closed && !ec && registerDonor(data,profile);
 }
 
 bool parse(std::string_view arg, Card& out) {
@@ -154,7 +186,7 @@ bool parse(std::string_view arg, Card& out) {
 
 bool choose(Card card, const fs::path& profile, const fs::path& path) {
     if (!path.empty() && !importDonor(profile,path)) return false;
-    if (card.needsDonor() && !installed && !registerDonor(donorBytes(donorFile(profile)))) return false;
+    if (card.needsDonor() && !installed && !registerDonor(donorBytes(donorFile(profile)),profile)) return false;
     selected=card;
     privateExhibition = true;
     if (installed) roster::begin();
@@ -232,6 +264,7 @@ unsigned ddpAttire(const uint8_t* ram, unsigned actor) {
 void finishEntrance() {
     if (entrant!=4) {
         nm_entrance_phase(0);
+        themeIdentity=0;
         reels::player.clear();
         media::select("",false);
         pyro::setWalkLight(false);
@@ -324,6 +357,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     entrant=player;
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
     const auto* entry=catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
+    themeIdentity=entry && entry->wcw ? id : 0;
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
     // Rev 1 reads the merged controller press edges here for A/B and Start.
     // Z changes only the viewer. Keep the same audio and picture queues,
@@ -395,6 +429,7 @@ void playMatchTheme(unsigned id, unsigned attire, megamix::Music event) {
     endMatchMusic();
     const auto* entry = catalogue::lookup(unsigned(roster::resolve(id)),attire);
     if (!entry) return;
+    themeIdentity=entry->wcw ? id : 0;
     media::select(entry->slug,false,false,true);
     matchMusic=event;
     std::fprintf(stderr,"[megamix] %s id=%04x type=%u clip=%s\n",
@@ -411,8 +446,56 @@ extern "C" int nm_victory_theme(uint32_t id, uint32_t attire) {
     if (!active) return 0;
     // 800DA0F4 polls this choice every tick through the entire replay.
     if (matchMusic!=Music::Victory) playMatchTheme(id,attire,Music::Victory);
-    // An imported biography inherits the template's music byte. Use
-    // the neutral result if no local track is playable. Stock wrestlers
-    // retain their own fallback, including alternate gimmicks.
+    // Use the neutral result request for an imported biography. Its
+    // Revenge fallback replaces that request in the music dispatcher.
     return installed && roster::imported(id);
+}
+
+// USA Rev 1 guest music API. Use the regular music handle, so a stock
+// fade, skip or follow-up entrant releases all channels together.
+extern "C" void func_80027AD8(uint8_t*,recomp_context*);
+extern "C" void func_80027B14(uint8_t*,recomp_context*);
+extern "C" void func_80003754(uint8_t*,recomp_context*);
+extern "C" void func_800039BC(uint8_t*,recomp_context*);
+
+extern "C" int nm_revenge_request(unsigned request) {
+    using namespace megamix;
+    return themeIdentity && installed && (request==0x16 || (request>=0x18 && request<0x50));
+}
+
+extern "C" int nm_revenge_play(uint8_t* ram,recomp_context* ctx,unsigned request) {
+    using namespace megamix;
+    if (!nm_revenge_request(request)) return 0;
+    // 80003754 exits early when disabled. Never leave a one-shot pointer
+    // override pending for the next game sequence in that case.
+    if (get<uint16_t>(ram,0x43626)) return 1;
+    // The bank and each sequence are relocated in place by the guest.
+    // Keep them independent of its reusable match-music scratch buffer.
+    auto install=[&](unsigned address,const music::Data& file) {
+        for (unsigned i=0;i<file.size();++i) ram[((address&0x7fffff)+i)^3]=file[i];
+    };
+    auto args=*ctx;
+    if (get<uint32_t>(ram,(music::bank&0x7fffff)+16)!=0x80000000u) {
+        install(music::bank,score.pointers);
+        args.r4=int32_t(music::bank);
+        args.r5=music::waveBase;
+        func_80027AD8(ram,&args);
+    }
+    const unsigned pick=music::choice(themeIdentity^themeSeed);
+    const auto song=music::song+pick*music::stride;
+    if (get<uint32_t>(ram,song&0x7fffff)!=0x215 || !get<uint32_t>(ram,(song&0x7fffff)+40))
+        install(song,score.songs[pick]);
+    args.r4=int32_t(music::bank);
+    func_80027B14(ram,&args); // one song only, defaults and effects keep their banks
+    args.r4=int32_t(song);
+    func_80003754(ram,&args);
+    const unsigned handle=unsigned(args.r2);
+    if (handle) {
+        // Reserve headroom for the crowd and ignition sounds. This is
+        // the guest's per-song fader, independent of the master volume.
+        args.r4=80;
+        func_800039BC(ram,&args);
+    }
+    std::fprintf(stderr,"[megamix] Revenge entrance %u for %04x, handle %u\n",pick+1,themeIdentity,handle);
+    return 1;
 }

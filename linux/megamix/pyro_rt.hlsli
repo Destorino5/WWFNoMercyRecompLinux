@@ -16,7 +16,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     bool show = water || rig==Canopy;
     if (show) {
         float3 centre=rig==WaterStage ? float3(0,120,-512) :
-            rig==WaterApron ? float3(-293,210,0) : float3(0,120,230);
+            rig==WaterApron ? float3(-261,210,0) : float3(0,120,230);
         float reach=water?460.0f:1380.0f;
         float3 off=hitPos-centre;
         if (dot(off,off)>reach*reach) return 0;
@@ -42,8 +42,13 @@ float3 pyroLight(float3 hitPos, float3 normal) {
                     shadow.CommitNonOpaqueTriangleHit();
             }
             if (shadow.CommittedStatus()==COMMITTED_TRIANGLE_HIT) continue;
-            float3 rgb=water ? 0.49f+0.46f*cos(angle+float3(0,2.094f,4.189f)) : float3(.42f,.46f,.55f);
-            light+=rgb*(power*(water?1.53f:0.65f));
+            // Opposite lamps previously added complementary colours to
+            // near-white on the shoulders. Sweep related hues together.
+            float beat=3.15f*t+lamp*0.93f;
+            float3 band=saturate(0.5f+0.5f*cos(beat+float3(0,2.094f,4.189f)));
+            float3 rgb=water ? 0.038f+band*band : float3(.42f,.46f,.55f);
+            float bow=rig==WaterStage ? 1-smoothstep(3.6f,4.6f,t) : 0;
+            light+=rgb*(power*(water?1.82f+0.88f*bow:0.65f));
         }
         return light;
     }

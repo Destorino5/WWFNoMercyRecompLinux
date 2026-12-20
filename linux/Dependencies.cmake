@@ -41,6 +41,7 @@ linux_patch(ultramodern src/events.cpp)
 # GCC's standard library requires explicit function-pointer conversions.
 linux_patch(librecomp src/mods.cpp)
 linux_patch(librecomp src/recomp.cpp)
+linux_patch(librecomp src/pi.cpp)
 if (NFD_PORTAL)
     # A session bus isn't guaranteed in a container or in a minimal gamescope session.
     linux_patch(nfd nfd_portal.cpp)

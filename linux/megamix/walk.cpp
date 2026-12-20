@@ -17,6 +17,7 @@
 
 extern "C" {
 void func_8001E7A4(uint8_t*, recomp_context*);
+void func_80021B10(uint8_t*, recomp_context*);
 void func_8002173C(uint8_t*, recomp_context*);
 void func_8011D2F8(uint8_t*, recomp_context*);
 void func_80013EB0(uint8_t*, recomp_context*);
@@ -60,7 +61,10 @@ constexpr unsigned ddpRing = foreignBase + 0x1d36;
 constexpr unsigned kaneRing = 0x43e4, tazzRing = 0x442e;
 constexpr unsigned rock = unsigned(megamix::Wrestler::Rock), hunter = 0x101;
 constexpr unsigned rockCorner=0x43cf, hunterStage=0x43b0;
-constexpr unsigned slide = 0x2e4d;
+constexpr unsigned slide = 0x2e4d, climb = 0x2e51, over = 0x2f5c;
+constexpr unsigned mount = 24, stepOver = 58, slideTicks = 35;
+constexpr unsigned still = 0x2ddf, applause = 0x31d2, clapTicks = 105;
+constexpr float apronEdge = 261, climbOrigin = apronEdge + 71;
 constexpr unsigned walk = 0x4468, tazzWalk = 0x4471, run = 0x4473;
 constexpr unsigned kane = unsigned(megamix::Wrestler::Kane);
 constexpr unsigned tazz = unsigned(megamix::Wrestler::Tazz);
@@ -76,7 +80,9 @@ struct Entrance {
     bool ddp, nitro, active, extended, titleDone, manager;
     bool champ() const { return !ddp && id==rock; }
     bool game() const { return !ddp && id==hunter; }
-    unsigned matWalk() const { return champ()?75:35; }
+    bool giant() const { return !ddp && id==kane; }
+    unsigned entryTicks() const { return giant() ? mount+stepOver : slideTicks; }
+    unsigned matWalk() const { return champ()?61:giant()?66:35; }
     unsigned approach() const { return nitro?200:55; }
     bool followsRamp() const {
         return !nitro && ((id == kane && walk == ::walk) || (id == tazz && walk == tazzWalk));
@@ -90,11 +96,10 @@ Entrance entrance{};
 bool menuPose = false;
 // Private actions have no guest file table entries. Once in a pose cache,
 // the decoder can still need its bytes after the entrance has ended.
-constexpr uint16_t apronWater=0x6e00, applause=0x6e01;
-std::vector<uint8_t> apronKeys, clapKeys;
+constexpr uint16_t apronWater=0x6e00;
+std::vector<uint8_t> apronKeys;
 Bytes clipData(uint16_t id) {
     if (id==apronWater) return apronKeys;
-    if (id==applause) return clapKeys;
     if (!nm_motion_private(id)) return {};
     Bytes data = megamix::ddpMotion(id - foreignBase);
     const unsigned frames = id == ddpStage ? 147 : 126;
@@ -118,7 +123,6 @@ constexpr unsigned multiActor = 0x106370;
 constexpr unsigned nameplate = 0x106260;
 constexpr unsigned pose = 0x2f2, currentPose = 0x2f4, poseFrame = 0x2f6;
 constexpr float rampStart = 2110.f, apron = 350.f;
-constexpr unsigned slideTicks = 35;
 
 constexpr unsigned raw = 0;
 
@@ -140,32 +144,20 @@ unsigned actor(const uint8_t* r) {
     const auto ptr = word(r, menuActor);
     return ptr >= 0x80001000 && ptr < 0x807ff000 ? ptr - 0x80000000 : 0;
 }
-constexpr unsigned cornerTicks=180, mount=24, pivot=16, spray=135, enter=31;
+constexpr unsigned cornerTicks=265, pivot=23, spray=135, enter=31;
 constexpr unsigned apronShow=mount+pivot+spray+pivot+enter;
 }
 
 // The game streams consecutive even keys after selecting an action. A
 // non-zero first frame on an unmodified action still reads key zero.
-// Build two independent, bounded streams from the player's cartridge.
+// Start the apron action with the bottle raise, after the stage bow.
 void megamix::prepareEntranceActions(std::span<const uint8_t> rom) {
     if (!apronKeys.empty()) return;
     const auto bottle=reels::localFile(rom,hunterStage);
-    const auto hands=reels::localFile(rom,0x43dc);
-    if (bottle.size()!=4+119*frameSize || hands.size()!=4+38*frameSize) return;
-    auto slice=[](Bytes data,unsigned frames,auto source) {
-        std::vector<uint8_t> result{data[0],data[1],uint8_t(frames>>8),uint8_t(frames)};
-        for (unsigned n=0;n<=frames/2;++n) {
-            auto key=data.subspan(4+frameSize*source(n),frameSize);
-            result.insert(result.end(),key.begin(),key.end());
-        }
-        return result;
-    };
-    auto clap=slice(hands,apronShow,[](unsigned key) {
-        constexpr unsigned beat[]{0,1,2,3,2,1};
-        return beat[key%6];
-    });
-    apronKeys=slice(bottle,spray,[](unsigned key) {return key+37;});
-    clapKeys=std::move(clap);
+    if (bottle.size()!=4+119*frameSize) return;
+    constexpr unsigned start=4+37*frameSize, length=(spray/2+1)*frameSize;
+    apronKeys={bottle[0],bottle[1],0,uint8_t(spray)};
+    apronKeys.insert(apronKeys.end(),bottle.begin()+start,bottle.begin()+start+length);
 }
 namespace {
 void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
@@ -191,7 +183,7 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
     // per tick, close to the original local-stage walk speed of five.
     if (e.followsRamp()) e.stride = e.walk==tazzWalk ? 4.8f : 3.f;
     const float start = e.revengeIntro() && e.nitro ? runStart : rampStart;
-    e.aisleTicks = std::lround((start-apron) / e.stride);
+    e.aisleTicks = std::lround((start-(e.giant()?climbOrigin:apron)) / e.stride);
     if (e.ddp && !motion(ddpRing).empty()) e.finale = ddpRing;
     else if (e.id == kane) e.finale = kaneRing;
     else if (e.id == tazz) e.finale = tazzRing;
@@ -201,9 +193,9 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
     args.r4 = e.finale;
     func_80011A54(r, &args);
     e.duration = std::clamp<unsigned>(args.r2, 30, 300);
-    e.aisleTicks += slideTicks + e.matWalk();
+    e.aisleTicks += e.entryTicks() + e.matWalk();
     if (e.game()) {
-        e.aisleTicks=unsigned((rampStart-620)/4)+cornerTicks;
+        e.aisleTicks=unsigned((rampStart-430)/4)+cornerTicks;
         e.duration=apronShow;
     }
     e.extended = true;
@@ -266,8 +258,9 @@ void aisleShot(uint8_t* r, float y, float z, bool running) {
     // camera among the flat crowd sections, exposing their edges on cuts.
     // Rise before the camera crosses the top rope at the end of the aisle.
     const float lift = ease((1050-z) / 435.f);
-    const float x = 72.f * (2 * ease((rampStart-z) / 1300.f) - 1);
-    const float distance = running ? 405.f : 510.f;
+    const bool centre = entrance.game() || entrance.champ() || entrance.giant();
+    const float x = centre ? 0.f : 72.f * (2 * ease((rampStart-z) / 1300.f) - 1);
+    const float distance = running ? 405.f : centre ? 444.f : 510.f;
     shot(r, x, y + 156 + 335*lift, std::lerp(z-distance, 42.f, lift), y + 110, z);
 }
 
@@ -282,70 +275,141 @@ void place(uint8_t* r, unsigned o, float x, float y, float z, float yaw, unsigne
     write16(r,o+poseFrame,frame);
 }
 
-void corner(uint8_t* r, unsigned o, unsigned f, bool salute) {
-    // Measured in 43CF at the apex, the left ankle is at (-27,101,-36),
-    // right at (46,99,-39). Put one on each adjacent middle rope.
-    constexpr float x=-210, z=226;
-    if (!salute) {
-        const float travel=std::min(1.f,f/74.f);
-        const float turn=ease(f/10.f);
-        const float face=1280*turn+256*ease((f-63.f)/11.f);
-        place(r,o,x*travel,90,140+86*travel,face,walk,f%39);
-        shot(r, 65-135*travel, 365-55*travel, -285+250*travel, 194, 140+86*travel, x*travel);
-    } else {
-        place(r,o,x,90,z,1536,rockCorner,f);
-        const float rise=ease(f/43.f), drift=ease(f/180.f), drop=ease((f-165.f)/34.f);
-        shot(r,-662+107*drift,238+43*drop,316+246*drift,
-             203+83*(rise-drop),247,-232);
+// The floor and the apron have different motion origins. Rebase the
+// entire previous sample once, before the stock five-tick crossfade.
+// The native solver already cancels horizontal travel on a change of clip.
+void rebase(uint8_t* r, unsigned action) {
+    if (half(r,cache+4)!=action) return;
+    const float y=std::bit_cast<float>(word(r,lastRootY));
+    if (!(y>140 && y<230)) return;
+    for (unsigned j=0;j<19;++j) {
+        const unsigned addr=lastRootY+j*jointStride;
+        const float h=std::bit_cast<float>(word(r,addr));
+        write32(r,addr,std::bit_cast<uint32_t>(h-90));
     }
 }
 
-// From the portal looking towards the ring, the left route rounds the
-// near post on the floor. End the turn square with the middle of the apron.
-// Stephanie follows the same arc on the outside and stays clear of the steps.
+void giantEntry(uint8_t* r,unsigned o,unsigned f) {
+    // 8011EC34 selects 2F5C for the tall entry style. Both hands lower
+    // the rope before the legs cross. Keep both keys' own root travel.
+    if (f<mount) place(r,o,0,0,climbOrigin,0,climb,f);
+    else if (f<mount+stepOver) {
+        if (f==mount) rebase(r,climb);
+        place(r,o,0,90,apronEdge,0,over,f-mount);
+    } else {
+        const unsigned w=f-mount-stepOver;
+        const float turn=ease(w/23.f);
+        // The left foot has just landed forward. Join the matching
+        // half-cycle rather than crossing both feet on the next key.
+        place(r,o,-20*(1-turn),90,198-3*w,0,walk,(w+24)%39);
+    }
+    const float pan=ease(f/float(mount+stepOver)), home=ease((f-80.f)/68.f);
+    shot(r,206-96*home,248+40*pan+42*home,-163-261*home,
+         98+87*ease(f/24.f),301-95*pan-206*home);
+}
+
+void corner(uint8_t* r, unsigned o, unsigned f, bool salute) {
+    // The corner posts are at 270 but the rope planes are at 230.
+    // At 135 degrees the right ankle reaches the X plane first, the
+    // left reaches Z second. Follow the transfer of weight during 43CF.
+    if (!salute) {
+        const float travel=std::min(1.f,f/60.f);
+        const float face=1112*ease(f/10.f)+424*ease((f-48.f)/12.f);
+        place(r,o,-154*travel,90,140+27*travel,face,walk,f%39);
+        shot(r,65-135*travel,365-55*travel,-285+250*travel,194,140+27*travel,-154*travel);
+        return;
+    }
+    const float up=ease((f-20.f)/25.f), down=ease((f-175.f)/25.f);
+    const float x=-154-14*up+12*down;
+    const float z=167+36*ease((f-10.f)/17.f)-20*ease((f-27.f)/27.f)+3*ease((f-120.f)/48.f)-24*down;
+    const float y=90+6*(ease((f-10.f)/10.f)-ease((f-28.f)/12.f))-3*(up-down);
+    place(r,o,x,y,z,1536,rockCorner,f);
+    // Keep the near post out of the silhouette during the climb.
+    const float rise=ease(f/43.f), drift=ease(f/180.f), drop=ease((f-165.f)/34.f);
+    shot(r,-710+48*drift,238+34*drop,72+187*drift,191+64*(rise-drop),205,-199);
+}
+
+struct Mark { float x,z,yaw; };
+// The rail opens at z=530. Stay on the centreline until both shoulders
+// clear it, square the turn, then go around the outside of the steps.
+// Both actors follow the same path. The manager stops beside the apron.
+Mark route(int f,bool manager) {
+    const float t=float(f);
+    // Carry the manager's offset from the last stage pose into the aisle.
+    // Fall into single file under the high camera before rounding the steps.
+    if (f<0) return {manager ? -56*ease(-t/80) : 0.f,430-4*t,0};
+    if (f<9) return {0,430,1024*ease(t/9)};
+    if (f<117) return {-4*(t-9),430,1024};
+    if (f<126) return {-432,430,1024*(1-ease((t-117)/9))};
+    const float z=std::max(manager?119.f:0.f,430-4*(t-126));
+    if (manager) return {-432,z,1024*ease((t-204)/14)};
+    return {-432+(432-climbOrigin)*ease((t-235)/30),z,-1024*ease((t-227)/8)};
+}
+
 void ringside(uint8_t* r,unsigned o,const Entrance& e,unsigned t) {
-    const unsigned aisle=e.aisleTicks-cornerTicks;
     const bool walking=e.phase==6;
-    const int around=walking ? int(t)-int(aisle) : int(cornerTicks);
-    const float level=std::max(0,-around)*4.f+620;
-    const float ground=e.nitro ? 0 : floorY(level);
-    const float bend=ease((around+31.f)/103.f);
-    // Give the steps at the near post room before approaching the apron.
-    const float x=-429*bend+65*ease((around-124.f)/54.f);
-    const float z=around<0 ? level : std::max(0.f,620.f-around*3.45f);
+    const int f=walking ? int(t)-int(e.aisleTicks-cornerTicks) : int(cornerTicks);
+    const auto [x,z,yaw]=route(f,false);
+    const float ground=e.nitro ? 0 : floorY(z);
     if (e.manager) {
+        const auto [mx,mz,turn]=route(f-28,true);
         const auto m=o+0x318;
-        const float follow=ease((around-6.f)/92.f);
-        const float join=ease((around-135.f)/44.f);
-        const float mx=-50-396*follow;
-        const float mz=walking ? z+130 : 130;
-        const float turn=540*std::sin(3.141593f*follow)-575*join;
-        if (walking) place(r,m,mx,e.nitro?0:floorY(mz),mz,turn,0x446f,t%36);
+        // One full native applause action facing the crowd. Let the
+        // hands settle and turn back towards the ring after the spit.
+        if (walking && f<232)
+            place(r,m,mx,e.nitro?0:floorY(mz),mz,turn,0x446f,t%36);
+        else if (!walking && t>=mount && t<mount+clapTicks)
+            place(r,m,mx,0,mz,turn,applause,t-mount);
         else {
-            // The opening arm sweep of 43DC brings both hands together
-            // at chest height. Open and close on a twelve-tick beat.
-            place(r,m,mx,0,mz,turn,applause,t);
+            const float look=walking?0:ease((float(t)-mount-clapTicks-22)/23);
+            const unsigned idle=walking ? f-232 :
+                t<mount ? t+cornerTicks-232 : t-mount-clapTicks;
+            place(r,m,mx,0,mz,turn-2048*look,still,idle%39);
         }
     }
     if (walking) {
-        const float turn=575*std::sin(3.141593f*bend)-1024*ease((around-165.f)/14.f);
-        place(r,o,x,ground,z,turn,walk,t%39);
-        if (around<-65) aisleShot(r,ground,z,false);
+        place(r,o,x,ground,z,yaw,walk,(t+39+24-e.aisleTicks%39)%39);
+        if (f<-65) aisleShot(r,ground,z,false);
         else {
-            const float side=ease((around+65.f)/166.f);
-            shot(r,-50-730*side,438-218*side,-80+120*side,115,z+25,x);
+            // Track from above the empty ring until the party is past
+            // the steps. Never run the lens through the corner crowd.
+            const float turn=ease((f+65.f)/180.f);
+            const float round=ease((f-116.f)/104.f);
+            shot(r,-108*round,491-99*turn,42-115*turn,112,z+33,x);
         }
         return;
     }
     constexpr unsigned spitStart=mount+pivot, leave=spitStart+spray;
     constexpr unsigned through=leave+pivot;
-    if (t<mount) place(r,o,-364,0,0,-1024,0x2e51,t);
-    else if (t<spitStart) place(r,o,-293,90,0,-1024+2048*ease((t-mount)/float(pivot)),0x2ddf,t-mount);
-    else if (t<leave) place(r,o,-293,90,0,1024,apronWater,t-spitStart);
-    else if (t<through) place(r,o,-293,90,0,1024-2048*ease((t-leave)/float(pivot)),0x2ddf,t-leave);
-    else place(r,o,-293,90,0,-1024,0x2e4f,std::min(t-through,enter-1));
-    const float zoom=ease(t/85.f)-ease((t-133.f)/69.f);
-    shot(r,-805+164*zoom,152-29*zoom,-243+39*zoom,140+82*zoom,32,-323);
+    if (t<mount) place(r,o,-climbOrigin,0,0,-1024,climb,t);
+    else if (t<spitStart) {
+        if (t==mount) rebase(r,climb);
+        place(r,o,-apronEdge,90,0,-1024+2048*ease((t-mount)/float(pivot)),still,t-mount);
+    } else if (t<leave) place(r,o,-apronEdge,90,0,1024,apronWater,t-spitStart);
+    else if (t<through) place(r,o,-apronEdge,90,0,1024-2048*ease((t-leave)/float(pivot)),still,t-leave);
+    else place(r,o,-apronEdge,90,0,-1024,0x2e4f,std::min(t-through,enter-1));
+    const float zoom=ease(t/85.f)-ease((t-145.f)/69.f);
+    shot(r,-865+50*zoom,181+12*zoom,-260+45*zoom,145+55*zoom,50,-330);
+}
+
+// The entrance overlay does not run the match's spring integrator.
+// Feed the near side of the native rope builder the displacement of
+// Kane's hands on 2F5C. Restore the inputs before returning to the game.
+void ropeContact(uint8_t* r, const recomp_context* ctx, int f) {
+    if (f<0 || f>int(stepOver)) return;
+    constexpr unsigned control=0x84414;
+    const unsigned vertices=word(r,0x8400c);
+    if ((vertices&7) || vertices<0x80000400 || vertices>0x80800000-84*16) return;
+    const float press=ease(f/10.f)-ease((f-43.f)/14.f);
+    uint8_t saved[120];
+    std::memcpy(saved,r+control,sizeof saved);
+    for (unsigned rope=0;rope<3;++rope)
+        vec(r,control+rope*40,0,-press*(rope==2?29.f:rope==1?11.f:3.f),0);
+    auto args=*ctx;
+    args.r4=vertices;
+    args.r5=0;
+    func_80021B10(r,&args);
+    std::memcpy(r+control,saved,sizeof saved);
 }
 
 void diamondFinale(uint8_t* r, unsigned tick) {
@@ -466,6 +530,10 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             args.r4 = 0;
             func_8002173C(r, &args);
             phase = e.step < e.aisleTicks ? 6 : 7;
+            if (e.giant() && phase==6) {
+                const int f=int(e.step)-int(e.aisleTicks-e.matWalk()-stepOver);
+                ropeContact(r,ctx,f);
+            }
             // Keep the stock skip input, audio, actor update and fade path live.
             // The lower third uses ticks 256..335. Finish its initial display
             // and hold at the hidden first tick until the normal transition.
@@ -483,7 +551,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.phase = phase;
         e.tick = 0;
     }
-    const bool slideCut = phase==6 && !e.game() && e.tick+slideTicks+e.matWalk()==e.aisleTicks;
+    const bool slideCut = phase==6 && !e.game() && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks;
     const bool poseCut = phase==7 && e.tick==40 && e.nitro && e.finale==ddpRing;
     const bool stageCut = phase==3 && ((e.id==kane && (e.tick==118 || e.tick==235)) || (e.ddp && e.tick==155));
     if ((!e.tick && phase>=5) || stageCut || slideCut || poseCut)
@@ -555,10 +623,19 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         diamondEntrance(r, o, tick, e);
         return;
     }
-    if (e.phase==5 && e.game() && half(r,o+currentPose)==hunterStage) {
-        const float f=half(r,o+poseFrame);
-        const float push=ease(f/103.f)-ease((f-152.f)/50.f);
-        shot(r,76+92*push,124+44*push,-1050+156*push,123+21*push,-512);
+    if (e.phase==5 && e.game()) {
+        const float depth=std::bit_cast<float>(word(r,o+0x25c));
+        const bool bow=half(r,o+currentPose)==hunterStage;
+        if (bow || word(r,stageMode)==6 || word(r,stageMode)==4) {
+            // Carry the camera through the last stride and into the bow.
+            // Waiting for currentPose here used to expose a one-tick cut.
+            const float f=bow?half(r,o+poseFrame):0;
+            const float move=ease((-depth-150)/362.f);
+            const float push=ease(f/103.f)-ease((f-195.f)/39.f);
+            const float angle=ease((f-120.f)/50.f)-ease((f-193.f)/41.f);
+            shot(r,76+92*push+181*(1-move)+180*angle,124+44*push+88*(1-move),
+                 depth-538+156*push+123*angle,123+21*push,depth);
+        }
     }
     if (e.phase==5 && e.id==kane && e.nitro && !word(r,multiActor)) {
         const float depth=std::bit_cast<float>(word(r,o+0x25c));
@@ -573,11 +650,12 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         return;
     }
     if (e.phase == 6) {
-        const unsigned aisle = e.aisleTicks - slideTicks - e.matWalk();
+        const unsigned aisle = e.aisleTicks - e.entryTicks() - e.matWalk();
         // This No Mercy floor-to-ring motion carries its own 90 cm rise
         // and 210 cm forward travel. Anchor it at the apron, then resume
         // walking on the mat from its final location.
         if (tick >= aisle) {
+            if (e.giant()) { giantEntry(r,o,tick-aisle); return; }
             if (tick < aisle + slideTicks) {
                 const unsigned f = tick-aisle;
                 vec(r, o+0x254, 0, 0, apron);
@@ -591,16 +669,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
                 // 80013044, rebase the whole cached skeleton together before
                 // 80012F48 mixes it into the first walking sample. A root-
                 // only adjustment leaves the torso and limbs in floor space.
-                if (!f && half(r, cache+4) == slide) {
-                    const float y = std::bit_cast<float>(word(r, lastRootY));
-                    if (y > 140 && y < 230) {
-                        for (unsigned joint = 0; joint < 19; ++joint) {
-                            const unsigned addr = lastRootY + joint*jointStride;
-                            const float height = std::bit_cast<float>(word(r, addr));
-                            write32(r, addr, std::bit_cast<uint32_t>(height - 90.f));
-                        }
-                    }
-                }
+                if (!f) rebase(r,slide);
                 if (e.champ()) { corner(r,o,f,false); return; }
                 vec(r, o+0x254, 0, 90, 140 - f*4.f);
                 write16(r, o+pose, e.walk);
@@ -614,6 +683,8 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         vec(r, o+0x254, 0, y + (e.followsRamp() ? bootOffset(r,e,z) : 0), z);
         write16(r, o+pose, e.revengeIntro() ? run : e.walk);
         if (e.revengeIntro()) write16(r, o+poseFrame, tick % runCycle);
+        else if (e.giant() && e.walk==walk)
+            write16(r,o+poseFrame,(tick+39+24-aisle%39)%39);
         aisleShot(r, y, z, e.revengeIntro());
     } else {
         if (e.champ()) { corner(r,o,std::min(tick,e.duration-1),true); return; }
@@ -631,12 +702,38 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     }
 }
 
+// In the guest the neck and head use absolute angles. Work on the
+// single decoded sample, before the hierarchy and Smooth 60 capture it.
+// The camera, managers and other copies of the action retain their poses.
+extern "C" void nm_walk_gaze(uint8_t* r,unsigned slot) {
+    const auto& e=entrance;
+    if (slot || !e.active || !e.game()) return;
+    const int frame=nm_walk_water_frame(r);
+    if (frame<0) return;
+    auto pitch=[&](unsigned joint,float degrees,float amount) {
+        const unsigned addr=0xa1130+joint*jointStride;
+        const float angle=std::bit_cast<float>(word(r,addr));
+        if (std::isfinite(angle)) write32(r,addr,std::bit_cast<uint32_t>(
+            angle+amount*std::remainder(degrees-angle,360.f)));
+    };
+    if (e.phase==5 && frame<16) {
+        const float settle=1-ease(frame/16.f);
+        pitch(4,178,settle);
+        pitch(5,178,settle);
+    }
+    const float breath=ease((frame-163.f)/12.f)-ease((frame-190.f)/13.f);
+    if (breath>0) {
+        pitch(4,e.phase==7?223.f:180.f,breath);
+        pitch(5,e.phase==7?268.f:183.f,breath);
+    }
+}
+
 // A Revenge motion is an independent, read-only source for the game's existing
 // 98-byte keyframe decoder. The stock decoder still evaluates the joint tracks
 // and their intermediate samples. No No Mercy file or move slot is replaced.
 extern "C" int nm_motion_private(unsigned id) {
     return uint16_t(id)==ddpStage || uint16_t(id)==ddpRing ||
-           uint16_t(id)==apronWater || uint16_t(id)==applause;
+           uint16_t(id)==apronWater;
 }
 extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
     const unsigned screen = half(ram, 0x457a4);
@@ -652,9 +749,9 @@ extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
         ctx->r2 = ddpRing;
         return 1;
     }
-    if (action==apronWater || action==applause) {
+    if (action==apronWater) {
         if (!entrance.active || !entrance.game() || entrance.phase!=7 ||
-            uint32_t(ctx->r4)!=actor+(action==applause ? 0x318:0) || clipData(action).empty()) return 0;
+            uint32_t(ctx->r4)!=actor || clipData(action).empty()) return 0;
     } else if (motion(ctx->r5).empty()) return 0;
     ctx->r2 = uint16_t(ctx->r5);
     return 1;

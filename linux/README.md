@@ -1,8 +1,8 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 4.6** · [Setup and testing checklist](../docs/megamix-test-4.6.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.6.1** · [Setup and testing checklist](../docs/megamix-test-4.6.1.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
 
-Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find DDP in **WCW 1998 1**. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW** for Nitro. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Press N64 **Z** during a stage entrance to watch the video full screen and press it again to return. Without a movie, the screen uses the wrestler’s No Mercy reel or a Revenge faction badge. To import a link, copy it and click **YouTube** on the wrestler’s row. DDP’s gameplay conversion remains partial.
+Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find DDP in **WCW 1998 1**. In Arena, use **C-left** or **C-right** to switch between **WWF** and **WCW** for Nitro. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Press N64 **Z** during a stage entrance to watch the video full screen and press it again to return. Without a movie, the screen uses the wrestler’s No Mercy reel or a Revenge faction badge. Each imported Revenge wrestler gets one of the two original entrance tracks when no local audio plays. To import a link, copy it and click **YouTube** on the wrestler’s row. DDP’s gameplay conversion remains partial.
 
 This is the native x86-64 Linux fork of [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp).
 It runs through SDL2 and Vulkan. Bring your own **WWF No Mercy (USA) Rev 1** ROM.

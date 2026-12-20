@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 #include "megamix/pyro.h"
 #include "megamix/media.h"
 #include "megamix/entrance_frame.h"
@@ -70,6 +71,13 @@ void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, u
     if (!p) ++stops;
 }
 void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches; }
+static unsigned contacts;
+void func_80021B10(uint8_t*,recomp_context* c) {
+    assert(c->r4==0x80360000 && c->r5==0);
+    if (contacts==24) assert(position(0x84414+2*40+4)==-29);
+    if (contacts==58) assert(position(0x84414+2*40+4)==0);
+    ++contacts;
+}
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
@@ -108,20 +116,28 @@ int main() {
     update(5);
     assert(phase == 6 && !tick && switches == 1 && anim() == 0x4468);
     assert(position(actor+0x258) > 100);
-    unsigned slides = 0;
+    unsigned climbs=0, over=0;
+    set(0x8400c,0x80360000);
+    set(0x84414+84,0x40000000);
     unsigned mat = 0;
     bool drop = false;
-    for (int i=0; i<1000 && !readWord(0xa10d4); ++i) {
+    for (int i=0; i<1200 && !readWord(0xa10d4); ++i) {
         update(5);
-        if (anim() == 0x2e4d) {
-            ++slides;
-            set(0x69f24, 0x2e4d0022);
+        assert(anim()!=0x2e4d && readWord(0x84414+84)==0x40000000);
+        if (anim()==0x2f5c) {
+            assert(climbs==24 && position(actor+0x258)==90 && position(actor+0x25c)==261);
+            ++over;
+        }
+        if (anim()==0x2e51) {
+            ++climbs;
+            assert(position(actor+0x25c)==332 && position(actor+0x258)==0);
+            set(0x69f24, 0x2e510018);
             for (unsigned j=0; j<19; ++j) {
                 set(0xa11d4+0x7c*j, std::bit_cast<uint32_t>(181.f+j));
             }
         }
         if (phase == 6 && anim() == 0x4468) {
-            if (!slides) assert(std::abs(position(0x104478)) <= 72);
+            if (!climbs) assert(std::abs(position(0x104478)) <= 72);
             else {
                 assert(position(actor+0x258) == 90.f);
                 for (unsigned j=0; j<19; ++j) assert(position(0xa11d4+0x7c*j) == 91.f+j);
@@ -131,7 +147,7 @@ int main() {
         }
         if (phase == 7 && tick == 228) drop = anim() == 0x43e4;
     }
-    assert(slides == 35 && mat == 35 && drop && readWord(0xa10d4) == 2);
+    assert(climbs==24 && over==58 && contacts==59 && mat==66 && drop && readWord(0xa10d4) == 2);
     set(0xa10d4, 0x80);
     update(5);
     assert(readWord(0xa10d4) == 0x80); // never defeat Start
@@ -390,9 +406,75 @@ int main() {
     ram[0xbd5a0^3]=3;
     set(0xa4038,1);
     set(0x9ed18,286);
-    for (int i=0;i<960 && !readWord(0xa10d4);++i) update(5);
+    bool planted=false;
+    for (int i=0;i<960 && !readWord(0xa10d4);++i) {
+        update(5);
+        if (phase==7 && anim()==0x43cf) {
+            const auto x=position(actor+0x254), z=position(actor+0x25c);
+            assert(x>=150 && x<=170 && z>=155 && z<=205);
+            if (tick>80 && tick<110) {
+                assert(x==168 && z==183);
+                planted=true;
+            }
+        }
+    }
     assert(phase==7 && anim()==0x43cf);
-    assert(position(actor+0x254)==210 && position(actor+0x25c)==226);
+    assert(planted);
     assert(nm_walk_water_frame(ram.data())<0);
+    update(29);
+
+    // A synthetic table with the correct size for the bottle animation.
+    // Exercise both performers without requiring any commercial assets.
+    constexpr unsigned item=0x16c31d8+4*(0x43b0-1);
+    std::vector<uint8_t> image(item+8);
+    constexpr unsigned length=4+119*98;
+    image[item+6]=length>>8;
+    image[item+7]=length&255;
+    megamix::prepareEntranceActions(image);
+    set(0xa4038,0x101);
+    set(0xa10d4,0);
+    set(0x106370,0xffffffff);
+    constexpr auto manager=actor+0x318;
+    set(manager+0x264,0x07020000);
+    set(0x1066dc,8);
+    set(0x9ed18,286);
+    set(actor+0x2f4,0x44680000);
+    unsigned applause=0, spray=0, mount=0;
+    bool turned=false, passed=false;
+    for (int i=0;i<1100 && !readWord(0xa10d4);++i) {
+        update(5);
+        const float x=position(actor+0x254), z=position(actor+0x25c);
+        if (phase==6) {
+            if (z>430) assert(x==0);
+            if (x>0 && x<331) assert(z==430);
+            if (z>0 && z<430) assert(x==432);
+            if (x==432 && z==430) turned=true;
+            if (x==432 && z==0) passed=true;
+            assert(position(manager+0x254)<100 || position(manager+0x25c)<=430);
+        }
+        if (phase!=7) continue;
+        if (anim()==0x2e51) ++mount;
+        if (uint16_t(readWord(manager+0x2f0))==0x31d2) {
+            assert(position(manager+0x258)==0 && position(manager+0x254)==432);
+            assert(position(manager+0x25c)==119 && readWord(manager+0x260)==1024);
+            assert(uint16_t(readWord(manager+0x2f4))==applause);
+            ++applause;
+        }
+        const int frame=nm_walk_water_frame(ram.data());
+        if (frame>=0) {
+            assert(anim()==0x6e00 && frame==74+int(spray));
+            if (frame==182) {
+                const auto pitch=0xa1130+5*0x7c;
+                set(pitch,std::bit_cast<uint32_t>(180.f));
+                nm_walk_gaze(ram.data(),1);
+                assert(position(pitch)==180);
+                nm_walk_gaze(ram.data(),0);
+                assert(position(pitch)==268);
+            }
+            ++spray;
+        }
+    }
+    assert(turned && passed && mount==24 && applause==105 && spray==135);
+    assert(readWord(0xa10d4)==2 && anim()==0x2e4f);
     update(29);
 }

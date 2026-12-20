@@ -61,7 +61,11 @@ An in-game creator picker would need a save extension for them.
 ## Water and overhead lights
 
 Triple H’s bottle action drives the pour and spray on the stage and apron.
-The renderer draws distinct streams, droplets and mist. The house lights
+The renderer separates the pour from a cone of droplets and fine mist.
+Each particle starts on the mouth trajectory at its emission tick, then
+travels under gravity and drag. Aim forward on the stage and upwards on
+the apron. Draw the latter after the canvas so the upper crowd layer
+cannot cut off the plume. The house lights
 cycle in the base game. With RT enabled, two moving coloured sources
 also illuminate the water shots. DDP’s opener uses cool overhead sources
 centred on the arena, independent of the ring fixtures.

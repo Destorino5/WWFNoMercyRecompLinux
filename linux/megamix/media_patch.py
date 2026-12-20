@@ -5,6 +5,29 @@ from pathlib import Path
 
 
 def install(folder: Path) -> None:
+    # Allow the imported theme through the same fade and busy checks
+    # as all stock requests, including the silent victory placeholder.
+    dispatch = folder / 'funcs_8.c'
+    text = dispatch.read_text()
+    for pc, insn, extra in (
+        ("800180D4", "ctx->r2 = MEM_H(ctx->r16, 0X0);",
+         """    {
+        extern int nm_revenge_request(unsigned);
+        if (nm_revenge_request((uint16_t)ctx->r22)) ctx->r2 = 0;
+    }"""),
+        ("8001810C", "ctx->r4 = MEM_H(ctx->r16, 0X0);",
+         """    {
+        extern int nm_revenge_play(uint8_t*,recomp_context*,unsigned);
+        if (nm_revenge_play(rdram,ctx,(uint16_t)ctx->r22)) goto L_800181CC;
+    }"""),
+    ):
+        start = text.index(f"    // 0x{pc}:")
+        pos = text.index(insn, start)+len(insn)
+        if pos-start>115 or "L_800181CC:" not in text:
+            raise ValueError("Unexpected Rev 1 music dispatcher")
+        if not text.startswith("\n"+extra,pos):
+            text=text[:pos]+"\n"+extra+text[pos:]
+    dispatch.write_text(text)
     target = b'RECOMP_FUNC void func_80028888('
     declaration = b'extern int nm_media_music_voice(const uint8_t*, uint32_t);'
     insertion = b'    if (nm_media_music_voice(rdram, (uint32_t)ctx->r16)) ctx->r3 = 0;'

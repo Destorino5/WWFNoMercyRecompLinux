@@ -4,6 +4,7 @@
 #include "megamix/revenge.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
+#include "megamix/revenge_music.h"
 #include "megamix/stage_movie.h"
 #include <bit>
 #include <cstdio>
@@ -29,6 +30,35 @@ Data readImage(const char* path, unsigned length) {
     check(bool(in.read(reinterpret_cast<char*>(data.data()), length)), "Cartridge read failed");
     return data;
 }
+void checkThemes(Bytes rom) {
+    music::Score score;
+    score.load(rom);
+    check(score.pointers.size()<music::stride && music::waveData(rom).size()>0x100000 &&
+          music::waveData(rom).data()==rom.data()+music::waveStart, "Invalid sample bank");
+    unsigned choices=0;
+    for (unsigned i=0;i<50;i++) choices |= 1u << music::choice(0xd01+i);
+    check(choices==3 && score.songs[0]!=score.songs[1],"Theme variety");
+    for (unsigned i=0;i<score.songs.size();++i) {
+        const auto& data=score.songs[i];
+        auto input=file(rom,music::entranceFiles[i]);
+        check(u32(data,0)==0x215 && u32(data,4)==24 && data.size()<music::stride, "Song layout");
+        for (unsigned table=0;table<3;table++) {
+            for (unsigned lane=0;lane<24;lane++) {
+                unsigned dst=u32(data,u32(data,12+4*table)+lane*4);
+                unsigned src=u32(input,u32(input,4+4*table)+lane*4);
+                if (src==0) check(dst==0, "Unexpected music lane");
+                else check(dst<data.size() && std::equal(input.begin()+src,input.end(),
+                             data.begin()+dst,data.end()), "Changed Revenge events");
+            }
+        }
+        music::put(input,24,0xffffffffu);
+        try {
+            music::sequence(input);
+        } catch (const std::runtime_error&) { continue; }
+        throw std::runtime_error("Invalid channel accepted");
+    }
+}
+
 // Mirror the Rev 1 loader's word order for the native entrance scripts.
 // Every non-empty reel must play through Z without a second timeline.
 void checkReels(Bytes nm) {
@@ -318,6 +348,7 @@ int main(int argc, char** argv) try {
     check(argc == 3, "Expected canonical Revenge USA and No Mercy USA Rev 1 z64 paths");
     const auto donor = readImage(argv[1], 0x1000000);
     const auto nm = readImage(argv[2], 0x2000000);
+    checkThemes(donor);
     check(u32(nm, 0x3b) == 0x4e573445 && nm[0x3f] == 1, "Expected No Mercy USA Rev 1");
     checkReels(nm);
     const auto wcw = reels::emblem(donor, reels::Brand::Wcw);

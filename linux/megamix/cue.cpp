@@ -34,6 +34,7 @@ struct HouseLights {
     bool active = false;
     bool ignited = false;
     unsigned wash=0;
+    bool bow=false;
     bool neutral=false;
     unsigned recovery = 0;
 } lights;
@@ -87,6 +88,7 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
         playback={};
         if (effect==kWater) {
             lights.wash=phase>=3 && phase<=7 ? tick+1 : 0;
+            lights.bow=phase==5 && poseFrame>=0 && poseFrame<128;
             setCue(kWater,poseFrame>=0,poseFrame/30.f,phase==7);
         } else setCue(kCanopy,true,tick/30.f);
         return;
@@ -148,8 +150,8 @@ extern "C" void nm_cue_house_lights(uint8_t* ram) {
     if (lights.wash || lights.neutral) {
         // Sweep the physical venue lights smoothly on non-RT displays too.
         for (unsigned i=0; i<3; ++i) {
-            const float wave=std::cos(0.048f*lights.wash+2.0944f*i);
-            const uint16_t level=lights.neutral ? 127 : uint16_t(95+27*wave+(i==2?5:0));
+            const float wave=std::cos(0.092f*lights.wash+2.0944f*i);
+            const uint16_t level=lights.neutral ? 127 : uint16_t(lights.bow ? 79+48*wave : 91+34*wave);
             std::memcpy(ram+((0x1056d4+2*i)^2),&level,sizeof level);
         }
         return;

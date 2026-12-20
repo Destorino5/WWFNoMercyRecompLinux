@@ -33,7 +33,10 @@ inline bool isSource(const Projection &proj) {
     // actor. Nitro has only 48 set draws, below the crowd threshold.
     const auto id = megamix::pyro::frame.draw.id;
     if (id == megamix::pyro::kCanopy) return false;
-    if (id == megamix::pyro::kWater || id == megamix::pyro::kDiamond) return proj.gameCallCount != 0;
+    // The seated crowd and the arena fascia can cover the upward
+    // mist. Use the canvas pass for the apron just like the ring jets.
+    if (id == megamix::pyro::kDiamond ||
+        (id == megamix::pyro::kWater && !megamix::pyro::frame.draw.ring)) return proj.gameCallCount != 0;
     if (!megamix::pyro::frame.draw.ring) return proj.gameCallCount >= 64;
     return megamix::pyro::canvasPass(proj.gameCallCount, [&](unsigned i) {
         return proj.gameCalls[i].callDesc.triangleCount;
