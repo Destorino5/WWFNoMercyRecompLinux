@@ -28,6 +28,8 @@ The USA Revenge and No Mercy USA Rev 1 joint solvers share an identical 80-byte 
 
 Mesh IDs and joint IDs differ. All 19 vertices of neck mesh 4 belong to chest joint 3 or head joint 5. Hair mesh 20 belongs to head joint 5. The face draw now submits all three meshes, so it has no dependency on the template drawing a separate neck or hair node. The original hairline, collar and UVs remain in place. The two shirt meshes also share eight border positions. The importer averages the normals once per position across the two pages. Both sides then use the same joint and light direction. The belt, skin, and clothing keep their distinct materials.
 
+The diamond print crosses two 128×32 texture pages. Comparing the overlapping artwork places the start of the lower image at row 22 of the upper one. The outer vertices of the front join were one texel out horizontally and vertically. The importer now takes all four front coordinates from the chest and subtracts 22 rows for the lower page. This keeps the logo aligned with the arms raised. The original dark areas within the print, the wrap on the back, the pose and the donor artwork stay intact. The rig test now checks the UV offset as well as the joint and lighting on both task buffers.
+
 For another donor, compare the pivot, hierarchy, solve order and attachment runs before reusing the host rig. If they differ, preserve the donor bind pose and map each driven joint to a host pose with a bind-space correction. Keep render attachments separate from the joints used for hit detection. Verify both sides of paired grapples before extending that mapping to new moves.
 
 ## Verification

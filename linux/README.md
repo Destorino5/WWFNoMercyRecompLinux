@@ -1,6 +1,6 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 2** · [Setup and testing checklist](../docs/megamix-test-2.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 3** · [Setup and testing checklist](../docs/megamix-test-3.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
 
 Choose **RAW / Tazz vs Kane** or **Nitro / DDP vs Kane** for the experimental exhibitions. Nitro asks for your WCW/nWo Revenge USA image once. Use **Start Game** for ordinary play. Music and FMV use optional local files. The checklist covers installation and the limits of the DDP conversion.
 

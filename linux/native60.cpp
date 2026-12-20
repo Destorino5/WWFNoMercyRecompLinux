@@ -3,6 +3,7 @@
 // and before the normal submission. Never advance inputs, AI, hit detection, RNG or audio here.
 #include "native60.h"
 #include "native60_timing.h"
+#include "smooth_schedule.h"
 
 #include <array>
 #include <chrono>
@@ -31,12 +32,12 @@ constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
 constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
 // The game thread owns all pose history. The entrance overlay has its
 // own pair of graphics tasks and only one active wrestler in slot zero.
-constexpr unsigned introIndex = 0xf2974, introTasks = 0x801059e0, matchTasks = 0x80158eb0;
+constexpr unsigned introIndex = 0xf2974;
 unsigned entrancePhase = 0;
 using nomercy::singleRetrace;
-thread_local uint32_t latchedInterval = 2;
+thread_local nomercy::GraphicsInterval interval;
 bool submittedExtra = false;
-Clock::time_point nextTick;
+nomercy::SampleClock sampleClock;
 
 bool flag(const char* key) {
     const char* value = std::getenv(key);
@@ -163,10 +164,15 @@ void sample_wrestler(uint8_t* ram, recomp_context& scratch, unsigned i,
 // The worker signals the match thread before it waits for VI. Read the
 // interval once so the next scene or a pause cannot change that wait.
 void nm_latch_interval(int drawing) {
-    latchedInterval = drawing && singleRetrace.load() ? 1 : 2;
+    interval.latch(drawing != 0, singleRetrace.load());
 }
 
-uint32_t nm_retraces_per_frame() { return latchedInterval; }
+uint32_t nm_retraces_per_frame() { return interval.retraces; }
+
+uint32_t nm_layer_sync(uint32_t task, uint32_t last) {
+    static const bool batch = !flag("NM_SPLIT_DRAWS");
+    return interval.sync(task, last != 0, batch);
+}
 
 void nm_end_match() {
     entrancePhase = 0;
@@ -200,7 +206,7 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     if (!enabled) return;
     const unsigned count = half(ram, drawCount);
     const unsigned index = read<uint32_t>(ram, entrance ? introIndex : taskIndex);
-    const uint32_t tasks = entrance ? introTasks : matchTasks;
+    const uint32_t tasks = entrance ? nomercy::introTasks : nomercy::matchTasks;
     const Sample current = capture(ram, entrance);
     // Only the match overlay stores pause in s6. Reject camera cuts and
     // never interpolate through a paused frame or venue transition.
@@ -220,14 +226,9 @@ static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) 
     // The normal draw always runs. Bound catch-up after long stalls, and
     // reset the deadline on cuts, pauses and return from the launcher.
     static const bool fixed = flag("NM_NATIVE_60_FIXED");
-    constexpr auto tick = std::chrono::nanoseconds(1000000000 / 30);
-    const auto now = Clock::now();
-    if (!singleRetrace || now + tick < nextTick) nextTick = now;
+    const bool onTime = sampleClock.take(Clock::now(), !singleRetrace.load());
     singleRetrace = true;
-    const bool late = !fixed && now > nextTick + std::chrono::milliseconds(21);
-    if (now > nextTick + 2 * tick) nextTick = now - tick;
-    nextTick += tick;
-    if (late) {
+    if (!onTime && !fixed) {
         previous = current;
         return;
     }

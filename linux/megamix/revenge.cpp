@@ -81,8 +81,8 @@ constexpr unsigned chest = 3, neck = 4, headJoint = 5, hair = 20;
 
 // The shirt is one surface split across two texture pages. Its duplicated
 // border vertices have different normals. Share the average across both
-// pages, counting each side once even if a UV wraps. Keep the texture,
-// skin, waist and articulation boundaries intact.
+// pages, counting each side once even if a UV wraps. The front also
+// needs continuous texture coordinates across the printed diamond.
 void weldShirt(Ddp& out) {
     const auto& shirt = out.parts[2];
     const auto& upper = out.parts[chest];
@@ -99,6 +99,17 @@ void weldShirt(Ddp& out) {
         while (k < upper.count && !coincides(a, vertex(upper, k))) ++k;
         if (k == upper.count) throw std::runtime_error("Unmatched DDP shirt seam");
         const auto* b = vertex(upper, k);
+        // Revenge's two 128x32 CI4 images overlap by ten rows. Upper
+        // row 22 corresponds to lower row 0. The donor assigns the outer
+        // corners a one-texel offset on both axes, shearing the logo at
+        // this joint. Align the four front vertices to the chest page.
+        // Back vertices wrap the U axis at two different copies of the
+        // same position. Preserve that deliberate split.
+        if (int16_t(a[1] >> 16) > 0) {
+            constexpr unsigned rowOffset = (32 - 10) * 32; // S10.5
+            if (uint16_t(b[2]) < rowOffset) throw std::runtime_error("Bad DDP shirt UV");
+            a[2] = b[2] - rowOffset;
+        }
         uint32_t normal = 0xff;
         for (unsigned shift : {8u, 16u, 24u}) {
             int sum = int8_t(a[3] >> shift) + int8_t(b[3] >> shift);

@@ -54,7 +54,7 @@ def package(root, build, crt_package=None):
         readme = (root / "linux/README.md").read_text()
         (stage / "README.md").write_text(readme.replace("](../docs/", "](docs/"))
         # Keep links between the playtest guide and technical notes usable offline.
-        for name in ("docs/megamix-test-2.md", "docs/megamix-test-1.md", "docs/aki-megamix-roadmap.md",
+        for name in ("docs/megamix-test-3.md", "docs/megamix-test-2.md", "docs/megamix-test-1.md", "docs/aki-megamix-roadmap.md",
                      "linux/megamix/walk.md", "linux/megamix/media.md", "linux/megamix/pyro.md",
                      "linux/megamix/revenge.md", "linux/megamix/nitro.md", "linux/megamix/hud.md"):
             (stage / name).parent.mkdir(parents=True, exist_ok=True)

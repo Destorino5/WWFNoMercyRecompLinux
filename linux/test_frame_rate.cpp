@@ -1,5 +1,6 @@
 #include "frame_rate_config.h"
 #include "native60_timing.h"
+#include "smooth_schedule.h"
 #include "framerate_rules.h"
 #include "wcw_test.h"
 
@@ -40,4 +41,75 @@ TEST_CASE("No Mercy: --native-60 seeds only older profiles") {
             CHECK(profile == before);
         }
     }
+}
+
+TEST_CASE("Smooth entrance barrier shares the two retraces with the two poses") {
+    nomercy::GraphicsInterval worker;
+    for (uint32_t address : {nomercy::introTasks, nomercy::introTasks + 8}) {
+        for (bool batch : {false, true}) {
+            worker.latch(true, true);
+            CHECK(worker.sync(address, false, batch) == (batch ? nomercy::continueScene : 0u));
+            CHECK(worker.sync(address, true, batch) == 0);
+            CHECK(worker.retraces == 1);
+            worker.latch(false, true);
+            CHECK(worker.retraces == 1);
+            worker.latch(false, true);
+            CHECK(worker.retraces == 2);
+            worker.latch(true, false);
+            CHECK(worker.sync(address, false, batch) == 0);
+            CHECK(worker.sync(address, true, batch) == 0);
+            worker.latch(false, false);
+            CHECK(worker.retraces == 2);
+        }
+    }
+}
+
+TEST_CASE("Only earlier lists of known one-retrace draws can share a GPU submission") {
+    nomercy::GraphicsInterval worker;
+    for (uint32_t address : {nomercy::matchTasks, nomercy::matchTasks + 8}) {
+        worker.latch(true, true);
+        for (unsigned i = 0; i < 4; ++i) {
+            CHECK(worker.sync(address, false, true) == nomercy::continueScene);
+        }
+        CHECK(worker.sync(address, true, true) == 0);
+        worker.latch(false, true);
+        CHECK(worker.retraces == 2);
+        worker.latch(true, true);
+        CHECK(worker.sync(address + 16, false, true) == 0);
+        CHECK(worker.sync(address, false, false) == 0);
+    }
+}
+
+TEST_CASE("Smooth recovers if the fallback itself takes 33 ms") {
+    using namespace std::chrono_literals;
+    nomercy::SampleClock clock;
+    auto time = nomercy::SampleClock::Clock::time_point{};
+    const auto tick = clock.tick;
+    CHECK(clock.take(time, true));
+    for (unsigned i = 0; i < 120; ++i) {
+        time += tick;
+        CHECK(clock.take(time, false));
+    }
+    time += tick + 31ms;
+    CHECK(!clock.take(time, false));
+    unsigned skipped = 1;
+    for (unsigned i = 0; i < 60; ++i) {
+        time += tick;
+        if (!clock.take(time, false)) ++skipped;
+    }
+    CHECK(skipped <= 4);
+    time += 1s;
+    CHECK(!clock.take(time, false));
+    CHECK(clock.take(time + tick, false));
+    CHECK(clock.take(time + 2s, true));
+}
+
+TEST_CASE("Smooth drops one extra pose if a single retrace catches up") {
+    using namespace std::chrono_literals;
+    nomercy::SampleClock clock;
+    auto time = nomercy::SampleClock::Clock::time_point{};
+    CHECK(clock.take(time, true));
+    time += clock.tick + 23ms;
+    CHECK(!clock.take(time, false));
+    CHECK(clock.take(time + clock.tick/2, false));
 }

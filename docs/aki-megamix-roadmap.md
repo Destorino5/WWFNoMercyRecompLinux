@@ -2,7 +2,7 @@
 
 The aim is a single wrestling game with a six-game roster, interchangeable arenas and a graphics switch you can press during a match. Keep No Mercy's controls and timing as the reference. A player who changes graphics during a grapple should see the same hold, at the same point in the animation, with the same result.
 
-The 30, 60 and 120 FPS options are on main. [Megamix Test 2](megamix-test-2.md) is an experimental two-match build. The plan below describes future work. In particular, Test 2 still uses the original art style.
+The 30, 60 and 120 FPS options are on main. [Megamix Test 3](megamix-test-3.md) is an experimental two-match build. The plan below describes future work. In particular, Test 3 still uses the original art style.
 
 ## Order of work
 

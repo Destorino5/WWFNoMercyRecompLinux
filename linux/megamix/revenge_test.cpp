@@ -146,7 +146,7 @@ void graphics(Data& ram) {
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
             const unsigned verts = (player == 3 ? 0x798800 : 0x7b0000 + 0x4800*player) + 0x2400*parity;
-            struct Binding { unsigned matrix, shade; };
+            struct Binding { unsigned matrix, shade, uv; };
             std::array<std::map<uint64_t, Binding>, 21> meshes;
             unsigned count = 0;
             for (unsigned part = 1; part < 28; ++part) {
@@ -181,7 +181,7 @@ void graphics(Data& ram) {
                         check(n && n <= 32 && arg >= verts && arg <= verts+0x2400-16*n, "Vertex outside parity");
                         for (unsigned p = arg; p < arg+16*n; p += 16) {
                             const uint64_t xyz = (uint64_t(get(p)) << 32) | get(p+4);
-                            meshes[id][xyz] = {matrix, get(p+12)};
+                            meshes[id][xyz] = {matrix, get(p+12), get(p+8)};
                             ++count;
                         }
                     }
@@ -191,6 +191,7 @@ void graphics(Data& ram) {
             check(count == 567, "Incomplete DDP geometry");
             // Same bind position + identical matrix address guarantees the
             // weld holds for every animated pose, including intermediate ones.
+            unsigned front = 0;
             auto seam = [&](unsigned a, unsigned b, unsigned bone, unsigned expected) {
                 unsigned matched = 0;
                 for (const auto& [xyz, v] : meshes[a]) {
@@ -199,12 +200,17 @@ void graphics(Data& ram) {
                     const auto target = nodes + (player*28+bone)*0xb8 + 0x38 + parity*0x40;
                     check(v.matrix == target && it->second.matrix == target, "Split joint seam");
                     if (a == 2) check(v.shade == it->second.shade, "Split shirt lighting");
+                    if (a == 2 && int16_t(xyz >> 16) > 0) {
+                        check(v.uv + 22 * 32 == it->second.uv, "Split diamond logo UV");
+                        ++front;
+                    }
                     ++matched;
                 }
                 check(matched == expected, "Wrong number of welded positions");
             };
             seam(1, 2, 1, 8);
             seam(2, 3, 3, 8);
+            check(front == 4, "Missing DDP logo edge");
             seam(3, 4, 3, 8);
             seam(4, 5, 5, 4);
             seam(4, 20, 5, 6);

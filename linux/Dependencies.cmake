@@ -65,6 +65,7 @@ set_source_files_properties(
     "${RT64DIR}/src/gui/rt64_inspector.cpp" "${RT64DIR}/src/render/rt64_crt_filter.cpp"
     TARGET_DIRECTORY rt64 PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/linux")
 linux_patch(rt64 src/hle/rt64_state.cpp)
+linux_patch(rt64 src/gbi/rt64_gbi_rdp.cpp)
 linux_patch(rt64 src/hle/rt64_workload.cpp)
 linux_patch(rt64 src/hle/rt64_workload_queue.cpp)
 linux_patch(rt64 src/hle/rt64_present_queue.cpp)

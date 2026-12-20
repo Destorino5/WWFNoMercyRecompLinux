@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 void nm_end_match(void);
+uint32_t nm_layer_sync(uint32_t task, uint32_t last);
 void nm_entrance_phase(unsigned phase);
 void nm_draw_entrance_half_tick(uint8_t *rdram, const recomp_context *ctx);
 void nm_latch_interval(int drawing);
