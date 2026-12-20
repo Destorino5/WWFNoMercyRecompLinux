@@ -44,6 +44,10 @@
 #include "librecomp/addresses.hpp" // recomp::alloc (conversion codes export)
 #include "ovl_patches.hpp"
 #include "conversion_music.h"
+#ifdef __linux__
+#include "megamix/registry.h"
+#include "megamix/media.h"
+#endif
 #include "icon_bytes.h"
 #include "logo_bytes.h"
 #include "../../lib/RecompFrontend/recompui/src/elements/ui_image.h"
@@ -464,6 +468,9 @@ void queue_samples(int16_t* audio_data, size_t sample_count) {
         }
     }
     uint32_t queued_frames_before = (uint32_t)get_frames_remaining();
+#ifdef __linux__
+    megamix::media::mix(buf.data(), sample_count, g_sample_rate, volume, queued_frames_before);
+#endif
     if (g_audio_device) {
         SDL_QueueAudio(g_audio_device, buf.data(), (Uint32)(sample_count * sizeof(int16_t)));
     } else {
@@ -1156,6 +1163,9 @@ int main(int argc, char** argv) {
 #ifdef __linux__
     bool reset_graphics = false;
     bool print_config_dir = false;
+    std::filesystem::path revenge_rom;
+    megamix::Card card{};
+    bool exhibition = false;
 #endif
     bool show_console = false;
     bool dump_textures = false;
@@ -1179,6 +1189,20 @@ int main(int argc, char** argv) {
             start_stored = true;
         }
 #ifdef __linux__
+        else if (strcmp(argv[i], "--revenge") == 0) {
+            if (++i == argc || !*argv[i]) {
+                fprintf(stderr, "--revenge requires a path to WCW/nWo Revenge (USA).\n");
+                return 2;
+            }
+            revenge_rom = std::filesystem::absolute(argv[i]);
+        }
+        else if (strcmp(argv[i], "--megamix") == 0) {
+            if (++i == argc || !megamix::parse(argv[i], card)) {
+                fprintf(stderr, "Choose raw, nitro or two different wrestlers and a venue (e.g. ddp,tazz,raw).\n");
+                return 2;
+            }
+            exhibition = true;
+        }
         else if (strcmp(argv[i], "--native-60") == 0) {
             setenv("NM_NATIVE_60", "1", 1);
         }
@@ -1192,6 +1216,9 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--help") == 0) {
 #ifdef __linux__
             puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics] [--native-60]\n"
+                 "  --megamix CARD    Play raw (Tazz vs Kane), nitro (DDP vs Kane) or P1,CPU,venue.\n"
+                 "                    Use tazz, kane or ddp, with raw or nitro. Example: ddp,tazz,raw.\n"
+                 "  --revenge PATH    Import WCW/nWo Revenge USA (.zip/.z64/.v64/.n64) locally.\n"
                  "  --native-60       Start older profiles at 60 (Smooth), Interpolation Off. New settings take priority.\n"
                  "  --config-dir      Print the active profile folder and exit without changes.\n"
                  "  --reset-graphics  Move graphics settings and their backup aside before launch.\n"
@@ -1400,6 +1427,13 @@ int main(int argc, char** argv) {
         return 1;
     }
     recomp::register_config_path(app_folder);
+#ifdef __linux__
+    if (!revenge_rom.empty() && !megamix::importDonor(app_folder, revenge_rom)) {
+        fprintf(stderr, "Cannot import Revenge. Check the USA ROM or ZIP and the profile's write permissions.\n");
+        return 1;
+    }
+    if (exhibition && startup_rom.empty()) start_stored = true;
+#endif
     install_bundled_mods(app_folder);
     // [wcw fullconv] Codes in a conversion (AKI_CONVERSION) only run when written for this ROM revision.
     recomp::mods::set_port_rom_revision("nomercy-rev1");
@@ -1504,6 +1538,17 @@ int main(int argc, char** argv) {
     }
     if (start_stored) recomp::check_all_stored_roms();
     const bool autoboot = !startup_rom.empty() || (start_stored && recomp::is_rom_valid(game_id));
+#ifdef __linux__
+    if (exhibition && !autoboot) {
+        fprintf(stderr, "Load the No Mercy USA Rev 1 ROM in the launcher first, or add --rom PATH.\n");
+        return 1;
+    }
+    if (exhibition && !megamix::choose(card, app_folder)) {
+        fprintf(stderr, "This exhibition needs WCW/nWo Revenge USA. Add --revenge PATH.\n");
+        return 1;
+    }
+    megamix::media::init(app_folder / "megamix" / "media");
+#endif
     if (!autoboot) {
         // Launcher menu options. The Mods entry is live: librecomp already calls
         // initialize_mods() + scan_mods() unconditionally from recomp::start
@@ -1534,6 +1579,37 @@ int main(int argc, char** argv) {
                 supported_games[0].thumbnail_bytes,
                 recompui::GameOptionsMenuLayout::Center);
             game_options_menu->add_start_game_or_load_rom_option();
+#ifdef __linux__
+            // Keep the regular start button and conversion picker independent.
+            auto launch_card = [](megamix::Card card) {
+                const auto profile = recomp::get_config_path();
+                const auto start = [] {
+                    recompui::update_game_mod_id("wwfnomercy");
+                    recomp::start_game(u8"wwf.nomercy.us", {});
+                    recompui::hide_all_contexts();
+                };
+                std::u8string id = u8"wwf.nomercy.us";
+                if (!recomp::is_rom_valid(id)) {
+                    recompui::message_box("Use Load ROM to select WWF No Mercy USA Rev 1 first.");
+                    return;
+                }
+                if (megamix::choose(card, profile)) {
+                    start();
+                    return;
+                }
+                recompui::file::open_file_dialog([profile, card, start](bool success, const std::filesystem::path& path) {
+                    if (!success) return;
+                    if (!megamix::choose(card, profile, path)) {
+                        recompui::message_box("Nitro requires WCW/nWo Revenge (USA). Choose a valid ROM or ZIP and check profile write permissions.");
+                        return;
+                    }
+                    start();
+                });
+            };
+            game_options_menu->set_bottom(12.0f, recompui::Unit::Percent);
+            game_options_menu->add_option("RAW  /  Tazz vs Kane", [launch_card] { launch_card(megamix::raw); });
+            game_options_menu->add_option("Nitro  /  DDP vs Kane", [launch_card] { launch_card(megamix::nitro); });
+#endif
             game_options_menu->add_setup_controls_option();
             game_options_menu->add_settings_option();
             game_options_menu->add_mods_option();
@@ -1718,6 +1794,9 @@ int main(int argc, char** argv) {
     fprintf(stderr, "[wcw] calling recomp::start...\n");
     recomp::start(version, {}, rsp_callbacks, renderer_callbacks, audio_callbacks,
         input_callbacks, gfx_callbacks, events_callbacks, error_callbacks, threads_callbacks);
+#ifdef __linux__
+    megamix::media::shutdown();
+#endif
     fprintf(stderr, "[wcw] recomp::start returned\n");
 
 #ifndef __linux__

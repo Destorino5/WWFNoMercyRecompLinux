@@ -1,0 +1,15 @@
+--- a/rt64_workload_queue.cpp
++++ b/rt64_workload_queue.cpp
+@@ -4,4 +4,5 @@
+
+ #include "rt64_workload_queue.h"
++#include "megamix/pyro.h"
+
+ #include <chrono>
+@@ -699,4 +700,6 @@
+             scratchFbChangePool.reset();
+             fbManager.resetOperations();
++            megamix::pyro::frame.begin(workload.wcwRunSerial, workload.workloadId,
++                curFrameWeight, megamix::pyro::readCue());
+             if (framebufferRenderer->wcwRaytracer != nullptr) {
+                 // VI can advance between the stands and the ring. Both are layers of one

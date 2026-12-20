@@ -12,6 +12,13 @@ function(linux_patch_file target source result)
     execute_process(COMMAND "${PATCH_EXECUTABLE}" --silent --force --fuzz=0
             -o "${output}.tmp" "${input}" "${diff}"
         COMMAND_ERROR_IS_FATAL ANY)
+    set(extra "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/megamix/pyro_${name}.patch")
+    if (EXISTS "${extra}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${extra}")
+        execute_process(COMMAND "${PATCH_EXECUTABLE}" --silent --force --fuzz=0
+            -o "${output}.pass" "${output}.tmp" "${extra}" COMMAND_ERROR_IS_FATAL ANY)
+        file(RENAME "${output}.pass" "${output}.tmp")
+    endif()
     configure_file("${output}.tmp" "${output}" COPYONLY)
     file(REMOVE "${output}.tmp")
     set(${result} "${output}" PARENT_SCOPE)
@@ -96,3 +103,32 @@ add_custom_target(linux_rt_shaders DEPENDS
     "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtTraceCS.hlsl.spirv.c"
     "${CMAKE_CURRENT_BINARY_DIR}/src/shaders/WcwRtResolveCS.hlsl.spirv.c")
 add_dependencies(rt64 linux_rt_shaders)
+
+# Version-specific game hooks always target clean, generated USA Rev 1 units.
+# Regenerating a ROM or changing an injector rechecks every anchor.
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(mm "${CMAKE_CURRENT_LIST_DIR}/megamix")
+set(mm_out "${CMAKE_CURRENT_BINARY_DIR}/megamix")
+set(mm_src "${NOMERCY_GENERATED_DIR}/RecompiledFuncs")
+file(GLOB mm_hooks "${mm}/*_patch.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${mm}/install_hooks.py" ${mm_hooks} ${FUNC_C_SOURCES})
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${mm}/install_hooks.py" "${mm_src}" "${mm_out}"
+    COMMAND_ERROR_IS_FATAL ANY)
+include("${mm_out}/units.cmake")
+foreach(unit IN LISTS MEGAMIX_UNITS)
+    set_source_files_properties("${mm_src}/${unit}" PROPERTIES HEADER_FILE_ONLY TRUE)
+    set_source_files_properties("${mm_out}/${unit}" PROPERTIES
+        INCLUDE_DIRECTORIES "${mm_src};${CMAKE_CURRENT_LIST_DIR}")
+    target_sources(RecompiledFuncs PRIVATE "${mm_out}/${unit}")
+endforeach()
+
+target_include_directories(NoMercyRecompiled PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+target_sources(NoMercyRecompiled PRIVATE
+    "${mm}/registry.cpp" "${mm}/media.cpp" "${mm}/walk.cpp" "${mm}/revenge.cpp" "${mm}/nitro.cpp")
+linux_patch(recompui src/base/ui_state.cpp)
+linux_patch(rt64 src/render/rt64_texture_cache.cpp)
+if (TARGET rt64_wcw_tests)
+    target_sources(rt64_wcw_tests PRIVATE "${mm}/hud_test.cpp")
+endif()
+include("${mm}/pyro.cmake")

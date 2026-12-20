@@ -1,0 +1,19 @@
+--- a/rt64_rsp.cpp
++++ b/rt64_rsp.cpp
+@@ -4,4 +4,5 @@
+
+ #include "rt64_rsp.h"
++#include "megamix/pyro.h"
+
+ #include <array>
+@@ -552,5 +553,9 @@
+             (state->ext.workloadQueue->ext.sharedResources->userConfig.refreshRate != UserConfiguration::RefreshRate::Original) &&
+             (getenv("WCW_HFR_NOCAMERA") == nullptr);
+-        if (!WcwRaytracer::active() && !wcwInterpCamera) {
++        // Even at 30 Original with RT off, world-space effects need this
++        // camera. Start at the view command and keep its matching projection
++        // if the game thread ends the cue between the two commands.
++        const bool pyroCamera = wcwCameraLoaded || (view && megamix::pyro::readCue().id != 0);
++        if (!WcwRaytracer::active() && !wcwInterpCamera && !pyroCamera) {
+             return true;
+         }

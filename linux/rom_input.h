@@ -20,8 +20,7 @@ inline std::string extension(const std::filesystem::path& path) {
 
 // Both Load ROM and --rom pass these bytes through librecomp's usual byte-order
 // conversion and game hash check. Archive paths are never written to disk.
-inline std::vector<uint8_t> read_rom(const std::filesystem::path& path) {
-    constexpr size_t rom_size = 32u * 1024 * 1024;
+inline std::vector<uint8_t> read_rom(const std::filesystem::path& path, size_t rom_size = 32u * 1024 * 1024) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec || !size) return {};

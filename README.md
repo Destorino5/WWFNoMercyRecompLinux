@@ -2,7 +2,11 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**30, 60 and 120 FPS test branch** · [Graphics settings, limits and playtest checklist](linux/README.md#framerate-and-interpolation)
+**AKI Megamix Test 1** · [Setup and testing checklist](docs/megamix-test-1.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+
+This experimental branch adds two exhibition buttons, solo walks, RAW pyrotechnics, optional entrance media, a scalable HUD and a local Revenge importer. DDP and Nitro are playable through the new exhibition route. The stock pickers are unchanged. The DDP gameplay conversion is partial.
+
+For the tested 30, 60 and 120 FPS build without Megamix, use [main](https://github.com/Destorino5/WWFNoMercyRecompLinux/tree/main). [How framerate and interpolation work](linux/README.md#framerate-and-interpolation)
 
 This fork brings [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp)
 to x86-64 Linux with SDL2 and Vulkan. Use **Load ROM** to import your own USA Rev 1 dump

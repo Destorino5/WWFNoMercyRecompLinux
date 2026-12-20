@@ -1,0 +1,18 @@
+--- a/WcwRtTraceCS.hlsl
++++ b/WcwRtTraceCS.hlsl
+@@ -272,4 +272,6 @@
+ }
+
++#include "pyro_rt.hlsli"
++
+ // Brightening from the preset's glows at a hit point (0 = none), in each glow's color.
+ float3 glowLight(float3 hitPos, float3 normal, uint2 pixel) {
+@@ -305,7 +307,7 @@
+         }
+     }
+
+-    return glow;
++    return glow + pyroLight(hitPos, normal);
+ }
+
+ [numthreads(8, 8, 1)]

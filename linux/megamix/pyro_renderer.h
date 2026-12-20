@@ -1,0 +1,113 @@
+#pragma once
+
+#include "pyro.h"
+#include "shaders/PyroVS.hlsl.spirv.h"
+#include "shaders/PyroPS.hlsl.spirv.h"
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+
+namespace RT64::PyroRenderer {
+struct Constants {
+    hlslpp::float4x4 viewProjection;
+    hlslpp::float4 rightTime;
+    hlslpp::float4 upRig;
+};
+static_assert(sizeof(Constants) == 96);
+
+struct Scene {
+    int32_t index = -1;
+    uint32_t framebuffer = 0;
+    Constants cb;
+    RenderViewport viewport;
+};
+inline thread_local Scene scene{};
+
+// RAW submits the barricade after the crowd and before the canvas, with
+// no depth buffer. Drawing the ring flames after the crowd cuts every jet
+// in two. Identify the eight canvas panels and skirt, before posts/actors.
+template<class Projection>
+inline bool isSource(const Projection &proj) {
+    if (!megamix::pyro::frame.draw.ring) return proj.gameCallCount >= 64;
+    if (proj.gameCallCount != 9 || proj.gameCalls[8].callDesc.triangleCount != 8) return false;
+    for (unsigned i = 0; i < 8; ++i) {
+        if (proj.gameCalls[i].callDesc.triangleCount != 2) return false;
+    }
+    return true;
+}
+
+inline void prepare(const hlslpp::float4x4 &view, const hlslpp::float4x4 &projection,
+                    const RenderViewport &viewport, uint32_t framebuffer, int32_t index) {
+    const auto &cue = megamix::pyro::frame.draw;
+    scene.index = index;
+    scene.framebuffer = framebuffer;
+    scene.viewport = viewport;
+    scene.cb.viewProjection = hlslpp::mul(view, projection);
+    scene.cb.rightTime = hlslpp::float4(view[0][0], view[1][0], view[2][0], cue.seconds);
+    scene.cb.upRig = hlslpp::float4(view[0][1], view[1][1], view[2][1], float(cue.rig()));
+}
+
+// Pipelines must outlive queued GPU work. A renderer may switch between MSAA
+// and single-sample or HDR and SDR targets while the application is running.
+struct Pipeline {
+    std::unique_ptr<RenderPipelineLayout> layout;
+    std::unique_ptr<RenderPipeline> pipeline;
+    Pipeline(RenderDevice *device, RenderTarget *color) {
+        RenderPipelineLayoutBuilder layoutBuilder;
+        layoutBuilder.begin();
+        layoutBuilder.addPushConstant(0, 0, sizeof(Constants), RenderShaderStageFlag::VERTEX | RenderShaderStageFlag::PIXEL);
+        layoutBuilder.end();
+        layout = layoutBuilder.create(device);
+        auto vs = device->createShader(PyroVSBlobSPIRV, std::size(PyroVSBlobSPIRV), "VSMain", RenderShaderFormat::SPIRV);
+        auto ps = device->createShader(PyroPSBlobSPIRV, std::size(PyroPSBlobSPIRV), "PSMain", RenderShaderFormat::SPIRV);
+        if (!vs || !ps || !layout) return;
+        RenderGraphicsPipelineDesc desc;
+        desc.pipelineLayout = layout.get();
+        desc.vertexShader = vs.get();
+        desc.pixelShader = ps.get();
+        desc.renderTargetFormat[0] = color->format;
+        desc.renderTargetCount = 1;
+        desc.depthTargetFormat = RenderFormat::D32_FLOAT;
+        desc.multisampling = color->multisampling;
+        auto &b = desc.renderTargetBlend[0];
+        b.blendEnabled = true;
+        b.srcBlend = RenderBlend::ONE;
+        b.dstBlend = RenderBlend::INV_SRC_ALPHA;
+        b.blendOp = RenderBlendOperation::ADD;
+        b.srcBlendAlpha = RenderBlend::ZERO;
+        b.dstBlendAlpha = RenderBlend::ONE;
+        b.blendOpAlpha = RenderBlendOperation::ADD;
+        b.renderTargetWriteMask = uint8_t(RenderColorWriteEnable::RED) | uint8_t(RenderColorWriteEnable::GREEN) | uint8_t(RenderColorWriteEnable::BLUE);
+        pipeline = device->createGraphicsPipeline(desc);
+        if (!pipeline || !static_cast<plume::VulkanGraphicsPipeline *>(pipeline.get())->vk) {
+            pipeline.reset();
+            std::fprintf(stderr, "[megamix] Pyro pipeline unavailable. Original scene retained.\n");
+        }
+    }
+};
+
+using Pipelines = std::unordered_map<uint64_t, Pipeline>;
+inline std::unordered_map<const void *, Pipelines> resources;
+inline std::mutex resourceLock;
+inline void release(const void *renderer) {
+    std::lock_guard<std::mutex> lock(resourceLock);
+    resources.erase(renderer);
+}
+
+inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color) {
+    if (color == nullptr || scene.viewport.width <= 0 || scene.viewport.height <= 0) return;
+    const uint64_t key = (uint64_t(color->format) << 32) | color->multisampling.sampleCount;
+    std::lock_guard<std::mutex> lock(resourceLock);
+    const auto &pass = resources[renderer].try_emplace(key, worker->device, color).first->second;
+    if (!pass.pipeline) return;
+    auto *cmd = worker->commandList.get();
+    cmd->setPipeline(pass.pipeline.get());
+    cmd->setGraphicsPipelineLayout(pass.layout.get());
+    cmd->setGraphicsPushConstants(0, &scene.cb);
+    cmd->setViewports(scene.viewport);
+    cmd->setScissors(RenderRect(0, 0, int32_t(color->width), int32_t(color->height)));
+    cmd->setVertexBuffers(0, nullptr, 0, nullptr);
+    // Four nozzles, 80 procedural instances per nozzle, two triangles each.
+    cmd->drawInstanced(6, 320, 0, 0);
+}
+} // namespace RT64::PyroRenderer

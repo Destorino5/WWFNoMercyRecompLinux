@@ -1,0 +1,81 @@
+--- a/rt64_framebuffer_renderer.cpp
++++ b/rt64_framebuffer_renderer.cpp
+@@ -3,4 +3,5 @@
+ //
+
++#include "plume_vulkan.h"
+ #include "rt64_framebuffer_renderer.h"
+ #include "native60_timing.h"
+@@ -24,4 +25,5 @@
+ #include "rt64_render_worker.h"
+ #include "rt64_wcw_gpu_timer.h"
++#include "megamix/pyro_renderer.h"
+
+ // TODO: Move to shared.
+@@ -423,4 +425,5 @@
+
+     FramebufferRenderer::~FramebufferRenderer() {
++        PyroRenderer::release(this);
+         dummyColorTargetView.reset();
+         dummyDepthTargetView.reset();
+@@ -431,3 +434,4 @@
+     void FramebufferRenderer::resetFramebuffers(RenderWorker *worker, bool ubershadersVisible, float ditherNoiseStrength, const RenderMultisampling &multisampling) {
++        PyroRenderer::scene.index = -1;
+         instanceDrawCallVector.clear();
+         hitGroupVector.clear();
+@@ -1607,5 +1611,6 @@
+
+             // [wcw rt] Hybrid ray tracing pass over the traced projection's raster result.
+-            if ((wcwRaytracer != nullptr) && (wcwSceneCursor++ == targetDrawCall.wcwRtSceneSlot)) {
++            const int32_t layerIndex = wcwSceneCursor++;
++            if ((wcwRaytracer != nullptr) && (layerIndex == targetDrawCall.wcwRtSceneSlot)) {
+                 WcwGpuScope wcwRtScope(worker->commandList.get(), WcwPerf::GpuPass::RtTrace);
+                 wcwRaytracer->recordTrace(worker, targetDrawCall.fbStorage->colorTarget, descTextureSet->get());
+@@ -1613,4 +1618,7 @@
+                 wcwRtScope.switchTo(WcwPerf::GpuPass::RtComposite);
+                 wcwRaytracer->recordComposite(worker);
++            }
++            if (PyroRenderer::scene.index == layerIndex && PyroRenderer::scene.framebuffer == framebufferIndex) {
++                PyroRenderer::draw(this, worker, colorTarget);
+             }
+         }
+@@ -1858,5 +1866,8 @@
+             }
+
+-            if (wcwRtProj) {
++            const bool drawPyro = megamix::pyro::frame.draw.id && proj.type == Projection::Type::Perspective &&
++                p.fbStorage->colorTarget && proj.usesViewport() && PyroRenderer::isSource(proj) &&
++                megamix::pyro::frame.choose();
++            if (wcwRtProj || drawPyro) {
+                 // The projection processor only fills the modified transforms on some frames.
+                 const bool modified = proj.transformsIndex < drawData.modViewTransforms.size();
+@@ -1867,8 +1878,13 @@
+                 const RenderViewport wcwViewport = convertViewportRect(drawData.rspViewports[proj.transformsIndex].rect(unitClipRatios), p.resolutionScale, p.fbWidth,
+                     projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
+-                wcwRaytracer->beginScene(wcwView, wcwProj, wcwViewport,
+-                    worldPosRes, outputBuffers.worldPosBuffer.allocatedSize, outputBuffers.worldNormBuffer.buffer.get(), outputBuffers.worldNormBuffer.allocatedSize,
+-                    indexRes, uint64_t(indexCount) * IndexStride,
+-                    drawBuffers.rdpTilesBuffer.get(), drawBuffers.gpuTilesBuffer.get(), tcRes, p.fbStorage->colorTarget);
++                if (drawPyro) {
++                    PyroRenderer::prepare(wcwView, wcwProj, wcwViewport, framebufferCount - 1, int32_t(targetDrawCall.sceneIndices.size()));
++                }
++                if (wcwRtProj) {
++                    wcwRaytracer->beginScene(wcwView, wcwProj, wcwViewport,
++                        worldPosRes, outputBuffers.worldPosBuffer.allocatedSize, outputBuffers.worldNormBuffer.buffer.get(), outputBuffers.worldNormBuffer.allocatedSize,
++                        indexRes, uint64_t(indexCount) * IndexStride,
++                        drawBuffers.rdpTilesBuffer.get(), drawBuffers.gpuTilesBuffer.get(), tcRes, p.fbStorage->colorTarget);
++                }
+             }
+
+@@ -2261,7 +2277,8 @@
+             }
+
+-            if (wcwRtProj) {
+-                checkRasterScene(rasterScene);
+-                targetDrawCall.wcwRtSceneSlot = int32_t(targetDrawCall.sceneIndices.size()) - 1;
++            if (wcwRtProj || drawPyro) {
++                const bool submitted = checkRasterScene(rasterScene);
++                if (wcwRtProj) targetDrawCall.wcwRtSceneSlot = int32_t(targetDrawCall.sceneIndices.size()) - 1;
++                if (drawPyro && !submitted) PyroRenderer::scene.index = -1;
+             }
+         }

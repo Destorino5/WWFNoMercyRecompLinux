@@ -1,0 +1,112 @@
+--- a/rt64/src/render/rt64_texture_cache.cpp
++++ b/rt64/src/render/rt64_texture_cache.cpp
+@@ -26,4 +26,7 @@
+
+ #include "rt64_texture_cache.h"
++#include "common/rt64_wcw_texdump.h"
++#include "megamix/hud.h"
++#include "megamix/panel.h"
+
+ #define ONLY_USE_LOW_MIP_CACHE 0
+@@ -338,4 +341,12 @@
+         else {
+             textureDimensions = cachedTextureDimensions[textureIndex];
++            // The optional HUD raster uses the usual N64 source dimensions
++            // for matching packs and a larger backing texture for drawing.
++            // A selected user texture pack always takes priority above.
++            const Texture *base = textures[textureIndex];
++            if (textureDimensions.x > float(base->width) && base->width && base->height) {
++                textureScale = { textureDimensions.x / base->width, textureDimensions.y / base->height };
++                textureReplaced = true;
++            }
+         }
+
+@@ -1030,4 +1041,27 @@
+     }
+
++    static nomercy::hud::Pixels buildMatchHud(const TextureUpload &upload, const nomercy::hud::Atlas &art) {
++        using namespace nomercy::hud;
++        const unsigned s = art.density;
++        if (!s || !upload.decodeTMEM ||
++            upload.loadTile.fmt != WcwTexDump::FmtCI || upload.loadTile.siz != WcwTexDump::Siz4b ||
++            upload.bytesTMEM.size() != WcwTexDump::TmemBytes) return {};
++        if (upload.height == 32 && upload.width == 128 && upload.tlut == WcwTexDump::TlutIA16) {
++            if (upload.hash == fightFace) return art.face;
++            if (upload.hash == fightGlow) return art.glow;
++        }
++        if (upload.height != 16 || upload.tlut != WcwTexDump::TlutRGBA16) return {};
++        if (upload.width == 16) {
++            const int index = clockIndex(upload.hash);
++            return index < 0 ? Pixels{} : art.clock[index];
++        }
++        if (upload.width == 32 && upload.hash == getIn) return art.call;
++        if (upload.width != 128 || upload.loadTile.line != 8) return {};
++        const WcwTexDump::TileFormat format{upload.loadTile.fmt, upload.loadTile.siz,
++            uint32_t(upload.loadTile.tmem) << 3, uint32_t(upload.loadTile.line) << 3,
++            upload.tlut, upload.loadTile.palette};
++        return remaster(WcwTexDump::decodeTexture(upload.bytesTMEM.data(), 128, 16, format), s);
++    }
++
+     void TextureCache::uploadThreadLoop() {
+         Thread::setCurrentThreadName("RT64 Texture");
+@@ -1035,4 +1069,5 @@
+         uploadThreadRunning = true;
+
++        const nomercy::hud::Atlas hudAtlas(nomercy::hud::scale());
+         std::vector<TextureUpload> queueCopy;
+         std::vector<TextureUpload> newQueue;
+@@ -1181,5 +1216,31 @@
+                     beforeDecodeBarriers.emplace_back(dstTexture->tmem.get(), RenderTextureLayout::SHADER_READ);
+
+-                    if (upload.decodeTMEM) {
++                    // Upload remastered sprites through RT64's existing copy
++                    // worker. Lifetime and eviction stay bound to this TMEM
++                    // entry, including the game's dynamically generated names.
++                    auto pixels = buildMatchHud(upload, hudAtlas);
++                    unsigned s = hudAtlas.density;
++                    bool video = false;
++                    if (upload.decodeTMEM && upload.width == 64 && upload.height == 64 &&
++                        upload.tlut == WcwTexDump::TlutRGBA16 && upload.loadTile.fmt == WcwTexDump::FmtCI &&
++                        upload.loadTile.siz == WcwTexDump::Siz4b && upload.loadTile.line == 4 &&
++                        upload.loadTile.tmem == 0 && upload.bytesTMEM.size() == WcwTexDump::TmemBytes) {
++                        pixels = megamix::panel::render(upload.bytesTMEM.data(), upload.loadTile.palette);
++                        s = 10;
++                        video = true;
++                    }
++                    if (!pixels.empty() && pixels.size() == size_t(4) * upload.width * upload.height * s * s) {
++                        replacementUploadResources.emplace_back();
++                        setRGBA32(dstTexture, copyWorker->device, copyWorker->commandList.get(), pixels.data(),
++                            pixels.size(), upload.width * s, upload.height * s, upload.width * s * 4,
++                            replacementUploadResources.back());
++                        afterDecodeBarriers.emplace_back(dstTexture->texture.get(), RenderTextureLayout::SHADER_READ);
++                        if (std::getenv(video ? "NM_NITRO_LOG" : "NM_HUD_LOG")) {
++                            std::fprintf(stderr, "[megamix] %s %016llx %ux%u -> %ux%u\n",
++                                video ? "Nitro FMV" : "HUD", (unsigned long long)upload.hash,
++                                upload.width, upload.height, dstTexture->width, dstTexture->height);
++                        }
++                    }
++                    else if (upload.decodeTMEM) {
+                         static uint32_t TextureGlobalCounter = 0;
+                         TextureDecodeDescriptorSet *descSet = descriptorSets[i].get();
+@@ -1270,5 +1331,5 @@
+                 for (size_t i = 0; i < queueSize; i++) {
+                     const TextureUpload &upload = queueCopy[i];
+-                    if (upload.decodeTMEM) {
++                    if (upload.decodeTMEM && textureMapAdditions[i].texture->width == upload.width) {
+                         if (!pipelineSet) {
+                             directWorker->commandList->setPipeline(textureDecode.pipeline.get());
+@@ -1313,8 +1374,13 @@
+                 // Add all the textures to the map once they're ready.
+                 {
+                     std::unique_lock lock(textureMapMutex);
+-                    for (const TextureMapAddition &addition : textureMapAdditions) {
++                    for (size_t i = 0; i < textureMapAdditions.size(); ++i) {
++                        const TextureMapAddition &addition = textureMapAdditions[i];
++                        // add caches the actual GPU dimensions. Keep the original
++                        // dimensions on Texture for replacement and TMEM lookups.
+                         textureMap.add(addition.hash, addition.texture->creationFrame, addition.texture);
++                        addition.texture->width = queueCopy[i].width;
++                        addition.texture->height = queueCopy[i].height;
+                     }
+
+                     for (const ReplacementMapAddition &addition : replacementMapAdditions) {

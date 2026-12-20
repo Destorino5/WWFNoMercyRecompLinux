@@ -1,0 +1,19 @@
+--- a/rt64_wcw_raytracer.cpp
++++ b/rt64_wcw_raytracer.cpp
+@@ -6,4 +6,5 @@
+ #include "vulkan_rt.h"
+ #include "rt64_wcw_raytracer.h"
++#include "megamix/pyro.h"
+
+ #include "common/rt64_wcw_dd.h"
+@@ -1134,5 +1135,9 @@
+             params.sheenSplit = (envFloat(getenv("WCW_RT_SHEEN_SPLIT"), 0.0f) != 0.0f) ? 1u : 0u;
+         }
+-        params.glowPadding0 = params.glowPadding1 = params.glowPadding2 = 0.0f;
++        // Carry the live rig outside the permanent venue glow slots.
++        const auto &pyro = megamix::pyro::frame.draw;
++        params.glowPadding0 = float(pyro.rig());
++        params.glowPadding1 = pyro.seconds;
++        params.glowPadding2 = 0.0f;
+         params.glowIntensity = { 0.0f, 0.0f, 0.0f, 0.0f };
+         // Flickering glows (WcwLogic::glowFlickerScale) run on the wall clock since the ray tracer started.

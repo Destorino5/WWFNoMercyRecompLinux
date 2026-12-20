@@ -1,0 +1,409 @@
+// Runtime import of DDP from the player's canonical NW2E image. No guest ROM,
+// wrestler table, CAW, save, or built-in animation slot is used as storage.
+#include "megamix/revenge.h"
+#include "megamix/revenge_files.h"
+#include "megamix/revenge_moves.h"
+#include "megamix/registry.h"
+#include <array>
+#include <cstdio>
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <unordered_map>
+
+namespace megamix {
+namespace {
+using namespace revenge;
+using Data = std::vector<uint8_t>;
+// Reserved Expansion Pak pages 0x79 and 0x7b. The arena owns page 0x7a.
+constexpr unsigned base = 0x790000;
+constexpr unsigned vertexBase = 0x7b0000;
+constexpr unsigned vertexLast = base + 0x8800;
+constexpr unsigned vertexStride = 0x2400; // one copy of the active pose
+static_assert(vertexBase + 6 * vertexStride <= vertexBase + 0x10000);
+constexpr unsigned scripts = base + 0xd000;
+constexpr unsigned scriptStride = 0x600; // per slot, alternating task parity
+static_assert(vertexLast + 2 * vertexStride == scripts);
+static_assert(scripts + scriptStride * 8 == base + 0x10000);
+
+struct Part {
+    unsigned vertices{}, material{}, count{}, high{}, low{};
+};
+struct Ddp {
+    // RDRAM word order. Only derived geometry and texture data live here.
+    std::vector<uint32_t> gfx, vertices;
+    std::array<Part, 21> parts{};
+    Data parameters, damage, moves;
+    std::array<const Binding*, 548> actions{};
+    std::unordered_map<unsigned, Data> motions;
+    unsigned cursor() const { return base + unsigned(gfx.size()) * 4; }
+    void pair(uint32_t a, uint32_t b) { gfx.push_back(a); gfx.push_back(b); }
+    unsigned copy(Bytes data) {
+        if (data.size() % 8) throw std::runtime_error("Misaligned DDP texture");
+        const unsigned addr = cursor();
+        for (size_t i = 0; i < data.size(); i += 4) gfx.push_back(u32(data, i));
+        return addr;
+    }
+};
+std::unique_ptr<Ddp> ddp;
+
+unsigned pointer(Bytes rom, unsigned table, unsigned index) {
+    const auto p = u32(rom, table + 4 * index);
+    if (p < 0x80000400 || p >= 0x80040000 || p % 4) throw std::runtime_error("Invalid DDP table");
+    return p - 0x80000000u + 0xc00;
+}
+
+// Revenge 0x8000B884 resolves red palette entries using the wrestler's skin
+// index and a part-specific ramp. The default costume needs no colour overrides.
+void skin(Bytes rom, unsigned part, unsigned shade, Data& palette) {
+    const unsigned ramp = u16(rom, 0x3146c + part * 2);
+    if (!ramp || part == 4 || part == 5 || part == 20) return;
+    auto values = file(rom, ramp);
+    for (unsigned i = 0; i < 32; i += 2) {
+        unsigned entry = u16(palette, i);
+        if (entry > 1 && (entry & 0x7fe) == 0) {
+            unsigned color = u16(values, 32 * shade + (entry >> 12) * 2);
+            palette[i] = uint8_t(color >> 8);
+            palette[i + 1] = uint8_t(color);
+        }
+    }
+}
+
+// Each mesh has two optional runs of vertices welded to adjacent bones.
+// High and low nibbles correspond to the last and penultimate parameters
+// of Revenge's 0x80005014. No Mercy shares parts 1..20 in the same order.
+constexpr std::array<std::array<unsigned, 2>, 21> joints{{
+    {}, {14,7}, {3,1}, {}, {5,3}, {}, {}, {1,6}, {}, {}, {},
+    {12,9}, {}, {}, {1,13}, {}, {19,17}, {}, {}, {}, {}
+}};
+void append(Ddp& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
+    if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
+    const unsigned count = model[1] & 127, faces = model[2];
+    const unsigned hi = model[3] >> 4, lo = model[3] & 15;
+    const unsigned width = tex[0] + 1, height = tex[1] + 1;
+    const bool ci8 = u16(tex, 2) == 256;
+    const auto payload = tex.subspan(8);
+    if (model[0] != 0 || !count || count > 64 || hi + lo > count || !faces ||
+        (hi && !joints[part][0]) || (lo && !joints[part][1]) ||
+        model.size() < 8 + 8 * count + 3 * faces || pal.size() < (ci8 ? 512 : 32) ||
+        width < 16 || payload.size() > 2048 || payload.size() != width * height / (ci8 ? 1 : 2) ||
+        tex[6] > 7 || tex[7] > 7 || (1u << tex[6]) != width || (1u << tex[7]) != height)
+        throw std::runtime_error("Bad DDP model/texture dimensions");
+
+    const auto texture = out.copy(payload);
+    const auto palette = out.copy(pal.first(ci8 ? 512 : 32));
+    auto& dst = out.parts[part];
+    dst = {unsigned(out.vertices.size()) * 4, 0, count, hi, lo};
+
+    // Revenge 0x8000486C. The origin is in sixteens, UVs in texels.
+    for (unsigned i = 0; i < count; ++i) {
+        const auto v = model.subspan(8 + 8 * i, 8);
+        auto xyz = [&](unsigned k) -> uint32_t {
+            return uint16_t(int8_t(v[k]) + 16 * int8_t(model[4 + k]));
+        };
+        unsigned s = 32 * (v[3] + (model[7] & 240)) + 8;
+        unsigned t = 32 * (v[4] + ((model[7] & 15) * 16)) + 8;
+        out.vertices.insert(out.vertices.end(), {
+            (xyz(0) << 16) | xyz(1), xyz(2) << 16,
+            (s << 16) | t, (u32(v, 4) << 8) | 0xffu});
+    }
+
+    // Use the native F3DEX2 part material and indexed texture path so the
+    // imported mesh participates in the same lighting and arena occlusion.
+    dst.material = out.cursor();
+    out.pair(0xd7000002, 0xffffffff);
+    out.pair(0xe200001c, 0x0f0a7008);
+    out.pair(0xfc15fe2b, 0xfffff3f9);
+    out.pair(0xe3000a01, 0);
+    out.pair(0xe3001001, 0x8000);
+    out.pair(0xfd100000, palette);
+    out.pair(0xe8000000, 0);
+    out.pair(0xf5000100, 0x07000000);
+    out.pair(0xe6000000, 0);
+    out.pair(0xf0000000, ci8 ? 0x073fc000 : 0x0703c000);
+    out.pair(0xe7000000, 0);
+    out.pair(0xfd500000, texture);
+    const unsigned tile = ((tex[5] & 1u) << 18) | (tex[7] << 14) | ((tex[4] & 1u) << 8) | (tex[6] << 4);
+    out.pair(0xf5500000, 0x07000000 | tile);
+    out.pair(0xe6000000, 0);
+    const unsigned line = width / (ci8 ? 8 : 16);
+    out.pair(0xf3000000, 0x07000000 | ((unsigned(payload.size()) / 2 - 1) << 12) | (2048 / line));
+    out.pair(0xe7000000, 0);
+    out.pair((ci8 ? 0xf5480000 : 0xf5400000) | (line << 9), tile);
+    out.pair(0xf2000000, ((width - 1) << 14) | ((height - 1) << 2));
+    out.pair(0xd9fff9ff, 0);
+    out.pair(0xd9ffffff, 0x400);
+    const auto triangles = model.subspan(8 + count * 8, faces * 3);
+    auto triangle = [&](unsigned i) {
+        const auto tri = triangles.subspan(i * 3, 3);
+        if (std::max({tri[0], tri[1], tri[2]}) >= count) throw std::runtime_error("Invalid DDP triangle");
+        return (tri[0] << 17) | (tri[1] << 9) | (tri[2] << 1);
+    };
+    for (unsigned i = 0; i < faces; i += 2) {
+        if (i + 1 == faces) out.pair(0x05000000 | triangle(i), 0);
+        else out.pair(0x06000000 | triangle(i), triangle(i + 1));
+    }
+    out.pair(0xe7000000, 0);
+    out.pair(0xdf000000, 0);
+}
+
+void appearance(Ddp& out, Bytes rom) {
+    // DDP's group is 0, ID within the group is 4 (one-based).
+    constexpr unsigned index = 3;
+    const unsigned shape = u16(rom, pointer(rom, 0x32598, 0) + 2 * index) & 127;
+    const unsigned attire = pointer(rom, 0x371a8, index);
+    const unsigned head = pointer(rom, pointer(rom, pointer(rom, 0x33744, 0), index), rom[attire]);
+    const unsigned kit = pointer(rom, pointer(rom, pointer(rom, 0x36cf0, shape), rom[attire + 1]), 0);
+    const unsigned body = pointer(rom, 0x323f0, u16(rom, kit) & 127);
+    const unsigned shade = u16(rom, head + 22);
+    if (shape != 1 || u16(rom, attire) != 7 || u16(rom, kit) != 11 || u16(rom, head + 2) != 0x0a96)
+        throw std::runtime_error("DDP attire tables do not match USA Revenge");
+
+    for (unsigned part = 1; part <= 20; ++part) {
+        const unsigned feature = part == 4 ? 0 : part == 5 ? 1 : part == 20 ? 2 : 3;
+        const unsigned i = feature < 3 ? feature : (part < 4 ? part - 1 : part - 3);
+        const unsigned models = feature < 3 ? head : body;
+        const unsigned textures = feature < 3 ? head + 6 : kit + 2;
+        auto model = file(rom, u16(rom, models + i * 2));
+        auto pal = file(rom, u16(rom, textures + i * 4));
+        auto tex = file(rom, u16(rom, textures + i * 4 + 2));
+        skin(rom, part, shade, pal);
+        append(out, part, model, tex, pal);
+    }
+    if (out.cursor() > vertexLast || out.vertices.size() * 4 > vertexStride)
+        throw std::runtime_error("DDP model exceeded reserved memory");
+}
+
+template<class T>
+T read(const uint8_t* ram, unsigned offset) {
+    T v;
+    std::memcpy(&v, ram + offset, sizeof(v));
+    return v;
+}
+void write(uint8_t* ram, unsigned offset, uint32_t value) {
+    std::memcpy(ram + offset, &value, 4);
+}
+
+struct Saved {
+    unsigned address, next, counts, vertices, material;
+};
+thread_local std::array<Saved, 4 * 27> saved;
+thread_local unsigned savedCount;
+
+// Match No Mercy's CPU vertex lighting (0x80001B10). The material uses
+// SHADE_ALPHA for illumination. A fixed 0xff here would be fullbright.
+// Each joint supplies a row-major world transform; the node centre belongs
+// to the mesh, including when a run of vertices is bound to another joint.
+struct Vec {
+    float x, y, z;
+    float dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
+    Vec normal() const {
+        const float length = std::sqrt(dot(*this));
+        if (!(length > 0)) return {};
+        return {x / length, y / length, z / length};
+    }
+};
+struct Transform {
+    float rows[4][4];
+    Vec rotate(Vec v) const {
+        auto axis = [&](unsigned n) { return rows[0][n]*v.x + rows[1][n]*v.y + rows[2][n]*v.z; };
+        return {axis(0), axis(1), axis(2)};
+    }
+};
+struct Lighting {
+    Vec direction;
+    float diffuse, ambient;
+    Lighting(const uint8_t* ram, unsigned node, const Transform& m) {
+        const auto light = read<Vec>(ram, 0x62b58);
+        const auto c = m.rotate(read<Vec>(ram, node + 12));
+        direction = Vec{light.x - m.rows[3][0] - c.x, light.y - m.rows[3][1] - c.y,
+                        light.z - m.rows[3][2] - c.z}.normal();
+        diffuse = read<float>(ram, 0x62b50);
+        ambient = read<float>(ram, 0x62b54);
+    }
+    uint8_t shade(const Transform& m, uint32_t vertex) const {
+        const Vec n{float(int8_t(vertex >> 24)), float(int8_t(vertex >> 16)), float(int8_t(vertex >> 8))};
+        const float cosine = std::max(0.f, direction.dot(m.rotate(n).normal()));
+        const float intensity = ambient + diffuse * cosine;
+        if (!std::isfinite(intensity) || (diffuse == 0 && ambient == 0)) return 255;
+        return uint8_t(std::clamp(intensity, 0.f, 255.f));
+    }
+};
+
+void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
+    std::array<uint32_t, 28> nodes{};
+    for (unsigned i = 1; i < nodes.size(); ++i) {
+        unsigned actor = 0x91cc0 + (28 * slot + i) * 0xdc;
+        unsigned node = read<uint32_t>(ram, actor + 0x14) - 0x80000000u;
+        if (node >= 0x400000 - 0xb8 || node % 8 || read<uint32_t>(ram, node + 4) != 0x80000000u + actor) {
+            if (i <= 20) return;
+            continue;
+        }
+        nodes[i] = node;
+    }
+
+    // The fourth slot uses the last two buffers in page 0x79. Keep the
+    // previous task's vertex colours untouched until its parity is reused.
+    const unsigned verts = slot == 3 ? vertexLast + parity * vertexStride :
+                           vertexBase + (slot * 2 + parity) * vertexStride;
+    std::memcpy(ram + verts, profile.vertices.data(), profile.vertices.size() * 4);
+    std::array<Transform, 21> matrices{};
+    for (unsigned i = 1; i <= 20; ++i) {
+        const unsigned actor = 0x91cc0 + (28 * slot + i) * 0xdc;
+        matrices[i] = read<Transform>(ram, actor + 0x5c);
+    }
+    unsigned pos = scripts + (slot * 2 + parity) * scriptStride;
+    auto put = [&](uint32_t a, uint32_t b) {
+        write(ram, pos, a);
+        write(ram, pos + 4, b);
+        pos += 8;
+    };
+    // Keep the game's draw order. Temporary node links are restored once
+    // the game has emitted this group, before the simulation can use them.
+    for (unsigned i = 1; i < nodes.size(); ++i) {
+        const unsigned node = nodes[i];
+        if (!node) continue;
+        saved[savedCount++] = {node, read<uint32_t>(ram, node + 8), read<uint32_t>(ram, node + 44),
+            read<uint32_t>(ram, node + 48), read<uint32_t>(ram, node + 52)};
+        write(ram, node + 8, 0);
+        write(ram, node + 44, 0);
+        write(ram, node + 48, 0);
+        write(ram, node + 52, i <= 20 ? 0x80000000 + pos : 0);
+        if (i > 20) continue;
+        const auto& p = profile.parts[i];
+        const Lighting light(ram, node, matrices[i]);
+        unsigned start = 0;
+        auto vertices = [&](unsigned joint, unsigned n) {
+            if (!n) return;
+            for (unsigned j = start; j < start + n; ++j) {
+                unsigned address = p.vertices + 16 * j + 12;
+                ram[verts + address] = light.shade(matrices[joint], profile.vertices[address / 4]);
+            }
+            put(0xdc38000e, nodes[joint] + 0x38 + 0x40 * parity);
+            put(0xdb0c0000, 0x10000);
+            while (n) {
+                unsigned k = std::min(n, 32u);
+                put(0x01000000 | (k << 12) | ((start + k) << 1), verts + p.vertices + start * 16);
+                start += k;
+                n -= k;
+            }
+        };
+        vertices(joints[i][0], p.high);
+        vertices(joints[i][1], p.low);
+        vertices(i, p.count - p.high - p.low);
+        put(0xde010000, p.material);
+    }
+}
+} // namespace
+
+bool loadRevengeDdp(std::span<const uint8_t> rom) {
+    try {
+        if (rom.size() != 0x1000000 || u32(rom, 0x3b) != 0x4e573245)
+            throw std::runtime_error("Expected a Revenge USA cartridge");
+        auto profile = std::make_unique<Ddp>();
+        appearance(*profile, rom);
+        profile->parameters = file(rom, 0x14f);
+        profile->damage = file(rom, 0x150);
+        profile->moves = file(rom, 0x151);
+        if (profile->parameters.size() != 64 || profile->damage.size() != 24 * 279 ||
+            profile->moves.size() != 2 * 763) throw std::runtime_error("DDP move table dimensions");
+        auto load = [&](unsigned id) {
+            if (profile->motions.contains(id)) return;
+            auto bytes = file(rom, id);
+            if (bytes.size() < 102 || (bytes.size() - 4) % 98 || !u16(bytes, 2) ||
+                u16(bytes, 2) > 2 * ((bytes.size() - 4) / 98))
+                throw std::runtime_error("Invalid DDP animation");
+            profile->motions.emplace(id, std::move(bytes));
+        };
+        for (unsigned i = 0; i < profile->moves.size(); i += 2) {
+            unsigned motion = u16(profile->moves, i);
+            if (motion) load(0x110b + motion);
+        }
+        for (auto id : {0x1d11, 0x1d36, 0x1d98}) load(id);
+        for (const auto& b : ddpBindings) {
+            const unsigned ft = 0x110b + u16(profile->moves, 2 * b.sourceIndex);
+            if (ft != b.sourceFile || !profile->motions.contains(ft))
+                throw std::runtime_error("DDP source move binding mismatch");
+            profile->actions[b.command] = &b;
+        }
+        std::fprintf(stderr, "[megamix] DDP imported 20 parts, %zu motion files, %zu action bindings, %zu bytes of graphics\n",
+                     profile->motions.size(), std::size(ddpBindings), (profile->gfx.size() + profile->vertices.size()) * 4);
+        ddp = std::move(profile);
+        return true;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[megamix] DDP import failed: %s\n", e.what());
+        ddp.reset();
+        return false;
+    }
+}
+
+std::span<const uint8_t> ddpMotion(unsigned id) {
+    if (!ddp) return {};
+    auto it = ddp->motions.find(id);
+    return it == ddp->motions.end() ? Bytes{} : Bytes(it->second);
+}
+std::span<const uint8_t> ddpMoveset() { return ddp ? Bytes(ddp->moves) : Bytes{}; }
+std::span<const uint8_t> ddpDamage() { return ddp ? Bytes(ddp->damage) : Bytes{}; }
+std::span<const uint8_t> ddpParameters() { return ddp ? Bytes(ddp->parameters) : Bytes{}; }
+} // namespace megamix
+
+// USA Rev 1 0x8013CBAC expands a packed moveset into four match-local
+// tables. Intervene after the stock command has been decoded but *before*
+// the engine derives its metadata and follow-up chain. The master tables,
+// templates and saved records are never written here.
+extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t command, uint32_t original) {
+    using namespace megamix;
+    if (!ddp || player >= 4 || !isDdp(player) || command >= ddp->actions.size()) return original;
+    // No Revenge mapping for the walk. Keep the standard walk instead of
+    // borrowing a named wrestler's signature gait from the bridge template.
+    if (command == 225 && read<uint16_t>(ram, (0x15a700 + 2 * 0x3e94) ^ 2) == 0x4468 - 0x3322 &&
+        read<uint16_t>(ram, (0x162a90 + 2 * 0x3e94) ^ 2) < 2136)
+        return 0x3e94;
+    const auto* b = ddp->actions[command];
+    if (!b) return original;
+
+    // 0x1F0 and 0x1F1 have parallel animation-offset and damage columns.
+    // Fail closed if a nonstandard table is active, including in other overlays.
+    const unsigned offset = b->masterIndex * 2;
+    const auto animation = read<uint16_t>(ram, (0x15a700 + offset) ^ 2);
+    const auto damage = read<uint16_t>(ram, (0x162a90 + offset) ^ 2);
+    if (animation + 0x3322 != b->nativeFile || damage >= 2136) return original;
+    return b->masterIndex;
+}
+
+// Inspect the final player-local rows after No Mercy has generated all
+// dependent commands. A failed or later overwritten action is not counted.
+extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player) {
+    using namespace megamix;
+    if (!ddp || player >= 4 || !isDdp(player)) return;
+    unsigned bound = 0;
+    for (const auto& b : revenge::ddpBindings) {
+        const unsigned offset = 0x8fa70 + player * 0x448 + 2 * b.command;
+        if (read<uint16_t>(ram, offset ^ 2) == b.masterIndex) ++bound;
+    }
+    std::fprintf(stderr, "[megamix] DDP P%u %u/%zu actions\n",
+                 player + 1, bound, std::size(revenge::ddpBindings));
+}
+
+extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity) {
+    using namespace megamix;
+    if (!ddp || parity > 1 || savedCount) return;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!drawDdp(i)) continue;
+        const size_t size = ddp->gfx.size() * 4;
+        if (std::memcmp(ram + base, ddp->gfx.data(), size))
+            std::memcpy(ram + base, ddp->gfx.data(), size);
+        draw(ram, i, parity, *ddp);
+    }
+}
+
+extern "C" void nm_ddp_draw_end(uint8_t* ram) {
+    using namespace megamix;
+    while (savedCount) {
+        const auto& s = saved[--savedCount];
+        write(ram, s.address + 8, s.next);
+        write(ram, s.address + 44, s.counts);
+        write(ram, s.address + 48, s.vertices);
+        write(ram, s.address + 52, s.material);
+    }
+}

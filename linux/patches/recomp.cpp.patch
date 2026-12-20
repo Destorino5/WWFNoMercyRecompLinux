@@ -1,22 +1,27 @@
 --- a/N64ModernRuntime/librecomp/src/recomp.cpp
 +++ b/N64ModernRuntime/librecomp/src/recomp.cpp
-@@ -18,2 +18,3 @@
+@@ -18,2 +18,4 @@
  #include "recomp.h"
 +#include "rom_input.h"
++#include "megamix/session.h"
  #include "librecomp/stall_rules.hpp"
-@@ -353,4 +354,4 @@
+@@ -84,2 +86,3 @@
+ std::u8string recomp::get_save_subfolder() {
++    if (megamix::privateExhibition.load()) return u8"aki-megamix";
+     std::string out;
+@@ -353,4 +356,4 @@
      out_file.write(reinterpret_cast<const char*>(data.data()), data.size());
 -
 -    return true;
 +    out_file.close();
 +    return out_file.good();
  }
-@@ -529,3 +530,3 @@
+@@ -529,3 +532,3 @@
 
 -    std::vector<uint8_t> rom_data = read_file(rom_path);
 +    std::vector<uint8_t> rom_data = nomercy::read_rom(rom_path);
 
-@@ -569 +570,3 @@
+@@ -569 +572,3 @@
 -    write_file(config_path / game_entry.stored_filename(), rom_data);
 +    if (!write_file(config_path / game_entry.stored_filename(), rom_data)) {
 +        return recomp::RomValidationError::FailedToOpen;

@@ -1,5 +1,9 @@
 # WWF No Mercy Recompiled for Linux
 
+**AKI Megamix Test 1** · [Setup and testing checklist](../docs/megamix-test-1.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+
+Choose **RAW / Tazz vs Kane** or **Nitro / DDP vs Kane** for the experimental exhibitions. Nitro asks for your WCW/nWo Revenge USA image once. Use **Start Game** for ordinary play. Music and FMV use optional local files. The checklist covers installation and the limits of the DDP conversion.
+
 This is the native x86-64 Linux fork of [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp).
 It runs through SDL2 and Vulkan. Bring your own **WWF No Mercy (USA) Rev 1** ROM.
 The original USA revision and other regions will fail validation.
@@ -22,7 +26,7 @@ The first command imports and launches the game. The second is for future sessio
 
 ## Framerate and interpolation
 
-Extract Test 4 into a separate directory and open **Settings → Graphics** in the launcher. Select the graphics preset first, then choose the two options below and press **Apply**. Choose a 120 Hz or faster display for the 120 FPS test. Run the game normally, or use `--start` to go straight to the game with your saved settings.
+Extract the archive into a separate directory and open **Settings → Graphics** in the launcher. Select the graphics preset first, then choose the two options below and press **Apply**. Choose a 120 Hz or faster display for the 120 FPS test. Run the game normally, or use `--start` to go straight to the game with your saved settings.
 
 | Framerate | Interpolation | Match target | How the match is drawn |
 | --- | --- | ---: | --- |

@@ -1,0 +1,16 @@
+#pragma once
+#include "recomp.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void nm_walk_begin(uint8_t* rdram, const recomp_context* ctx);
+void nm_walk_draw(uint8_t* rdram);
+void nm_walk_stop(uint8_t* rdram);
+int nm_motion_header(recomp_context* ctx, unsigned field);
+int nm_motion_status(const uint8_t* rdram, recomp_context* ctx);
+int nm_motion_resolve(recomp_context* ctx);
+int nm_motion_frame(uint8_t* rdram, const recomp_context* ctx, int first);
+#ifdef __cplusplus
+}
+#endif

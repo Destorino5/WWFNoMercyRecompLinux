@@ -1,0 +1,49 @@
+"""Attach the entrance and motion hooks to a generated US Rev 1 build."""
+from pathlib import Path
+import sys
+
+
+HOOKS = {
+    6: {
+        "80011A54": "if (nm_motion_header(ctx, 0)) return;",
+        "80011A78": "if (nm_motion_header(ctx, 1)) return;",
+        "80011AC0": "if (nm_motion_header(ctx, 2)) return;",
+        "80011AE8": "if (nm_motion_status(rdram, ctx)) return;",
+    },
+    7: {
+        "80012A8C": "if (nm_motion_frame(rdram, ctx, 1)) return;",
+        "80012B24": "if (nm_motion_frame(rdram, ctx, 0)) return;",
+    },
+    37: {
+        "800DA568": "nm_walk_draw(rdram);",
+        "800DA710": "nm_walk_stop(rdram);",
+    },
+    42: {"800E609C": "if (nm_motion_resolve(ctx)) return;"},
+    47: {"8010B778": "nm_walk_begin(rdram, ctx);"},
+}
+
+
+def apply(directory):
+    edits = {}
+    for unit, funcs in HOOKS.items():
+        path = directory / f"funcs_{unit}.c"
+        src = original = path.read_text()
+        inc = '#include "megamix/walk.h"\n'
+        if inc not in src:
+            src = inc + src
+        for name, hook in funcs.items():
+            start = f"RECOMP_FUNC void func_{name}(uint8_t* rdram, recomp_context* ctx) {{"
+            if src.count(start) != 1:
+                raise ValueError(f"{path}: expected one function {name}")
+            index = src.index(start) + len(start)
+            mark = "\n    " + hook
+            if not src.startswith(mark, index):
+                src = src[:index] + mark + src[index:]
+        if src != original:
+            edits[path] = src
+    for path, src in edits.items():
+        path.write_text(src)
+
+
+if __name__ == "__main__":
+    apply(Path(sys.argv[1]))

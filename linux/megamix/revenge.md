@@ -1,0 +1,45 @@
+# DDP donor import
+
+The proof of concept loads Diamond Dallas Page's default Revenge outfit and a partial gameplay conversion for private exhibitions. The host identity is `0x57520001`. No Mercy still needs a valid wrestler to construct its skeleton and initialize every command. The exhibition uses wrestler 1 as that template. Nothing is installed into the stock roster, animation tables or CAW storage.
+
+## What the move count means
+
+A complete load reports `[megamix] DDP P1 111/111 actions` when DDP is the first player. This counts **selected command bindings** in the final match-local table. It does not count unique moves or imply a complete moveset.
+
+* 96 commands use a No Mercy lead animation whose entire 98-byte-per-sample pose stream equals the selected Revenge animation. The four-byte headers can differ. Multiple controls can lead to the same attack.
+* Fifteen commands use a variant or approximation. These cover a headbutt, two front finisher commands, seven rear grapple commands (abdominal stretch, pump handle suplex, reverse suplex and pendulum backbreaker), a running neckbreaker, two turnbuckle grapples, a roll and a crouch taunt. In particular the front Diamond Cutter uses the No Mercy 3/4 Turn Neckbreaker. The turnbuckle Cutter has matching Revenge attacker keyframes. The special Irish whip uses Press 3/4 Neck Breaker. Four target moves have the same opening animation, so the test also checks both matching continuation tracks.
+* The walk command uses a generic walk. Of 157 decoded commands, 45 retain template values. The tested template has 27 populated and 18 empty entries in this group. The largest gaps are back turnbuckle grapples, some counters, grounded positions, tag interactions and optional attacks. The command table is in [revenge_moves.h](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_moves.h). The `equivalent` flag marks a variant.
+* The engine supplies native hit timing, opponent reactions, damage, collision, pins and reversals. The importer retains the Revenge parameter and damage records for future conversion. They have different layouts and are not copied over No Mercy records. The template still supplies abilities, AI preferences, size and stance.
+
+## How the bridge works
+
+1. The registry verifies the player's canonical USA Revenge image. [revenge_files.h](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_files.h) bounds each one-based file ID against the next offset in the table at `0xCE2752`. The low address bit selects AKI compression. Data offsets are relative to `0xDAC50`.
+2. [revenge.cpp](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge.cpp) follows wrestler `0004` through the body, costume and head tables. It resolves the original palettes, applies the skin ramp, and builds 20 F3DEX2 mesh/material lists from the indexed faces, UVs, joint runs, normals and CI4/CI8 textures. No preconverted game assets are stored in the source tree.
+3. A draw hook stages these lists on the current actor's nodes. It binds vertex runs to the appropriate world matrices, including vertices welded to adjacent bones. Lighting uses the game's light position and intensities and follows its CPU vertex calculation at `0x80001B10`. The original node links, counts and pointers are restored immediately after display-list emission. Geometry lives in reserved Expansion Pak pages `0x80790000–0x8079FFFF` and `0x807B0000–0x807BFFFF`. Frame parity separates mutable display lists and vertex colours. The intervening page is reserved for the arena.
+4. Files `014F`, `0150` and `0151` contain DDP's 64-byte parameter record, 279 damage records and 763 motion fields. Nonzero motion offsets are relative to `110B`. The donor profile loads 366 distinct motion files, including the two entrance taunts consumed by the entrance controller. A source field can be the partner, a counter or a continuation of another field.
+5. At `0x8013CF04` inside USA Rev 1's `0x8013CBAC`, the game has decoded a packed command but has yet to derive its damage, continuations and reversal chain. Only the selected DDP player can return a different master index here. The code checks the active motion-offset table (`01F0`) and the parallel damage-index table (`01F1`). Invalid bindings retain the engine's decoded value. The engine expands the remaining records itself. The final audit at `0x8013D5FC` reads the actual command indices at `0x8008FA70 + 0x448 * player`.
+6. [revenge_patch.py](https://github.com/Destorino5/WWFNoMercyRecompLinux/blob/experimental/aki-megamix/linux/megamix/revenge_patch.py) checks the exact generated-C insertion sites and patches staging copies. A version mismatch stops patching. The original generated units remain intact under the standard integration script.
+
+To extend this to Revenge-only paired moves, decode the donor's action sequence, event timestamps, reaction tracks and recovery rules together. An isolated animation ID would index the wrong No Mercy status and damage tables. Compare full attack and reaction timelines against the donor, then add a separate action bank with explicit handling of both actors and a reversible exit into native play.
+
+## Verification
+
+Run from the repository root with canonical big-endian images. The standalone test reads both cartridges locally. It uses a test registry and writes no converted files.
+
+```sh
+c++ -std=c++20 -O2 -Ilinux linux/megamix/revenge.cpp linux/megamix/revenge_test.cpp -o /tmp/ddp-check
+/tmp/ddp-check "/path/to/Revenge-USA.z64" "/path/to/No-Mercy-USA-Rev-1.z64"
+```
+
+The first error message is intentional. A truncated image must fail to load. The test checks command-category membership against the target ROM, compares lead pose streams, checks the other player and a deliberately corrupted table, and exercises draw restoration, parity and arena boundaries with synthetic actor nodes.
+
+### Playtest
+
+- Start the Nitro exhibition. Check the audit line once the match has loaded. Verify DDP's hair, face, tattoo, shirt logo and jeans in entrance and match cameras.
+- Compare a full entrance with a skipped one. Check both names and verify the second actor never inherits DDP's mesh.
+- Test a weak punch, scoop slam, snap suplex, DDT, Manhattan drop, piledriver and aerial clothesline. Try reversing them, pinning and getting up.
+- Try the front finisher, special corner grapple, special Irish whip, running grapple and head grapple on a supine opponent. Look for the three cutter variants, a neckbreaker and mounted punches. Report any Rock Bottom, People's Elbow or Rock-specific taunt.
+- Test apron transitions, Irish whip, submissions, escapes and victory. Compare 30 and 60 Smooth with interpolation off and 2X. Check for separated joints or a bright silhouette with RT both off and on.
+- Return to a stock match and use The Rock. Verify his moves, appearance and taunts are unchanged. Check CAW storage and ordinary save data.
+
+Community reference for file names and AKI data structures is [AKI-Club/VPWStudio](https://github.com/AKI-Club/VPWStudio). The binding tests use the local cartridges as the source of truth.

@@ -1,0 +1,387 @@
+// Local playback for the Linux port. FFmpeg runs off the game and graphics
+// threads. A single clock advances when the game queues audio, so pausing the
+// game also pauses a silent film, and 30/60/120 Hz presentation stays in sync.
+#include "media.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <mutex>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <string>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+
+namespace megamix::media {
+namespace {
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+constexpr unsigned sourceRate = 48000;
+constexpr unsigned videoRate = 30;
+constexpr unsigned samplesPerPicture = sourceRate / videoRate;
+constexpr unsigned audioSlots = sourceRate * 2;
+constexpr unsigned videoSlots = 6;
+struct Stereo { int16_t l, r; };
+static_assert(sizeof(Stereo) == 4);
+
+struct Clip {
+    std::string_view name;
+    std::string_view reference;
+    fs::path movie, soundtrack;
+};
+
+struct Session {
+    explicit Session(const Clip& clip) : source(clip), screen(clip.name != "ddp") {}
+    const Clip source;
+    const bool screen;
+    const Clock::time_point requested = Clock::now();
+    std::atomic_bool visible{false}, cancelled{false}, playingAudio{false};
+    std::atomic_bool audioDone{false}, videoDone{false};
+    std::array<Stereo, audioSlots> pcm;
+    std::array<std::atomic<std::shared_ptr<const Frame>>, videoSlots> pictures;
+    std::atomic_uint64_t written{0}, consumed{0}, pictureCount{0}, pictureTarget{0};
+    std::atomic_bool started{false};
+    // Owned by the serialized game audio callback.
+    double position = 0;
+    float gain = 0;
+};
+
+// No shell, URLs, remote playlists or downloaded executables. Only local,
+// regular files in the player's media directory enter the decoder.
+class Decoder {
+    pid_t pid = -1;
+    int pipeFd = -1;
+public:
+    Decoder() = default;
+    Decoder(const Decoder&) = delete;
+    Decoder& operator=(const Decoder&) = delete;
+    ~Decoder() {
+        if (pipeFd >= 0) close(pipeFd);
+        if (pid <= 0) return;
+        const auto stopped = [this] {
+            int ret;
+            do { ret = waitpid(pid, nullptr, WNOHANG); } while (ret < 0 && errno == EINTR);
+            return ret != 0;
+        };
+        if (!stopped()) {
+            kill(pid, SIGTERM);
+            for (int i = 0; i < 10; ++i) {
+                if (stopped()) return;
+                std::this_thread::sleep_for(5ms);
+            }
+            kill(pid, SIGKILL);
+            while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+        }
+    }
+
+    bool openFile(const fs::path& path, int width = 0, int height = 0) {
+        // FFmpeg normally reports a broken pipe on user skip. Keep its own
+        // diagnostics opt-in and emit one actionable message on decode failure.
+        std::vector<std::string> args{"ffmpeg", "-hide_banner", "-nostdin", "-loglevel",
+            std::getenv("NM_MEDIA_LOG") ? "error" : "quiet",
+            "-threads", "2", "-filter_threads", "1", "-protocol_whitelist", "file",
+            "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mp3,wav,ogg,flac,aac",
+            "-i", path.string(), "-sn", "-dn", "-threads", "1"};
+        if (width) {
+            const std::string w = std::to_string(width), h = std::to_string(height);
+            // Preserve display aspect including anamorphic sources. A fixed
+            // canvas lets the reader reject partial frames without a demuxer.
+            auto vf = "fps=fps=" + std::to_string(videoRate) + ":start_time=0,"
+                "scale=w='max(2,trunc(min(" + w + "," + h + "*dar)/2)*2)':"
+                "h='max(2,trunc(min(" + h + "," + w + "/dar)/2)*2)':flags=bicubic,"
+                "setsar=1,pad=" + w + ":" + h + ":(ow-iw)/2:(oh-ih)/2:black,format=rgb24,format=rgba";
+            args.insert(args.end(), {"-map", "0:V:0", "-an", "-vf", vf, "-f", "rawvideo", "pipe:1"});
+        } else {
+            args.insert(args.end(), {"-map", "0:a:0", "-vn", "-ac", "2", "-af",
+                "aresample=48000:async=1:first_pts=0", "-f", "s16le", "pipe:1"});
+        }
+        std::vector<char*> av;
+        for (auto& arg : args) av.push_back(arg.data());
+        av.push_back(nullptr);
+        int fd[2];
+        if (pipe2(fd, O_CLOEXEC) < 0) return false;
+        posix_spawn_file_actions_t actions;
+        int result = posix_spawn_file_actions_init(&actions);
+        if (!result) {
+            result = posix_spawn_file_actions_adddup2(&actions, fd[1], STDOUT_FILENO);
+            if (!result) result = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 34)
+            if (!result) result = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+#endif
+            if (!result) result = posix_spawnp(&pid, "ffmpeg", &actions, nullptr, av.data(), environ);
+            posix_spawn_file_actions_destroy(&actions);
+        }
+        close(fd[1]);
+        pipeFd = fd[0];
+        if (result) {
+            pid = -1;
+            std::fprintf(stderr, "[megamix] Can't start FFmpeg (%s). Using game media.\n", std::strerror(result));
+        }
+        return result == 0;
+    }
+
+    // Short polling permits immediate cancellation even during probe/decode.
+    size_t readBlock(void* dest, size_t count, const Session& s) const {
+        size_t n = 0;
+        auto deadline = Clock::now() + 4s;
+        pollfd pfd{pipeFd, POLLIN, 0};
+        while (n != count && !s.cancelled.load() && Clock::now() < deadline) {
+            int ready = poll(&pfd, 1, 20);
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready < 0) break;
+            if (!ready) continue;
+            ssize_t got = read(pipeFd, static_cast<uint8_t*>(dest) + n, count - n);
+            if (got < 0 && errno == EINTR) continue;
+            if (got <= 0) break;
+            n += size_t(got);
+        }
+        return n;
+    }
+};
+
+void readAudio(Session& s) {
+    Decoder decoder;
+    if (s.source.soundtrack.empty() || !decoder.openFile(s.source.soundtrack)) return;
+    uint64_t written = 0;
+    std::array<Stereo, 1024> data;
+    while (!s.cancelled.load()) {
+        if (written + data.size() > s.consumed.load() + audioSlots) {
+            std::this_thread::sleep_for(4ms);
+            continue;
+        }
+        size_t n = decoder.readBlock(data.data(), sizeof(data), s) / sizeof(Stereo);
+        if (!n) break;
+        const size_t offset = written % audioSlots;
+        const size_t first = std::min(n, audioSlots - offset);
+        std::copy_n(data.begin(), first, s.pcm.begin() + offset);
+        std::copy_n(data.begin() + first, n - first, s.pcm.begin());
+        written += n;
+        s.written.store(written);
+        if (n != data.size()) break;
+    }
+}
+
+void readVideo(Session& s) {
+    Decoder decoder;
+    const int w = s.screen ? 1280 : 640, h = s.screen ? 720 : 360;
+    if (s.source.movie.empty() || !decoder.openFile(s.source.movie, w, h)) return;
+    for (uint64_t i = 0; !s.cancelled.load(); ++i) {
+        while (i > s.pictureTarget.load() + 3) {
+            if (s.cancelled.load()) return;
+            std::this_thread::sleep_for(3ms);
+        }
+        auto next = std::make_shared<Frame>();
+        next->width = w;
+        next->height = h;
+        next->index = i;
+        next->fullscreen = s.screen;
+        next->rgba.resize(w * h * 4);
+        if (decoder.readBlock(next->rgba.data(), next->rgba.size(), s) != next->rgba.size()) break;
+        s.pictures[i % videoSlots].store(std::move(next));
+        s.pictureCount.store(i + 1);
+    }
+}
+
+struct Deck {
+    std::array<Clip, 3> clips{{
+        {"tazz", "XXgQaazs1ho", {}, {}},
+        {"kane", "F5oqkXd_-ks", {}, {}},
+        {"ddp",  "QxuVYgf5Trk", {}, {}}
+    }};
+    std::atomic<std::shared_ptr<Session>> current;
+    std::mutex gate;
+    std::condition_variable changed;
+    std::thread movie, audio;
+    bool stopping = true;
+
+    // One worker per output with separate bounded queues. Neither the
+    // renderer nor the audio thread waits on FFmpeg or a filesystem read.
+    void worker(bool video) {
+        std::shared_ptr<Session> s;
+        for (;;) {
+            {
+                std::unique_lock guard(gate);
+                changed.wait(guard, [&] { return stopping || s != current.load(); });
+                if (stopping) return;
+                s = current.load();
+            }
+            if (!s || s->cancelled.load()) continue;
+            try {
+                if (video) readVideo(*s); else readAudio(*s);
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "[megamix] Decoder stopped: %s\n", error.what());
+            }
+            if (video) s->videoDone.store(true); else s->audioDone.store(true);
+            const bool empty = video ? !s->pictureCount.load() : !s->written.load();
+            if (empty && !s->cancelled.load() && (!video || !s->source.movie.empty())) {
+                std::fprintf(stderr, "[megamix] %s has no playable %s, using game %s. Set NM_MEDIA_LOG=1 for details.\n",
+                    s->source.name.data(), video ? "video" : "audio", video ? "video" : "audio");
+            }
+        }
+    }
+
+    void stop() {
+        {
+            std::lock_guard guard(gate);
+            if (auto old = current.exchange({})) old->cancelled = true;
+            stopping = true;
+        }
+        changed.notify_all();
+        if (movie.joinable()) movie.join();
+        if (audio.joinable()) audio.join();
+    }
+    ~Deck() { stop(); }
+} player;
+
+fs::path pick(const fs::path& folder, const Clip& source, std::initializer_list<const char*> extensions) {
+    for (auto stem : {source.name, source.reference}) {
+        for (auto ext : extensions) {
+            auto option = folder / (std::string(stem) + ext);
+            std::error_code ec;
+            if (fs::is_regular_file(option, ec) && fs::file_size(option, ec) > 0 && !ec) return option;
+        }
+    }
+    return {};
+}
+} // namespace
+
+void init(const fs::path& directory) {
+    player.stop();
+    std::error_code ec;
+    auto folder = fs::absolute(directory, ec);
+    if (ec) return;
+    bool available = false;
+    for (auto& clip : player.clips) {
+        clip.movie = pick(folder, clip, {".mp4", ".webm", ".mkv", ".m4v", ".mov", ".avi"});
+        clip.soundtrack = pick(folder, clip, {".flac", ".wav", ".ogg", ".opus", ".mp3", ".m4a", ".aac"});
+        if (clip.soundtrack.empty()) clip.soundtrack = clip.movie;
+        if (clip.soundtrack.empty()) continue;
+        available = true;
+        std::fprintf(stderr, "[megamix] %s video=%s sound=%s\n", clip.name.data(),
+                     clip.movie.filename().c_str(), clip.soundtrack.filename().c_str());
+    }
+    if (available) {
+        try {
+            std::lock_guard guard(player.gate);
+            player.stopping = false;
+            player.movie = std::thread([] { player.worker(true); });
+            player.audio = std::thread([] { player.worker(false); });
+        } catch (const std::system_error&) {
+            player.stop();
+            std::fprintf(stderr, "[megamix] Decoder threads unavailable, retaining game media.\n");
+        }
+    }
+}
+
+void shutdown() { player.stop(); }
+
+void select(std::string_view name, bool fullscreen) {
+    std::lock_guard guard(player.gate);
+    if (player.stopping) return;
+    auto old = player.current.load();
+    if (!old && name.empty()) return;
+    if (old && old->source.name == name) {
+        old->visible = fullscreen || !old->screen;
+        return;
+    }
+    std::shared_ptr<Session> next;
+    for (const auto& clip : player.clips) {
+        if (clip.name == name && !clip.soundtrack.empty()) {
+            next = std::make_shared<Session>(clip);
+            next->visible = fullscreen || !next->screen;
+            break;
+        }
+    }
+    if (old) old->cancelled = true;
+    player.current.store(next);
+    player.changed.notify_all();
+}
+
+void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t queued) {
+    auto s = player.current.load();
+    if (!s || s->cancelled.load() || !samples || count < 2 || rate < 8000 || rate > 192000) return;
+    const auto available = s->written.load();
+    const double step = double(sourceRate) / rate;
+    const size_t frames = count / 2;
+    const double last = s->position + (frames - 1) * step;
+    const bool hasAudio = available > static_cast<uint64_t>(last) + 1;
+    if (!s->started) {
+        const bool soundReady = available >= sourceRate / 20 || s->audioDone.load();
+        const bool pictureReady = s->pictureCount.load() || s->videoDone.load();
+        if (!(soundReady && pictureReady) && Clock::now() - s->requested < 800ms) return;
+        if (!hasAudio && !s->pictureCount.load()) return;
+        s->started = true;
+        std::fprintf(stderr, "[megamix] Starting %s with %s audio and %s video\n", s->source.name.data(),
+                     hasAudio ? "external" : "game", s->pictureCount.load() ? "external" : "game");
+    }
+    const double heard = std::max(0., s->position - queued * step);
+    s->pictureTarget = static_cast<uint64_t>(heard / samplesPerPicture);
+    // A gradual start suppresses clicks. The original game voices and crowd
+    // remain in the mix. The generated mixer hook filters only the theme.
+    // Never mute a whole batch for a truncated packet. Voice synthesis for
+    // this buffer already ran before mix(), so the filter arms for the next
+    // buffer only when enough PCM is ready for both. Video-only clips and
+    // failed decodes always leave the original score alone.
+    s->playingAudio = available > static_cast<uint64_t>(last + frames * step) + 1;
+    const float amplitude = std::clamp(volume, 0.f, 1.f) * 0.85f;
+    if (hasAudio) {
+        for (size_t i = 0; i < frames; ++i) {
+            const double cursor = s->position + i * step;
+            const uint64_t at = static_cast<uint64_t>(cursor);
+            const Stereo a = s->pcm[at % audioSlots], b = s->pcm[(at + 1) % audioSlots];
+            const float t = float(cursor - at);
+            s->gain = std::min(1.f, s->gain + 1.f / (0.025f * rate));
+            const auto add = [&](int16_t original, int16_t before, int16_t after) {
+                const float out = original + (before + (after - before) * t) * (s->gain * amplitude);
+                return static_cast<int16_t>(std::clamp(std::lround(out), -32768L, 32767L));
+            };
+            samples[2 * i] = add(samples[2 * i], a.l, b.l);
+            samples[2 * i + 1] = add(samples[2 * i + 1], a.r, b.r);
+        }
+    } else s->gain = 0;
+    s->position += frames * step;
+    s->consumed = static_cast<uint64_t>(s->position);
+}
+
+std::shared_ptr<const Frame> frame() {
+    auto s = player.current.load();
+    if (!s || !s->visible.load() || !s->started.load()) return {};
+    const uint64_t count = s->pictureCount.load(), target = s->pictureTarget.load();
+    if (!count || (target >= count && s->videoDone.load())) return {};
+    const uint64_t i = std::min(target, count - 1);
+    if (target - i > videoRate / 2) return {};
+    auto result = s->pictures[i % videoSlots].load();
+    if (!result || result->index != i || s->cancelled.load()) return {};
+    return result;
+}
+
+// USA Rev 1. 80027884 sets voice+9E only for voices matching the handle at
+// voice+44. The game stores the music handle at 80043620 or four simultaneous
+// handles at 8004850C..18 (80017C64). Leave game memory and SFX voices intact.
+extern "C" int nm_media_music_voice(const uint8_t* ram, uint32_t voice) {
+    const auto s = player.current.load();
+    if (!s || !s->playingAudio.load() || s->cancelled.load() || !ram ||
+        voice < 0x80000000u || voice > 0x807fffb8u) return 0;
+    auto word = [&](uint32_t offset) {
+        uint32_t value;
+        std::memcpy(&value, ram + offset, sizeof(value));
+        return value;
+    };
+    const uint32_t handle = word(voice - 0x80000000u + 0x44);
+    if (!handle) return 0;
+    return handle == word(0x43620) || handle == word(0x4850c) || handle == word(0x48510) ||
+           handle == word(0x48514) || handle == word(0x48518);
+}
+} // namespace megamix::media
