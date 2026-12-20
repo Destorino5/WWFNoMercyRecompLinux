@@ -1,5 +1,6 @@
 // Drive the Linux mixer without a game, display or physical audio device.
 #include "media.h"
+#include "panel.h"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,8 @@
 
 using namespace std::chrono_literals;
 namespace media = megamix::media;
+namespace panel = megamix::panel;
+constexpr auto wall = media::Surface::Titantron;
 extern "C" int nm_media_music_voice(const uint8_t*, uint32_t);
 
 static std::array<int16_t, 960> input;
@@ -42,10 +45,19 @@ int main(int argc, char** argv) {
     media::init(folder);
     media::select("../tazz", true);
     assert(!pump() && !media::frame());
-    media::select("tazz", true);
-    await([] { return pump() && media::frame(); });
-    const auto first = media::frame();
-    assert(first->fullscreen && first->width == 1280 && first->height == 720);
+    media::select("tazz", false, true);
+    await([] { return pump() && media::frame(wall); });
+    assert(!media::frame());
+    const auto first = media::frame(wall);
+    assert(first->width == 1280 && first->height == 720);
+    assert(panel::cacheKey(0x1234) == 0x1234);
+    assert(!panel::isMovie(0x1234) && !panel::isMovie(panel::rawLogo));
+    assert(panel::render(0x1234).empty());
+    const auto firstKey = panel::cacheKey(panel::rawLogo);
+    assert(firstKey != panel::rawLogo && panel::isMovie(firstKey));
+    media::select("tazz", true, true);
+    assert(media::frame() == first && media::frame(wall) == first);
+    assert(panel::cacheKey(panel::rawLogo) == firstKey);
     assert(first->rgba.size() == 1280 * 720 * 4);
     // A 4:3 source remains correctly pillarboxed on our 16:9 canvas.
     const auto* corner = first->rgba.data();
@@ -70,10 +82,20 @@ int main(int argc, char** argv) {
         std::memset(memory.data() + slot, 0, 4);
     }
     std::memcpy(memory.data() + 0x43620, &handle, 4);
-    media::select("tazz", false);
+    media::select("tazz", false, true);
     assert(!media::frame() && pump());
+    await([&] { return pump() && media::frame(wall) && media::frame(wall)->index > first->index; });
+    const auto secondKey = panel::cacheKey(panel::rawLogo);
+    assert(secondKey != firstKey && secondKey != panel::rawLogo);
+    // A queued upload still receives its own frame, even after a later cue.
+    const auto pixels = panel::render(firstKey);
+    assert(pixels.size() == 640 * 640 * 4);
+    assert(pixels[0] == 0 && pixels[3] == 255);
+    assert(!std::memcmp(&pixels[(320 * 640 + 320) * 4], &first->rgba[(360 * 1280 + 641) * 4], 4));
+    assert(!panel::render(secondKey).empty());
+    assert(panel::isMovie(firstKey) && panel::isMovie(secondKey));
     media::select("tazz", true);
-    await([&] { return pump() && media::frame() && media::frame()->index > first->index; });
+    assert(media::frame() && !media::frame(wall) && panel::cacheKey(panel::rawLogo) == panel::rawLogo);
 
     // Video-only clip. No filtering or change to the game's own audio.
     media::select("kane", true);
@@ -81,17 +103,23 @@ int main(int argc, char** argv) {
     assert(!nm_media_music_voice(memory.data(), voice));
     assert(media::frame()->rgba[0] > 240 && media::frame()->rgba[1] < 10);
 
-    // The DDP clip must never cover the walkout even if misrouted by a caller.
-    media::select("ddp", true);
-    await([] { return pump() && media::frame(); });
-    const auto arena = media::frame();
-    assert(!arena->fullscreen && arena->width == 640 && arena->height == 360);
-    assert(arena->rgba.size() == 640 * 360 * 4);
+    media::select("kane", false, true);
+    const auto red = panel::render(panel::cacheKey(panel::rawLogo));
+    assert(red.size() == 640 * 640 * 4);
+    assert(red[4*35] == 0 && red[4*36] > 240 && red[4*603] > 240 && red[4*604] == 0);
+    assert(!media::frame() && media::frame(wall));
+
+    // An installed DDP video provides only music even if both surfaces
+    // are requested by a caller. No previous wrestler's pixels can leak.
+    media::select("ddp", true, true);
+    await([] { return pump(); });
+    assert(!media::frame() && !media::frame(wall));
+    assert(panel::cacheKey(panel::rawLogo) == panel::rawLogo);
     for (int i = 0; i < 240; i++) {
         assert(pump());
         std::this_thread::sleep_for(10ms);
     }
-    assert(media::frame() && media::frame()->index > 65);
+    assert(!media::frame() && !media::frame(wall));
     media::select("", false);
     assert(!media::frame() && !pump() && !nm_media_music_voice(memory.data(), voice));
 

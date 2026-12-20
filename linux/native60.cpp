@@ -1,4 +1,4 @@
-// USA Rev 1, match overlay E only. The simulation is still 30 Hz.
+// USA Rev 1, matches and Megamix solo entrances. The simulation is still 30 Hz.
 // Run the game's joint solver and submit an extra scene after HUD setup
 // and before the normal submission. Never advance inputs, AI, hit detection, RNG or audio here.
 #include "native60.h"
@@ -29,7 +29,10 @@ constexpr unsigned drawOrder = 0x60ba0, drawCount = 0x619b2;
 constexpr unsigned maxDraws = (drawCount - drawOrder) / 4;
 constexpr unsigned local = 0x1c, world = 0x5c, clip = 0x9c;
 constexpr unsigned venueId = 0x159628, slotIds = 0x16b920, taskIndex = 0x144ca8;
-// The match thread owns all pose history.
+// The game thread owns all pose history. The entrance overlay has its
+// own pair of graphics tasks and only one active wrestler in slot zero.
+constexpr unsigned introIndex = 0xf2974, introTasks = 0x801059e0, matchTasks = 0x80158eb0;
+unsigned entrancePhase = 0;
 using nomercy::singleRetrace;
 thread_local uint32_t latchedInterval = 2;
 bool submittedExtra = false;
@@ -78,13 +81,13 @@ uint32_t pose_hash(const uint8_t* ram) {
     return value;
 }
 
-Sample capture(const uint8_t* ram) {
+Sample capture(const uint8_t* ram, bool entrance) {
     Sample scene{};
     scene.vp = read<Matrix>(ram, camera);
-    scene.venue = read<uint32_t>(ram, venueId);
-    for (unsigned i = 0; i < scene.slots.size(); ++i) {
+    scene.venue = entrance ? 0 : read<uint32_t>(ram, venueId);
+    for (unsigned i = 0; i < (entrance ? 1 : scene.slots.size()); ++i) {
         auto& s = scene.slots[i];
-        s.id = half(ram, slotIds + i * 2);
+        s.id = entrance ? 0 : half(ram, slotIds + i * 2);
         if (s.id >= 0x8000) continue;
         const unsigned base = actors + i * slotBytes;
         s.root = read<Matrix>(ram, base + local);
@@ -166,43 +169,51 @@ void nm_latch_interval(int drawing) {
 uint32_t nm_retraces_per_frame() { return latchedInterval; }
 
 void nm_end_match() {
+    entrancePhase = 0;
     nomercy::matchActive = false;
-    nomercy::smoothMatch = false;
+    nomercy::smoothScene = false;
     singleRetrace = false;
     haveHistory = false;
     submittedExtra = false;
     ticks = changed = 0;
 }
 
-void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
+void nm_entrance_phase(unsigned phase) {
+    const unsigned next = phase >= 5 && phase <= 7 ? phase : 0;
+    if (next == entrancePhase) return;
+    entrancePhase = next;
+    logFrames = flag("NM_NATIVE_60_LOG");
+    haveHistory = submittedExtra = false;
+    nomercy::smoothScene = false;
+    singleRetrace = false;
+}
+
+static void draw_sample(uint8_t* ram, const recomp_context* ctx, bool entrance) {
     const bool enabled = nomercy::smoothRequested.load();
-    if (!ticks) {
-        start = Clock::now();
-        logFrames = flag("NM_NATIVE_60_LOG");
-        if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 (Smooth)" : "30 (Original)");
-    }
-    nomercy::matchActive = true;
     submittedExtra = false;
     midHash = 0;
-    if (nomercy::smoothMatch.load() != enabled) {
+    if (nomercy::smoothScene.load() != enabled) {
         haveHistory = false;
         singleRetrace = false;
-        nomercy::smoothMatch = enabled;
+        nomercy::smoothScene = enabled;
     }
     if (!enabled) return;
     const unsigned count = half(ram, drawCount);
-    const unsigned index = read<uint32_t>(ram, taskIndex);
-    const Sample current = capture(ram);
-    // In this overlay s6 holds the pause state. Reject camera cuts and
+    const unsigned index = read<uint32_t>(ram, entrance ? introIndex : taskIndex);
+    const uint32_t tasks = entrance ? introTasks : matchTasks;
+    const Sample current = capture(ram, entrance);
+    // Only the match overlay stores pause in s6. Reject camera cuts and
     // never interpolate through a paused frame or venue transition.
+    const bool paused = !entrance && ctx->r22 != 0;
     const bool continuous = haveHistory && current.venue == previous.venue &&
         std::abs(previous.vp[15] - current.vp[15]) < 120.f &&
         std::abs(previous.vp[3] - current.vp[3]) < .18f &&
         std::abs(previous.vp[11] - current.vp[11]) < .18f;
-    if (!continuous || count > maxDraws || index > 1 || ctx->r22 != 0) {
+    if (!continuous || count > maxDraws || index > 1 || paused ||
+        (entrance && uint32_t(ctx->r4) != tasks + index * 8u)) {
         singleRetrace = false;
         previous = current;
-        haveHistory = ctx->r22 == 0;
+        haveHistory = !paused;
         return;
     }
     // Missing one VI should cost a visual sample, not a whole extra wait.
@@ -251,7 +262,7 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
     std::memcpy(savedActors.data(), ram + actors, savedActors.size());
     std::memcpy(savedJoints.data(), ram + joints, savedJoints.size());
     recomp_context scratch = *ctx;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < (entrance ? 1u : 4u); ++i) {
         sample_wrestler(ram, scratch, i, previous.slots[i], current.slots[i]);
     }
     Matrix view;
@@ -264,9 +275,18 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
         scratch.r6 = (int32_t)(base + clip);
         func_80001E08(ram, &scratch);
     }
+    if (entrance) {
+        // 80001918 writes four primitive/environment colour pairs per tick.
+        // The worker flips the bank at 80002F90 after *each draw*. Without
+        // the copy the stage alternates with the previous fade or blackout.
+        const unsigned bank = half(ram, 0x43610) & 1u;
+        for (unsigned palette : {0x62b68u, 0x62b88u}) {
+            std::memcpy(ram + palette + 16 * (bank ^ 1u), ram + palette + 16 * bank, 16);
+        }
+    }
     submittedExtra = true;
     if (logFrames) midHash = pose_hash(ram);
-    scratch.r4 = (int32_t)(0x80158eb0u + (index ^ 1u) * 8u);
+    scratch.r4 = (int32_t)(tasks + (index ^ 1u) * 8u);
     func_80003050(ram, &scratch);
     write(ram, camera, current.vp);
     std::memcpy(ram + actors, savedActors.data(), savedActors.size());
@@ -282,6 +302,27 @@ void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
                                     base + world, model.data(), current.vp.data());
     }
     previous = current;
+}
+
+void nm_draw_entrance_half_tick(uint8_t* ram, const recomp_context* ctx) {
+    if (!entrancePhase) return;
+    draw_sample(ram, ctx, true);
+    if (logFrames) {
+        std::fprintf(stderr, "[entrance60] %u %u %08x %08x\n", entrancePhase,
+                     submittedExtra ? 1u : 2u, midHash, pose_hash(ram));
+    }
+}
+
+void nm_draw_half_tick(uint8_t* ram, const recomp_context* ctx) {
+    nm_entrance_phase(0);
+    const bool enabled = nomercy::smoothRequested.load();
+    if (!ticks) {
+        start = Clock::now();
+        logFrames = flag("NM_NATIVE_60_LOG");
+        if (enabled || logFrames) std::fprintf(stderr, "[match] %s\n", enabled ? "60 (Smooth)" : "30 (Original)");
+    }
+    nomercy::matchActive = true;
+    draw_sample(ram, ctx, false);
 }
 
 void nm_frame_submitted(const uint8_t* ram) {

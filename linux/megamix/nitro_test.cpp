@@ -1,6 +1,4 @@
 // Standalone, with a private, synthetic guest. Supply a canonical NW2E image.
-#include "media.h"
-#include "panel.h"
 #include "nitro.h"
 #include "registry.h"
 #include "revenge_files.h"
@@ -15,13 +13,13 @@ int nm_nitro_file(uint8_t*, uint32_t, uint32_t, uint32_t);
 uint32_t nm_nitro_list(uint8_t*, uint32_t, uint32_t, uint32_t);
 uint32_t nm_nitro_material(uint8_t*,uint32_t,uint32_t);
 uint32_t nm_nitro_badge(uint8_t*,uint32_t,uint32_t);
+uint32_t nm_nitro_emitter_height(uint32_t, uint32_t);
+uint32_t nm_nitro_lighting(const uint8_t*, uint32_t);
 void nm_nitro_ropes(uint8_t*,uint32_t,uint32_t);
-void nm_nitro_frame(uint8_t*);
 }
 static bool active;
-static std::shared_ptr<const megamix::media::Frame> movie;
 bool megamix::isNitro() { return active; }
-std::shared_ptr<const megamix::media::Frame> megamix::media::frame() { return movie; }
+bool megamix::isDdp(unsigned player) { return player == 1; }
 
 static uint8_t ram[0x800000];
 template<class T> static T readGuest(uint32_t p) {
@@ -73,7 +71,7 @@ int main(int argc, char** argv) {
     assert(readGuest<uint16_t>(closeup+144) == 0x7014);
     assert(readGuest<uint16_t>(closeup+0x100+144) == 0);
     auto key = readGuest<uint16_t>(base+0x100+18);
-    assert(key == readGuest<uint16_t>(closeup+0x100+18) && key != 0x708b);
+    assert(key == readGuest<uint16_t>(closeup+0x100+18) && key == 0x708b);
     writeGuest<uint32_t>(0x8008400c,dest);
     nm_nitro_ropes(ram,dest,0);
     for (unsigned i=0; i<84; ++i)
@@ -87,61 +85,84 @@ int main(int argc, char** argv) {
     checkBytes(badge+48,std::span(original).subspan(8));
     assert(nm_nitro_badge(ram,0x80125280,dest) == dest);
 
-    constexpr uint32_t tex = 0x80210000, pal = 0x80212000, node = 0x80213000;
-    assert(nm_nitro_file(ram,desc,key+1,tex));
-    assert(nm_nitro_file(ram,desc,key,pal));
-    writeGuest<uint32_t>(0x80047eb4,node);
-    writeGuest<uint32_t>(node,node+12);
-    writeGuest<uint32_t>(node+4,tex);
-    writeGuest<uint16_t>(node+8,key+1);
-    writeGuest<uint16_t>(node+10,1);
-    writeGuest<uint32_t>(node+16,pal);
-    writeGuest<uint16_t>(node+20,key);
-    writeGuest<uint16_t>(node+22,1);
-    auto clip = std::make_shared<megamix::media::Frame>();
-    clip->width=640; clip->height=360;
-    clip->rgba.assign(640*360*4,255);
-    for (auto objects : {0x8007d890u,0x8007b8a0u}) {
-        auto display = objects == 0x8007d890 ? 0x8007d88c : 0x8007b898;
-        writeGuest<uint32_t>(display,dest);
-        writeGuest<uint32_t>(objects+9*0x34+0x20,tex);
-        writeGuest<uint32_t>(objects+9*0x34+0x24,pal);
-        movie = clip;
-        nm_nitro_frame(ram);
-        assert(readGuest<uint32_t>(tex) == 0x3f3f0010);
-        assert(readGuest<uint16_t>(pal) == 1);
-        for (int y=0; y<64; ++y)
-            assert((readGuest<uint32_t>(tex+8+32*y) != 0) == (14<=y && y<50));
-        std::array<uint8_t,4096> tmem{};
-        for (unsigned i=0; i<2048; ++i)
-            tmem[i ^ ((i & 32) ? 4 : 0)] = readGuest<uint8_t>(tex+8+i);
-        for (unsigned i=0; i<32; ++i)
-            tmem[2048+(i/2)*8+(i%2)] = readGuest<uint8_t>(pal+i);
-        auto high = megamix::panel::render(tmem.data(),0);
-        assert(high.size() == 640 * 640 * 4 && high[0] == 0 && high[3] == 255);
-        assert(high[640*140*4] == 255 && high[640*500*4] == 0);
-        assert(!megamix::panel::match(tmem.data(),1));
-        tmem[43] ^= 1;
-        assert(!megamix::panel::match(tmem.data(),0));
-        tmem[43] ^= 1;
-        movie.reset();
-        nm_nitro_frame(ram);
-        assert(!megamix::panel::match(tmem.data(),0));
-        checkBytes(tex+8,std::span(original).subspan(8));
-        checkBytes(pal,palette);
-        writeGuest<uint16_t>(node+10,0);
-        movie = clip;
-        nm_nitro_frame(ram);
-        checkBytes(pal,palette);
-        writeGuest<uint16_t>(node+10,1);
-        writeGuest<uint32_t>(display,0);
+    // Both stage lists share the donor's original logo pair. The retired
+    // movie keys are inaccessible, even while a Nitro card is active.
+    assert(nm_nitro_file(ram, desc, key, dest));
+    checkBytes(dest, palette);
+    assert(nm_nitro_file(ram, desc, key+1, dest));
+    checkBytes(dest+8, std::span(original).subspan(8));
+    assert(!nm_nitro_file(ram, desc, 0x70e8, dest));
+    assert(!nm_nitro_file(ram, desc, 0x70e9, dest));
+
+    // Apart from the origin shift, the actor must see the same set in
+    // local and arena space (especially the aisle UVs at the camera cut).
+    constexpr uint32_t other = dest + 0x1000;
+    for (unsigned i = 0; i < 12; ++i) {
+        assert(readGuest<uint16_t>(base+0x100+2*i) == readGuest<uint16_t>(closeup+0x100+2*i));
+        assert(nm_nitro_file(ram, desc, readGuest<uint16_t>(base+2*i), dest));
+        auto size = readGuest<uint32_t>(desc+8);
+        assert(nm_nitro_file(ram, desc, readGuest<uint16_t>(closeup+2*i), other));
+        assert(size == readGuest<uint32_t>(desc+8));
+        for (unsigned j = 0; j < size; ++j)
+            assert(readGuest<int8_t>(dest+j) == readGuest<int8_t>(other+j) + (j == 6 ? 5 : 0));
     }
+
+    // Decode positions as the guest mesh reader does. Check all three
+    // sections of the floor, the tower bases and the square sign in both
+    // coordinate systems. The aisle must have no step or hole at the deck.
+    for (auto list : {base, closeup}) {
+        const int root = list == base ? 1500 : 0;
+        const int portal = list == base ? 2490 : 190;
+        for (unsigned part : {2, 3, 4, 9, 10, 11}) {
+            auto model = readGuest<uint16_t>(list + part*2);
+            assert(nm_nitro_file(ram, desc, model, dest));
+            const auto n = readGuest<uint8_t>(dest+1);
+            assert(n && 8 + 8*n + 3u*readGuest<uint8_t>(dest+2) == readGuest<uint32_t>(desc+8));
+            for (unsigned k = 8+8*n; k < readGuest<uint32_t>(desc+8); ++k)
+                assert(readGuest<uint8_t>(dest+k) < n);
+            int minX = 9999, minY = 9999, minZ = 9999, maxX = -9999, maxY = -9999, maxZ = -9999;
+            for (unsigned j = 0; j < n; ++j) {
+                auto at = [j](unsigned axis) {
+                    return 160*readGuest<int8_t>(dest+4+axis) + 10*readGuest<int8_t>(dest+8+8*j+axis);
+                };
+                minX=std::min(minX,at(0)); maxX=std::max(maxX,at(0));
+                minY=std::min(minY,at(1)); maxY=std::max(maxY,at(1));
+                minZ=std::min(minZ,root+at(2)); maxZ=std::max(maxZ,root+at(2));
+            }
+            if (part == 3 || part == 4) {
+                assert(minZ == portal && maxZ == portal && minY == 0 && maxY == 360);
+                assert(part == 3 ? minX == 50 : maxX == -50);
+            } else if (part == 9) {
+                assert(minX == -80 && maxX == 80 && minY == 260 && maxY == 420);
+                assert(minZ == portal - 10 && maxZ == minZ);
+            } else {
+                assert(minY == 0 && maxY == 0);
+                assert(minX == (part == 11 ? -500 : -150) && maxX == -minX);
+                if (part == 10) {
+                    assert(minZ == portal - 1960);
+                    assert(maxZ == portal - 470);
+                } else {
+                    assert(minZ == portal - 470 && maxZ == portal + 270);
+                }
+            }
+        }
+    }
+    assert(nm_nitro_lighting(ram, 0x101) == 0x101);
+    writeGuest<uint32_t>(0x80133b94, 1);
+    assert(nm_nitro_lighting(ram, 0x101) == 1);
+    assert(nm_nitro_lighting(ram, 0xa7b2) == 0xa0b2);
+    for (uint32_t i=0; i<5; ++i) assert(nm_nitro_emitter_height(0x80131dac + 8*i, 160) == 0);
+    assert(nm_nitro_emitter_height(0x80131dac + 40, 160) == 160);
+    assert(nm_nitro_emitter_height(0x80131dac, 90) == 90);
+    assert(nm_nitro_emitter_height(0x80131bc4, 220) == 220);
     active = false;
+    assert(nm_nitro_emitter_height(0x80131dac, 160) == 160);
+    assert(nm_nitro_lighting(ram, 0x101) == 0x101);
     for (uint32_t i=0x7000; i<=0x70ff; ++i) {
         assert(!nm_nitro_file(ram,desc,i,0));
         assert(!nm_nitro_file(ram,desc,i,dest));
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());
-    std::puts("Nitro venue, entrance, cache ownership and local playback checks passed.");
+    std::puts("Nitro venue, flat aisle, static signage and isolation checks passed.");
 }

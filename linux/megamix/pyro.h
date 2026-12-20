@@ -5,20 +5,23 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 
 // New host effect IDs use a 32-bit PY namespace. No ROM effect data, creator
 // presets, animation commands or N64 RAM slots are patched by the renderer.
 namespace megamix::pyro {
 inline constexpr uint32_t kKane = 0x50590001u;
 inline constexpr uint32_t kTazz = 0x50590002u;
+inline constexpr uint32_t kTazzExplosion = 0x50590003u;
 struct Effect {
     uint32_t id;
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 2> effects{{
+inline constexpr std::array<Effect, 3> effects{{
     {kKane, "Kane | fire columns", true},
-    {kTazz, "Tazz | amber fountains", false}
+    {kTazz, "Tazz | amber fountains", false},
+    {kTazzExplosion, "Tazz | stage explosion", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -27,31 +30,78 @@ inline constexpr const Effect *lookup(uint32_t id) {
     return nullptr;
 }
 
+inline bool stockOnly() {
+    static const bool stock = [] {
+        const char *value = std::getenv("NM_PYRO_STOCK");
+        return value && value[0] == '1';
+    }();
+    return stock;
+}
+
+// Extend the emission window for inspection, leaving the animation,
+// ignition, initial flash, velocities and sound on the game clock.
+inline bool extended() {
+    static const bool enabled = [] {
+        const char *value = std::getenv("NM_PYRO_EXTENDED");
+        return !stockOnly() && (!value || value[0] != '0');
+    }();
+    return enabled;
+}
+
+inline std::atomic<bool> walkLight{false};
+inline void setWalkLight(bool active) {
+    walkLight.store(active, std::memory_order_relaxed);
+}
+
 struct Cue {
     uint32_t id = 0;
     float seconds = 0;
     bool ring = false;
+    float explosionSeconds = -1.0f;
+    bool litWalk = false;
     constexpr unsigned rig() const {
-        return id == kKane ? (ring ? 3u : 1u) : (id == kTazz && !ring ? 2u : 0u);
+        return id == kKane ? (ring ? 3u : 1u) : ((id == kTazz || id == kTazzExplosion) && !ring ? 2u : 0u);
+    }
+    unsigned shaderRig() const {
+        return rig() | (id && extended() ? 8u : 0u) | (litWalk ? 16u : 0u);
     }
 };
 
-// A single word crosses from the game thread to RT64, including the rig, so
-// a cut cannot combine one wrestler's source positions with another's clock.
+// Publish the two independent clocks in the same atomic word as the rig.
+// The high bit of PY IDs is always clear. Each clock holds quarters of a
+// millisecond with a reserved inactive value. An empty cue is all zeroes.
 inline std::atomic<uint64_t> published{0};
-inline constexpr float lifetime = 4.2f;
-inline void setCue(uint32_t id, bool raw, float seconds, bool ringSpace = false) {
+inline constexpr float lifetime = 4.9f;
+inline constexpr float lastFountain = 10.f * 28.f / 30.f;
+inline constexpr uint16_t inactive = 0xffff;
+static_assert((lastFountain + lifetime) * 4000.0f < inactive - 1);
+inline uint16_t encode(float time, float lastIgnition = 0.f) {
+    const float end = lastIgnition + (extended() ? lifetime : 4.2f);
+    return time >= 0 && time < end ? uint16_t(time * 4000.f + 0.5f) : inactive;
+}
+inline float decode(uint16_t clock) {
+    return clock == inactive ? -1.f : float(clock) * 0.00025f;
+}
+inline void setCue(uint32_t id, bool raw, float seconds, bool ringSpace = false, float explosionSeconds = -1.f) {
     const Effect *effect = lookup(id);
     uint64_t next = 0;
-    if (raw && effect && (!ringSpace || effect->ring) && seconds >= 0 && seconds < lifetime) {
-        next = (uint64_t(id) << 32) | (uint64_t(ringSpace) << 31) | uint32_t(seconds * 1000000.0f);
+    if (raw && effect && (!ringSpace || effect->ring)) {
+        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, id == kTazz ? lastFountain : 0.f);
+        const uint16_t blast = id == kTazzExplosion ? encode(seconds) : id == kTazz ? encode(explosionSeconds) : inactive;
+        if (jets != inactive || blast != inactive) {
+            if (jets == inactive) id = kTazzExplosion;
+            next = (uint64_t(ringSpace) << 63) | (uint64_t(id) << 32) | (uint64_t(blast) << 16) | jets;
+        }
     }
     published.store(next, std::memory_order_relaxed);
 }
 
 inline Cue readCue() {
     const uint64_t v = published.load(std::memory_order_relaxed);
-    return {uint32_t(v >> 32), float(v & 0x7fffffffu) * 1e-6f, bool(v & 0x80000000u)};
+    Cue result{};
+    if (v) result = {uint32_t(v >> 32) & 0x7fffffffu, decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
+    result.litWalk = walkLight.load(std::memory_order_relaxed);
+    return result;
 }
 
 struct Frame {
@@ -72,9 +122,14 @@ struct Frame {
             chosen = UINT64_MAX;
         }
         draw = current;
-        const float delta = current.seconds - last.seconds;
-        if (last.rig() == current.rig() && delta > 0.0f && delta < 0.12f) {
-            draw.seconds = last.seconds + std::clamp(weight, 0.0f, 1.0f) * delta;
+        if (last.rig() == current.rig()) {
+            auto blend = [weight](float from, float to) {
+                const float delta = to - from;
+                return from >= 0 && delta > 0 && delta < 0.12f
+                    ? from + std::clamp(weight, 0.0f, 1.0f) * delta : to;
+            };
+            draw.seconds = blend(last.seconds, current.seconds);
+            draw.explosionSeconds = blend(last.explosionSeconds, current.explosionSeconds);
         }
         layer = workload;
         emitted = false;

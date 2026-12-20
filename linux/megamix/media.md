@@ -4,9 +4,9 @@ The game reads optional local files. It does not contact YouTube or bundle music
 
 | Wrestler | Movie name | Reference | Screen |
 | --- | --- | --- | --- |
-| Tazz | `tazz.mp4` | [XXgQaazs1ho](https://www.youtube.com/watch?v=XXgQaazs1ho) | Full screen during the video cue |
-| Kane | `kane.mp4` | [F5oqkXd_-ks](https://www.youtube.com/watch?v=F5oqkXd_-ks) | Full screen during the video cue |
-| DDP | `ddp.mp4` | [QxuVYgf5Trk](https://www.youtube.com/watch?v=QxuVYgf5Trk) | In-world display only, requires a compatible arena |
+| Tazz | `tazz.mp4` | [XXgQaazs1ho](https://www.youtube.com/watch?v=XXgQaazs1ho) | RAW Titantron throughout the entrance, plus the full-screen video cue |
+| Kane | `kane.mp4` | [F5oqkXd_-ks](https://www.youtube.com/watch?v=F5oqkXd_-ks) | RAW Titantron throughout the entrance, plus the full-screen video cue |
+| DDP | `ddp.mp4` | [QxuVYgf5Trk](https://www.youtube.com/watch?v=QxuVYgf5Trk) | Music only, including from previously installed movies |
 
 ## Using your own files
 
@@ -33,15 +33,17 @@ If you have permission to download the linked clips and current `yt-dlp` and `ff
 python3 media_import.py all --from-youtube
 ```
 
-The helper does not use browser cookies or login credentials. Source availability, network restrictions, codec support and the local downloader version can prevent an import. If that happens, use a local copy. A download is only installed after FFmpeg decodes video and audio from the beginning of the file. The helper stages each file in the destination directory and uses a hard link for the final, non-overwriting install.
+The helper does not use browser cookies or login credentials. Source availability, network restrictions, codec support and the local downloader version can prevent an import. If that happens, use a local copy. FFmpeg must successfully decode the first audio packet of a download and, for Tazz and Kane, the first video frame. The helper stages each file in the destination directory and uses a hard link for the final, non-overwriting install.
 
 ## How it works
 
 The host sends the active entrance name and video cue to `media::select`. Repeated selections preserve the clock. Ending the full-screen cue lets the walkout use the rest of the soundtrack. Selecting a different wrestler, skipping or ending the entrance discards the prior session.
 
-Two worker threads invoke FFmpeg with argument arrays and locally restricted inputs. They decode stereo PCM at 48 kHz and a 30 FPS RGBA image sequence into bounded queues. The audio callback resamples to the game device rate and supplies the presentation clock, allowing 30, 60 and 120 FPS output to share one timeline. Video retains its source aspect ratio inside a 1280×720 canvas for Tazz and Kane or a 640×360 canvas for an in-world display. Raising the game's framerate does not add motion to a low-rate source.
+Two worker threads invoke FFmpeg with argument arrays and locally restricted inputs. They decode stereo PCM at 48 kHz and a 30 FPS RGBA image sequence into bounded queues. The audio callback resamples to the game device rate and supplies the presentation clock, allowing 30, 60 and 120 FPS output to share one timeline. Video retains its source aspect ratio inside a 1280×720 canvas shared by both surfaces. DDP uses just the audio stream, so his movie never enters the video queue. Raising the game's framerate does not add motion to a low-rate source.
 
-The UI presentation hook uploads a texture once per changed full-screen image. The arena code consumes a separate immutable frame for DDP. The in-world result is limited by the receiving display's geometry and texture format. DDP never falls back to a full-screen overlay.
+The RAW arena and entrance close-up use different meshes, `057B` and `0AA7`. Their 64×64 CI4 tiles are identical, including palettes `081D` and `0E32`. Both map the square texture across a 2:1 screen. The upload worker fits each movie image to that physical shape while preserving the truss, crowd, lighting, occlusion and original UVs. The side displays and ring aprons retain their artwork.
+
+During a RAW entrance, `rt64_rdp_tmem.cpp.patch` recognizes the stock RT64 v5 tile key `f0e93246a3d6fbbe` before texture deduplication. `panel.h` assigns a distinct key per decoded image. A bounded queue holds the immutable frame until RT64 can upload the 640×640 replacement. The full-screen overlay reads the same clock and frame. If the clip ends, playback stops or the arena changes, the normal key is used immediately. Guest memory and the original texture stay intact. Static texture packs can replace the resting logo. Their filename and legacy-hash lookups are skipped for live movie frames, and a texture dump still records just the original tile. An arena mod that changes the physical screen or its TMEM data can prevent this match. Set `NM_MEDIA_LOG=1` to see RAW Titantron uploads.
 
 On USA Rev 1, the game's volume setter at `0x80027884` matches a voice's handle at offset `0x44` before updating volume at `0x9E`. The generated-code hook at `0x800288BC` filters the corresponding music handles only when replacement audio is ready. It leaves RDRAM, the underlying track IDs, crowd and effect voices alone. Existing conversion mods with a separate external music player may have their own independent audio.
 
@@ -49,5 +51,6 @@ On USA Rev 1, the game's volume setter at `0x80027884` matches a voice's handle 
 
 - Try an entrance before installing any clips, then try a local movie with its own audio. Check the cut back to the walk and listen for duplicate music.
 - Compare the same clip at 60 and 120 FPS. Check aspect ratio, pause and resume, volume adjustment and a fast skip into the next entrance.
-- With DDP, check that the camera still shows the arena throughout the walk. The video should appear only on a supported arena display.
+- On RAW, watch the large centre panel during the arena shot and after the zoom. Look for a continuous movie timeline across cuts, both with and without RT. Skip the entrance and check that the RAW logo returns.
+- With DDP, check for the theme and normal game crowd. Nitro has no entrance video. Check that the stage and full screen stay free of footage even with an old `ddp.mp4` installed. A separate `ddp.flac` or `ddp.wav` overrides audio embedded in that movie.
 - For source builds, run `sh linux/megamix/media_test.sh` to generate disposable test patterns and exercise the decoder without a ROM or GPU.

@@ -1,0 +1,31 @@
+--- a/rt64/src/hle/rt64_present_queue.cpp
++++ b/rt64/src/hle/rt64_present_queue.cpp
+@@ -15,4 +15,5 @@
+ #include "render/rt64_wcw_device_lost.h"
+ #include "rhi/rt64_render_hooks.h"
++#include "megamix/entrance_frame.h"
+
+ #include "rt64_workload_queue.h"
+@@ -1346,4 +1347,5 @@
+         int processCursor = -1;
+         bool skipPresent = false;
++        uint32_t previousVI = 0;
+         uint32_t displayTimingRate = UINT32_MAX;
+         const bool displayTiming = ext.device->getCapabilities().displayTiming;
+@@ -1458,9 +1460,15 @@
+                 static bool wcwPresentedBefore = false;
+                 static bool wcwKeptLast = false;
++                // Keep the last complete image for one repeated VI during
++                // a layered entrance. Always advance the queue normally.
++                const uint32_t address = present.screenVI.fbAddress();
++                const bool backdrop = !viewRDRAM && !present.paused && !needsResize && !present.debuggerFramebuffer.view &&
++                    megamix::layers::repeatedBackdrop(present.workloadId, address, previousVI);
+                 const bool wcwKeep = !skipPresent && present.screenVI.visible() &&
+-                    WcwLogic::keepPreviousImage(wcwBufferTrailingClear(present.screenVI.fbAddress()), wcwPresentedBefore, wcwKeptLast, !present.fbOperations.empty());
++                    WcwLogic::keepPreviousImage(backdrop || wcwBufferTrailingClear(address), wcwPresentedBefore, wcwKeptLast, !present.fbOperations.empty());
+                 wcwKeptLast = wcwKeep;
+                 skipPresent = skipPresent || wcwKeep;
++                if (!skipPresent) previousVI = present.screenVI.visible() ? address : 0;
+
+                 wcwPresentedBefore = wcwPresentedBefore || !skipPresent;
+                 if (skipPresent) {

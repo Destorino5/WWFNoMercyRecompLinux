@@ -16,11 +16,11 @@ namespace nomercy {
         }
     };
 
-    // Apply changes on a match tick boundary. The graphics thread must read
+    // Apply changes on a game tick boundary. The graphics thread must read
     // the cadence of the game draw, even during a pause, cut or skipped draw.
     inline std::atomic<bool> smoothRequested{false};
-    inline std::atomic<bool> smoothMatch{false};
+    inline std::atomic<bool> smoothScene{false};
     inline std::atomic<bool> matchActive{false};
-    // Written by the match thread, sampled by the graphics scheduler and VI.
+    // Written by the game thread, sampled by the graphics scheduler and VI.
     inline std::atomic<bool> singleRetrace{false};
 }

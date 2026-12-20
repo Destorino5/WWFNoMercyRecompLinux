@@ -29,7 +29,6 @@ public:
     // presentation. Release on the next call, never in the draw that used it.
     bool prepare(Rml::RenderInterface& renderer) {
         auto image = frame();
-        if (image && !image->fullscreen) image.reset();
         if (image == shown) return texture != 0;
         if (texture) renderer.ReleaseTexture(texture);
         texture = 0;

@@ -23,6 +23,3 @@ bool importDonor(const std::filesystem::path& profile, const std::filesystem::pa
 bool parse(std::string_view input, Card& out);
 void finishEntrance();
 }
-
-extern "C" void nm_megamix_entrance(uint8_t* rdram, unsigned playerZeroBased,
-    unsigned wrestlerID, unsigned phase, unsigned tickInPhase, unsigned venue);

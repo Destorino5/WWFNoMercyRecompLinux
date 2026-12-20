@@ -16,9 +16,9 @@
 -        else {
 -            workload.viOriginalRate = viHistory.logicalRateFromFactors();
 -        }
-+        // No Mercy draws at 30 outside the Smooth match loop. Tag the
++        // No Mercy draws at 30 outside Smooth scenes. Tag the
 +        // submission now so VI estimates and later scene changes cannot turn
 +        // a 60-to-120 pair into a 30-to-120 group or vice versa.
-+        workload.viOriginalRate = nomercy::smoothMatch.load() ? 60 : 30;
++        workload.viOriginalRate = nomercy::smoothScene.load() ? 60 : 30;
 
          if (viHistory.top().vi.visible()) {

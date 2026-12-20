@@ -3,8 +3,6 @@
 // Give the extension its own arrays and cache keys. The game ROM, ordinary
 // file table, RAW and save data remain unmodified.
 #include "nitro.h"
-#include "media.h"
-#include "panel.h"
 #include "registry.h"
 #include "revenge_files.h"
 
@@ -23,8 +21,8 @@ using Files = std::array<Blob, 256>;
 constexpr uint32_t heap = 0x807a0000;
 constexpr uint16_t first = 0x7000;
 constexpr uint16_t vfile(unsigned revengeId) { return first + (revengeId - 0x2e0); }
-constexpr uint16_t ramp = 0x70e0, fascia = 0x70e2, ringside = 0x70e4;
-constexpr uint16_t rail = 0x70e6, screen = 0x70e8;
+constexpr uint16_t aisle = 0x70e0, wings = 0x70e2, ringside = 0x70e4;
+constexpr uint16_t rail = 0x70e6;
 constexpr uint16_t pose = 0x70a0;
 constexpr uint16_t badge = 0x70c0;
 constexpr uint16_t pad = 0x70f0, post = 0x70f2, postLink = 0x70f4;
@@ -66,7 +64,7 @@ constexpr Part stage[] = {
     {vfile(0x362), vfile(0x36d)}, {vfile(0x363), vfile(0x36f)},
     {vfile(0x364), vfile(0x36f)}, {vfile(0x367), vfile(0x373)},
     {vfile(0x368), vfile(0x375)}, {vfile(0x360), logo},
-    {ramp, vfile(0x315)}, {fascia, vfile(0x30b)}, {0x581, rail}
+    {aisle, vfile(0x315)}, {wings, vfile(0x315)}, {0x581, rail}
 };
 // The native skirts have two half panels per side. Revenge has one full panel.
 // Keep all eight object slots for the native unload path, using Revenge's
@@ -106,7 +104,7 @@ Blob resize(const Blob& tex, unsigned w, unsigned h) {
     return b;
 }
 
-Blob convertModel(std::span<const uint8_t> rom, unsigned id, bool raise) {
+Blob convertModel(std::span<const uint8_t> rom, unsigned id, bool stagePart) {
     auto b = megamix::revenge::file(rom, id);
     if (b.size() < 8 || b[0] != 9 || b[1] > 32 || b[2] > 32 ||
         b.size() != size_t(8 + 8*b[1] + 3*b[2]))
@@ -122,46 +120,48 @@ Blob convertModel(std::span<const uint8_t> rom, unsigned id, bool raise) {
             auto& c = b[8 + j * 8 + k];
             c = std::min(255, c * 255 / 73);
         }
-    if (raise) {
-        // Stage root is at z=1500. Put the portal at z=2490 and raise all
-        // decorations by 160 units to meet No Mercy's walkable entrance.
-        ++b[5];
-        if (id != 0x314)
-            for (unsigned j = 0; j < b[1]; ++j) b[8 + j * 8 + 2] -= 28;
-    }
+    // No Mercy positions the stage at z=1500. Move the scenery 280 units
+    // closer to the ring, keeping the donor's original height and width.
+    if (stagePart && id != 0x314)
+        for (unsigned j = 0; j < b[1]; ++j) b[8 + j * 8 + 2] -= 28;
     return b;
 }
 
-// The donor's ramp is flat. Split its floor into panels that meet the US 1.1
-// aisle and follow the guest's unchanged collision height, then widen the deck.
+// Tile the donor floor without stretching one texture across the entire
+// aisle. The far edges of adjacent tiles share the same UVs. Coordinates
+// here are in the mesh's signed ten-unit grid, relative to its origin.
+void tile(Blob& mesh, const Blob& floor, int left, int right, int front, int rear,
+          bool reverse = false, uint8_t shade = 255) {
+    // AKI meshes store all vertices first, followed by the full index list.
+    const unsigned base = mesh[1];
+    for (int j = 0; j < 4; ++j) {
+        auto p = floor.data() + 8 + j*8;
+        mesh.insert(mesh.begin()+8+(base+j)*8, {uint8_t(int8_t(p[0]) < 0 ? left : right), 0,
+            uint8_t(int8_t(p[2]) < 0 ? front : rear), uint8_t(reverse ? 63-p[3] : p[3]),
+            p[4], shade, shade, shade});
+    }
+    for (unsigned j = 40; j < 46; ++j) mesh.push_back(base + floor[j]);
+    mesh[1] += 4;
+    mesh[2] += 2;
+}
+
 void fitFloor(Files& target) {
-    auto& platform = file(target, vfile(0x314));
-    if (platform.size() != 46) throw std::runtime_error("Unsupported Nitro floor");
-    for (int v = 0; v < 4; ++v) {
-        auto p = platform.data() + 8 + 8*v;
-        p[0] = int8_t(p[0]) < 0 ? -83 : 83;
-        p[2] = int8_t(p[2]) < 0 ? 1 : 60;
-    }
-    // Two vertices per station. Use the same UV direction as the donor mesh.
-    Blob slope = {9,10,8,0,0,0,0,0};
-    for (auto [z, y] : std::array<std::pair<int,int>, 5>{{{-97,0},{2,0}, {28,5}, {55,11}, {81,16}}}) {
-        uint8_t shade = z < 0 ? 120 : 255;
-        for (int x : {-11,11})
-            slope.insert(slope.end(), {uint8_t(x), uint8_t(y), uint8_t(z),
-                uint8_t(z<0 ? 0 : (81-z)*63/79), uint8_t(x<0 ? 31 : 0), shade,shade,shade});
-    }
-    for (uint8_t j : {0,2,4,6})
-        for (int v : {j+2,j+3,j+1,j+1,j+0,j+2}) slope.push_back(v);
-    file(target, ramp) = std::move(slope);
-    Blob apron = {9,8,4,0,0,0,5,0};
-    for (int side : {0,1}) {
-        const int x = side ? 83 : -11;
-        for (auto [u,v] : std::array<std::pair<int,int>,4>{{{0,31},{63,31},{63,0},{0,0}}})
-            apron.insert(apron.end(), {uint8_t(u ? x-72 : x),uint8_t(v ? 0 : 16),1,
-                uint8_t(u),uint8_t(v),185,185,185});
-    }
-    apron.insert(apron.end(), {0,1,2,2,3,0,4,5,6,6,7,4});
-    file(target, fascia) = std::move(apron);
+    auto& deck = file(target, vfile(0x314));
+    if (deck.size() != 46 || deck[1] != 4 || deck[2] != 2 || deck[5] || deck[6] != 5)
+        throw std::runtime_error("Unsupported Nitro floor");
+    // World z=530 at ringside, z=2020 at the end of rail 581, z=2760
+    // behind the towers. The aisle width matches the rails at x=+/-150.
+    Blob path = {9,0,0,0,0,0,0,0};
+    tile(path, deck, -15, 15, -97, -22);
+    tile(path, deck, -15, 15, -22, 52, true);
+    file(target, aisle) = std::move(path);
+    Blob sides = {9,0,0,0,0,0,5,0};
+    tile(sides, deck, -50, -15, -28, 46, false, 112);
+    tile(sides, deck,  15,  50, -28, 46, false, 112);
+    file(target, wings) = std::move(sides);
+    Blob centre = {9,0,0,0,0,0,5,0};
+    tile(centre, deck, -15, 15, -28, 46);
+    deck = std::move(centre);
 }
 
 // Revenge rotates one quarter-floor model for each side. No Mercy uses two
@@ -193,40 +193,15 @@ void fitRingside(Files& target, const Blob& quarter) {
     }
 }
 
-// The close-up pose uses a different local space, origin, aisle width and
-// display list from the arena-wide shot. Reuse the imported set in that
-// space too. The separately loaded foreground arch is not part of Nitro.
+// Keep the donor's proportions, including the square Nitro sign. The
+// entrance overlay uses a different origin and no foreground arch or rails.
+// Shift the whole set together by 800, putting the portal at local z=190.
+constexpr unsigned poseParts = std::size(stage) - 1; // omit the arena guardrails
 void fitEntrance(Files& target) {
-    for (unsigned i=0; i<10; ++i) {
-        auto& model = file(target,pose+i);
-        model = file(target,stage[i].model);
-        --model[5];
+    for (unsigned i = 0; i < poseParts; ++i) {
+        auto& model = file(target, pose+i);
+        model = file(target, stage[i].model);
         model[6] -= 5;
-        if (i == 2) {
-            for (int j=0; j<4; ++j) {
-                auto& z = model[10 + j*8];
-                z = int8_t(z) == 1 ? -54 : 37;
-            }
-        } else if (i == 9) {
-            model[5] = 1;
-            for (int j=0; j<4; ++j) {
-                auto p = model.data() + 8 + j*8;
-                p[0] = int8_t(p[0]) < 0 ? -10 : 10;
-                p[1] = int8_t(p[1]) < 0 ? -2 : 18;
-            }
-        } else {
-            model[4] *= 2;
-            for (unsigned j=0; j<model[1]; ++j) model[8 + 8*j] *= 2;
-        }
-    }
-    auto& slope = file(target,pose+10);
-    slope = file(target,vfile(0x314));
-    slope[5] = slope[6] = 0;
-    for (int j=0; j<4; ++j) {
-        auto p = slope.data() + 8 + j*8;
-        p[0] = int8_t(p[0]) < 0 ? -21 : 21;
-        p[1] = int8_t(p[2]) == 1 ? -20 : 0;
-        p[2] = int8_t(p[2]) == 1 ? -104 : -54;
     }
 }
 
@@ -269,9 +244,6 @@ void load(Files& target, std::span<const uint8_t> rom) {
     adapt(postLink, 0x2f1, 64, 64);
     adapt(pad, 0x379, 64, 32);
     adapt(rail, 0x30b, 128, 32);
-    // The entrance screen needs a private cache key. Its animated version
-    // must never replace a logo on stationary overhead signs.
-    adapt(screen, 0x36b, 64, 64);
     // No Mercy's nameplate accepts a 64 x 64 AKI TEX wrapper, with the
     // palette immediately preceding the 4-bit image.
     auto& brand = file(target,badge);
@@ -291,109 +263,11 @@ void load(Files& target, std::span<const uint8_t> rom) {
     std::copy_n(rom.begin() + 0x37924, rope.size(), rope.begin());
 }
 
-// The original logo is a square, 64 x 64 CI4 image. The display list loads
-// exactly 2048 bytes into TMEM, plus a separate 16-colour palette. Staying
-// inside those bounds preserves the stage's original occlusion and UVs.
-using Colour = std::array<int,3>;
-struct ScreenImage {
-    std::array<uint8_t,2048> pixels{};
-    std::array<uint8_t,32> palette{};
-};
-using Movie = std::shared_ptr<const megamix::media::Frame>;
-Movie lastFrame;
-uint32_t lastTexture;
-ScreenImage encode(const megamix::media::Frame& frame) {
-    constexpr int w = 64, h = 36, count = w*h;
-    using Image = std::array<Colour,count>;
-    Image samples{};
-    for (int y=0; y<frame.height; ++y) {
-        auto p = frame.rgba.data() + y * frame.width * 4;
-        for (int x=0; x<frame.width; ++x, p+=4) {
-            auto& c = samples[(y/10)*w+x/10];
-            for (int k=0; k<3; ++k) c[k] += p[k];
-        }
-    }
-    for (auto& colour : samples)
-        for (int& v : colour) v = (v*31 + 12750) / 25500;
-
-    // Median cut in the panel's native RGB555 colour space. Split on the
-    // widest channel. Reserve entry zero for opaque black letterboxing.
-    Image sorted = samples;
-    std::array<Colour,16> colours{};
-    auto quantize = [&](auto&& self, Image::iterator begin, Image::iterator end,
-                        int start, int entries) -> void {
-        if (entries == 1) {
-            for (auto p = begin; p != end; ++p)
-                for (int k=0; k<3; ++k) colours[start][k] += (*p)[k];
-            int n = int(end - begin);
-            for (auto& v : colours[start]) v = (v + n/2) / n;
-            return;
-        }
-        int axis=0, span=-1;
-        for (int k=0; k<3; ++k) {
-            auto [lo,hi] = std::minmax_element(begin,end,
-                [k](const auto& a,const auto& b){return a[k]<b[k];});
-            if ((*hi)[k] - (*lo)[k] > span) {
-                span = (*hi)[k] - (*lo)[k];
-                axis = k;
-            }
-        }
-        auto split = begin + (end - begin) * (entries / 2) / entries;
-        std::nth_element(begin,split,end,
-            [axis](const auto& a,const auto& b){return a[axis]<b[axis];});
-        self(self, begin, split, start, entries/2);
-        self(self, split, end, start + entries/2, entries - entries/2);
-    };
-    quantize(quantize, sorted.begin(), sorted.end(), 1, 15);
-    ScreenImage image;
-    for (int i=0; i<16; ++i) {
-        auto [r,g,b] = colours[i];
-        int value = (r<<11) | (g<<6) | (b<<1) | 1;
-        image.palette[2*i] = value >> 8;
-        image.palette[2*i+1] = value & 255;
-    }
-    for (int i=0; i<count; ++i) {
-        int closest = 0, error = 3*32*32;
-        for (int j=0; j<16; ++j) {
-            int distance = 0;
-            for (int k=0; k<3; ++k) {
-                int d = samples[i][k] - colours[j][k];
-                distance += d*d;
-            }
-            if (distance < error) {
-                error = distance;
-                closest = j;
-            }
-        }
-        image.pixels[14*w/2 + i/2] |= closest << (i%2 ? 0 : 4);
-    }
-    return image;
-}
-
-// Revalidate the native cache and the stage object together before every
-// upload. The guest frees and reuses these addresses between venues.
-bool livePanel(uint8_t* ram, uint32_t texture, uint32_t palette) {
-    if (!valid(texture,2056) || !valid(palette,32) ||
-        ((texture | palette) & 7) || word(ram,texture) != 0x3f3f0010) return false;
-    bool tex = false, pal = false;
-    uint32_t node = word(ram,0x80047eb4);
-    for (int i=0; node && i<1024; ++i, node=word(ram,node)) {
-        if (!valid(node,12) || (node & 3)) return false;
-        if (!half(ram,node+10)) continue;
-        auto id = half(ram,node+8);
-        auto ptr = word(ram,node+4);
-        tex |= id == screen+1 && ptr == texture;
-        pal |= id == screen && ptr == palette;
-        if (tex && pal) return true;
-    }
-    return false;
-}
 } // namespace
 
 namespace megamix {
 bool initNitro(std::span<const uint8_t> rom) {
     ready = false;
-    lastFrame.reset();
     tracing = std::getenv("NM_NITRO_LOG") != nullptr;
     try {
         Files next;
@@ -431,7 +305,7 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
         const auto base = heap + slot*0x200;
         for (unsigned i = 0; i < count; ++i) {
             putHalf(ram, base + 2*i, parts[i].model);
-            putHalf(ram, base + 0x100 + 2*i, slot == 0 && parts[i].palette == logo ? screen : parts[i].palette);
+            putHalf(ram, base + 0x100 + 2*i, parts[i].palette);
         }
         return base;
     };
@@ -439,8 +313,8 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
         std::array<Part,73> closeup;
         closeup.fill({vfile(0x2f4),0});
         if (models == 0x800508a0 && palettes == 0x80050934 && count == 73) {
-            for (unsigned i=0; i<11; ++i)
-                closeup[i] = {uint16_t(pose+i), i == 9 ? screen : stage[i].palette};
+            for (unsigned i=0; i<poseParts; ++i)
+                closeup[i] = {uint16_t(pose+i), stage[i].palette};
             return custom(6,closeup);
         }
         if ((models == 0x800509c8 && palettes == 0x800509e4 && count == 13) ||
@@ -507,44 +381,19 @@ extern "C" uint32_t nm_nitro_badge(uint8_t* ram, uint32_t row, uint32_t original
     copy(ram,address,file(files,badge));
     return address;
 }
-extern "C" void nm_nitro_frame(uint8_t* ram) {
-    if (!ready) return;
-    Movie movie;
-    if (megamix::isNitro())
-        movie = megamix::media::frame();
-    if (movie && (movie->fullscreen || movie->width != 640 || movie->height != 360 ||
-                  movie->rgba.size() != 640*360*4)) movie.reset();
-    if (!lastFrame && !movie) return;
-    uint32_t texture = 0, palette = 0;
-    for (auto [list, objects] : std::array<std::array<uint32_t,2>,2>{{
-            {0x8007d88c,0x8007d890}, {0x8007b898,0x8007b8a0}}}) {
-        if (!word(ram,list)) continue;
-        auto panel = objects + 9*0x34;
-        auto tex = word(ram,panel+0x20), pal = word(ram,panel+0x24);
-        if (livePanel(ram,tex,pal)) {
-            texture = tex;
-            palette = pal;
-            break;
-        }
-    }
-    if (!texture) {
-        megamix::panel::clear();
-        lastFrame.reset();
-        return;
-    }
-    if (movie == lastFrame && texture == lastTexture) return;
-    if (movie) {
-        const auto image = encode(*movie);
-        megamix::panel::publish(image.pixels, image.palette, movie);
-        copy(ram, texture+8, image.pixels);
-        copy(ram, palette, image.palette);
-    } else {
-        megamix::panel::clear();
-        copy(ram, texture, file(files,screen+1));
-        copy(ram, palette, file(files,screen));
-    }
-    if (tracing && bool(lastFrame) != bool(movie))
-        std::fprintf(stderr,"[Nitro] stage panel %s %08x\n",movie ? "playing" : "restored",texture);
-    lastFrame = std::move(movie);
-    lastTexture = texture;
+extern "C" uint32_t nm_nitro_lighting(const uint8_t* ram, uint32_t profile) {
+    // The template contributes a blue pulse (0x0100). Use No Mercy's
+    // neutral preset at the entrance lighting lookup only. The original
+    // transition and fade logic still owns the three light channels.
+    if (!ready || !megamix::isNitro()) return profile;
+    const auto player = word(ram,0x80133b94);
+    return player < 4 && megamix::isDdp(player) ? profile & ~0xf00u : profile;
+}
+extern "C" uint32_t nm_nitro_emitter_height(uint32_t row, uint32_t y) {
+    // The first five RAW group-20 emitters are on the raised deck at
+    // z=2350. Their effects remain stock, but the deck is at y=0 on Nitro.
+    constexpr uint32_t start = 0x80131dac;
+    if (!ready || !megamix::isNitro() || row-start >= 5*8 || (row-start)%8 || y != 160)
+        return y;
+    return 0;
 }

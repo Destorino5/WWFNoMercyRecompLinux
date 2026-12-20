@@ -1,0 +1,18 @@
+#pragma once
+
+#include "recomp.h"
+
+#ifdef __cplusplus
+namespace megamix::cue {
+void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect, bool rawArena,
+            unsigned phase, unsigned tick);
+void clear();
+}
+
+extern "C" {
+#endif
+void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx);
+int nm_cue_replaces_sprite(unsigned type);
+#ifdef __cplusplus
+}
+#endif

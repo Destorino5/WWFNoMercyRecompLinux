@@ -1,0 +1,23 @@
+--- a/rt64/src/hle/rt64_rdp_tmem.cpp
++++ b/rt64/src/hle/rt64_rdp_tmem.cpp
+@@ -18,4 +18,5 @@
+ #include "common/rt64_wcw_logic.h"
+ #include "common/rt64_wcw_texdump.h"
++#include "megamix/panel.h"
+ #include "common/rt64_texture_names.h"
+
+@@ -211,4 +212,5 @@
+         if (wcwHashLog) wcwT0 = std::chrono::steady_clock::now();
+-        uint64_t hash = TMEMHasher::hash(TMEM, loadTile, width, height, tlut, TMEMHasher::CurrentHashVersion);
++        const uint64_t sourceHash = TMEMHasher::hash(TMEM, loadTile, width, height, tlut, TMEMHasher::CurrentHashVersion);
++        const uint64_t hash = megamix::panel::cacheKey(sourceHash);
+         if (wcwHashLog) {
+             static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+@@ -262,6 +264,6 @@
+         // Dump memory contents into a file if the process is active.
+         if (!state->dumpingTexturesDirectory.empty()) {
+-            dumpTexture(hash, state, loadTile, width, height, tlut);
++            dumpTexture(sourceHash, state, loadTile, width, height, tlut);
+         }
+
+         return hash;

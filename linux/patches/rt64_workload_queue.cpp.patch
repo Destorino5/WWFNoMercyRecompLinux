@@ -1,5 +1,11 @@
 --- a/rt64/src/hle/rt64_workload_queue.cpp
 +++ b/rt64/src/hle/rt64_workload_queue.cpp
+@@ -12,4 +12,5 @@
+ #include "common/rt64_wcw_perf.h"
+ #include "render/rt64_wcw_device_lost.h"
++#include "megamix/entrance_frame.h"
+
+ #include "rt64_present_queue.h"
 @@ -384,12 +384,14 @@
          }
 
@@ -56,11 +62,14 @@
 +                const bool smoothPair = generateInterpolatedFrames && workload.viOriginalRate == 60 && displayFrames == 2;
                  uint32_t framesRendered = 0;
                  int64_t renderTimeTotalMicro = 0;
-@@ -1815,5 +1829,5 @@
+@@ -1815,5 +1829,8 @@
 
                      // After one frame is rendered, we indicate the workload has been processed so the present thread can start presenting frames as soon as it can.
 -                    if (frame == 0) {
 +                    if (frame == 0 && !smoothPair) {
++                        megamix::layers::rendered(workload.workloadId, thisWorkloadColorAddress,
++                            workload.viOriginalRate == 30 && workloadConfig.targetRate == 0 && !workload.paused &&
++                            !immediateRepeat && knownComposite);
                          threadAdvanceWorkloadId(workload.workloadId);
                      }
 @@ -1862,4 +1876,17 @@

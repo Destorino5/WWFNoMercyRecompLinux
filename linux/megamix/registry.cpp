@@ -1,4 +1,7 @@
 #include "registry.h"
+#include "native60.h"
+#include "walk.h"
+#include "cue.h"
 #include "media.h"
 #include "nitro.h"
 #include "pyro.h"
@@ -123,8 +126,10 @@ bool drawDdp(unsigned actor) { return entrant<4 ? actor==0 && isDdp(entrant) : i
 
 void finishEntrance() {
     if (entrant!=4) {
+        nm_entrance_phase(0);
         media::select("",false);
-        pyro::setCue(0,false,0);
+        pyro::setWalkLight(false);
+        cue::clear();
     }
     entrant=4;
 }
@@ -192,21 +197,24 @@ extern "C" uint32_t nm_megamix_entrance_name(uint32_t original, int abbreviated)
     return 0x80097fe0u + 0x114u * entrant + (abbreviated ? 0xf1 : 0xdc);
 }
 
-extern "C" void nm_megamix_entrance(uint8_t*, unsigned player, unsigned id, unsigned phase, unsigned tick, unsigned venue) {
+extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, unsigned phase,
+                                      unsigned tick, unsigned venue, const recomp_context* ctx) {
     using namespace megamix;
     if (!phase || player>=4) { finishEntrance(); return; }
     entrant=player;
     const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz, ddp=who==Wrestler::Ddp;
+    const bool rawArena = venue==0 && !isNitro();
+    pyro::setWalkLight(rawArena && (phase==6 || phase==7));
     if (!tick) {
+        // Only the solo overlay reuses the first match actor's joint layout.
+        const bool solo = active && (rawArena || isNitro()) && !get<uint32_t>(ram,0x106370);
+        nm_entrance_phase(solo ? phase : 0);
         const char* clip = kane ? "kane" : tazz ? "tazz" : ddp ? "ddp" : "";
-        media::select(clip,!ddp && phase==4);
+        media::select(clip,!ddp && phase==4 && !isNitro(),rawArena && (kane || tazz));
         std::fprintf(stderr,"[megamix] Entrance P%u id=%08x phase=%u venue=%08x clip=%s\n",
                      player+1,unsigned(who),phase,isNitro()?unsigned(Venue::Nitro):venue,clip);
     }
-    const bool rawArena = venue==0 && !isNitro();
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz : 0;
-    if (phase==5) pyro::setCue(effect,rawArena,(float(tick)-5.f)/30.f);
-    else if (phase==7 && kane) pyro::setCue(effect,rawArena,(float(tick)-228.f)/30.f,true);
-    else pyro::setCue(0,false,0);
+    cue::update(ram,ctx,effect,rawArena,phase,tick);
 }

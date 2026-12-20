@@ -1,6 +1,6 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 1** · [Setup and testing checklist](../docs/megamix-test-1.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 2** · [Setup and testing checklist](../docs/megamix-test-2.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
 
 Choose **RAW / Tazz vs Kane** or **Nitro / DDP vs Kane** for the experimental exhibitions. Nitro asks for your WCW/nWo Revenge USA image once. Use **Start Game** for ordinary play. Music and FMV use optional local files. The checklist covers installation and the limits of the DDP conversion.
 
@@ -37,7 +37,7 @@ Extract the archive into a separate directory and open **Settings → Graphics**
 
 **Smooth** calculates a halfway pose using joint angles, hip positions and camera motion. The game solves the skeleton and submits a second display list. This keeps body parts together better during complex moves than interpolating only in the renderer. All modes preserve the original 30 Hz controls, AI, collisions and match clock. Smooth can add up to one 60 Hz frame of visual delay.
 
-**Interpolation** controls the additional RT64 frames above the chosen base rate. Outside matches, Smooth continues to use RT64 to reach 60 or 120 FPS for 3D menus and entrances. Prerecorded clips, some effects and 2D animations keep their original timing. Pauses, camera cuts and late frames can reduce the number of intermediate frames. A GPU under sustained load can still slow the game.
+**Interpolation** controls the additional RT64 frames above the chosen base rate. Smooth also samples the wrestler and camera during the stage, aisle and ring sections of Megamix solo entrances. The opening shot, 3D menus and stock entrances still use RT64 to reach 60 or 120 FPS. Prerecorded clips, some effects and 2D animations keep their original timing. Pauses, camera cuts and late frames can reduce the number of intermediate frames. A GPU under sustained load can still slow the game.
 
 **Saved settings.** The Authentic preset uses 30 with interpolation off. Enhanced, Enhanced RT and Max use Smooth with interpolation off. Selecting 2X changes the preset to Custom. Old 120 FPS profiles open as 60 + 2X. With the legacy `--native-60` switch, old profiles open as 60 + Off. Once you apply the two controls, their saved values take priority. You can remove the switch from Steam. Both builds share settings, saves and mods by default. Set `APP_FOLDER_PATH` to a new directory for a separate profile.
 

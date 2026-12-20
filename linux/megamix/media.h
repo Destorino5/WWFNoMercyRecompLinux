@@ -11,7 +11,6 @@ namespace megamix::media {
 struct Frame {
     int width, height;
     std::uint64_t index;
-    bool fullscreen;
     std::vector<std::uint8_t> rgba;
 };
 
@@ -19,9 +18,9 @@ struct Frame {
 void init(const std::filesystem::path& directory);
 void shutdown();
 
-// An empty name stops playback. Changing just the fullscreen flag lets the
-// entrance music continue through the cut from the video to the walkout.
-void select(std::string_view name, bool fullscreen);
+// An empty name stops playback. Changing surfaces preserves the clock so
+// the stage video and music continue through the cut back to the walkout.
+void select(std::string_view name, bool fullscreen, bool titantron = false);
 
 // Stereo, interleaved, native-endian s16. The game's contribution has already
 // passed through its volume slider. Apply the same slider to the new audio.
@@ -29,6 +28,7 @@ void mix(std::int16_t* samples, std::size_t count, std::uint32_t rate,
          float volume, std::uint32_t queued_frames);
 
 // Safe on either presentation or game thread. The pointed-to pixels never
-// change. DDP's video is exclusively for the in-world display.
-std::shared_ptr<const Frame> frame();
+// change. Both surfaces use the same picture at the same audio time.
+enum class Surface { Fullscreen, Titantron };
+std::shared_ptr<const Frame> frame(Surface surface = Surface::Fullscreen);
 } // namespace megamix::media

@@ -87,7 +87,8 @@ def install(folder, name, local):
             source = fetch(name, stage)
         if not source.stat().st_size:
             raise ValueError("The selected file is empty.")
-        verify(source, audio_only, not local)
+        # DDP uses only a soundtrack, even from an existing movie container.
+        verify(source, audio_only or name == "ddp", not local)
         dest = folder / (name + source.suffix)
         # Staging on the same filesystem makes the final link atomic. An
         # existing destination always wins, even during simultaneous imports.

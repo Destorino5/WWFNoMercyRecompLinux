@@ -30,10 +30,21 @@ HOOKS = {
     }""",
     '80021B10': """    extern void nm_nitro_ropes(uint8_t*, uint32_t, uint32_t);
     nm_nitro_ropes(rdram, (uint32_t)ctx->r4, (uint32_t)ctx->r5);""",
-    '80003050': """    extern void nm_nitro_frame(uint8_t*);
-    nm_nitro_frame(rdram);""",
+    '8011D05C_ovl_b': """    extern uint32_t nm_nitro_emitter_height(uint32_t, uint32_t);
+    ctx->r2 = nm_nitro_emitter_height((uint32_t)ctx->r21, (uint32_t)ctx->r2);""",
+    '80109418': """    extern uint32_t nm_nitro_lighting(const uint8_t*, uint32_t);
+    ctx->r2 = S32(nm_nitro_lighting(rdram, (uint32_t)ctx->r2));""",
     '80108038': """    extern uint32_t nm_nitro_badge(uint8_t*, uint32_t, uint32_t);
     ctx->r2 = S32(nm_nitro_badge(rdram, (uint32_t)ctx->r17, (uint32_t)ctx->r2));""",
+}
+
+
+# Adjust a temporary value after one specific lookup. Never edit shared
+# event artwork, wrestler profiles or emitter tables.
+AFTER = {
+    '80108038': ('80108158: jal', b'    func_800DF3BC(rdram, ctx);'),
+    '80109418': ('80109450: jal', b'    func_8000AB64(rdram, ctx);'),
+    '8011D05C_ovl_b': ('8011D1C8: lhu', b'    ctx->r2 = MEM_HU(ctx->r20, -0X4);'),
 }
 
 
@@ -51,18 +62,18 @@ def install(folder: Path):
                 raise ValueError(f'Duplicate Nitro hook target {address}')
             seen.add(address)
             fn = data.split(target, 1)[1].split(b'\nRECOMP_FUNC ', 1)[0]
-            if f'// 0x{address}:'.encode() not in fn:
+            if f'// 0x{address[:8]}:'.encode() not in fn:
                 raise ValueError(f'Unexpected Rev 1 function at {address}')
             hook = eol.join(body.encode().splitlines())
             if b'nm_nitro_' in fn:
                 if fn.count(hook) != 1:
                     raise ValueError(f'Stale or partial Nitro hook at {address}')
                 continue
-            if address == '80108038':
-                call = b'    func_800DF3BC(rdram, ctx);'
-                if fn.count(call) != 1 or b'// 0x80108158: jal' not in fn:
-                    raise ValueError("Unexpected entrance nameplate lookup")
-                data = data.replace(target + fn, target + fn.replace(call, call + eol + hook))
+            if address in AFTER:
+                site, lookup = AFTER[address]
+                if fn.count(lookup) != 1 or f'// 0x{site}'.encode() not in fn:
+                    raise ValueError(f'Unexpected Nitro entrance lookup at {site}')
+                data = data.replace(target + fn, target + fn.replace(lookup, lookup + eol + hook))
             else:
                 data = data.replace(target, target + eol + hook)
         if data != original:

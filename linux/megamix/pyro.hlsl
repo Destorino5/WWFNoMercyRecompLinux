@@ -7,6 +7,7 @@ struct PyroCB {
     float4x4 viewProjection;
     float4 rightTime;
     float4 upRig;
+    float4 blast;
 };
 [[vk::push_constant]] ConstantBuffer<PyroCB> cb : register(b0);
 
@@ -44,27 +45,65 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
-    uint n = instance % 4u, part = instance / 4u;
-    uint rig = (uint)cb.upRig.w;
-    bool fountain = rig == TazzStage;
-    float t = cb.rightTime.w - ignition(rig, n);
+    bool blast = instance >= 320u;
+    uint n = instance % 4u, part = blast ? instance - 320u : instance / 4u;
+    uint flags = (uint)cb.upRig.w;
+    uint rig = flags & RigMask;
+    bool extended = (flags & Extended) != 0;
+    bool fountain = rig == TazzStage && !blast;
+    float t = blast ? cb.blast.x : cb.rightTime.w;
     if (t < 0.0f) return o;
-    float jet = hotColumn(rig, t, n);
-    float3 base = nozzle(rig, n);
+    float jet = blast ? blastPower(t, extended) : hotColumn(rig, t, n, extended);
+    float3 base = blast ? blastBase : nozzle(rig, n);
     float3 right = normalize(cb.rightTime.xyz);
     float3 up = normalize(cb.upRig.xyz);
     float3 sky = float3(0,1,0);
     float2 uv = float2((v == 1u || v >= 4u) ? 1.0f : -1.0f, (v == 2u || v == 3u || v == 5u) ? 1.0f : 0.0f);
-    float2 seed = float2(n + 2, part + 3);
+    float2 seed = float2(n + 2, part + (blast ? 97 : 3));
     float a = hash(seed);
     float b = hash(seed.yx + 31.123f);
     float c = hash(seed + 23.98f);
     float side = ((n & 1u) == 0) ? -1.0f : 1.0f;
     float3 p = base;
-    float scale = rig == KaneRing ? 0.87f : (n >= 2u ? 1.12f : 1.0f);
-    if (part < 8u) {
+    float scale = rig == KaneRing ? 0.87f : (!blast && n >= 2u ? 1.12f : 1.0f);
+    if (blast && part < 24u) {
+        // One sharp flash then rolling fire inside a shell of rising ash.
+        // Offset each lobe in three dimensions about the original centre.
+        float angle = part * 2.39996f;
+        float3 axis = float3(cos(angle), 0, sin(angle));
+        float2 local = float2(uv.x, 2.0f * uv.y - 1.0f);
+        float3 quad = right * local.x + up * local.y;
+        float spread = 1.0f - exp(-6.3f * t);
+        p = blastCenter(t);
+        if (part < 12u) {
+            float life = (extended ? 3.1f : 2.45f) + 0.7f * c;
+            if (t >= life) return o;
+            float radius = 28.0f + 125.0f * sqrt(t) * (0.73f + b * 0.4f);
+            p += axis * (97.0f + 134.0f * a) * spread;
+            p.y += (b - 0.35f) * 157.0f * spread + (38.0f + 39.0f * c) * t;
+            p += radius * quad;
+            float density = smoothstep(0.08f, 0.48f, t) * (1.0f - smoothstep(life * 0.4f, life, t));
+            o.params = float4(5, density, a, jet);
+        } else if (part == 12u) {
+            if (jet <= 0.002f) return o;
+            p += (206.0f + 235.0f * spread) * quad;
+            o.params = float4(1, 2.7f * jet, a, 0);
+        } else {
+            if (jet <= 0.002f) return o;
+            bool core = part == 23u;
+            float radius = (core ? 189.0f : 83.0f + 54.0f * a) * (0.23f + 0.77f * spread);
+            if (!core) {
+                p += axis * (0.76f + b * 0.55f) * 140.0f * spread;
+                p.y += (c - 0.37f) * 161.0f * spread + 37.0f * t;
+            }
+            p += radius * quad;
+            o.params = float4(4, jet, a, core ? 1.0f : 0.7f);
+        }
+    }
+    else if (!blast && part < 8u) {
         // Rising, cooling smoke puffs expand as their upward velocity decays.
-        float age = t - (float(part) + b * 0.4f) * (fountain ? 0.161f : 0.101f);
+        float age = fountain ? volley(t, part % 3u, 3u) - 0.2f * b :
+            t - (float(part) + b * 0.4f) * (extended ? 0.15f : 0.101f);
         float life = 2.05f + 0.52f * a;
         if (age <= 0 || age >= life) return o;
         float rise = 1.0f - exp(-1.12f * age);
@@ -98,24 +137,29 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     else {
         // Velocity-aligned streaks with distinct launch time, lateral drag,
         // gravity and cooling. The amber fountain has a much wider fan.
-        float birth = a * (fountain ? 1.365f : 0.78f);
-        float age = t - birth;
-        float life = (fountain ? 0.94f : 0.74f) + 0.38f * b;
+        float birth = a * (blast ? 0.12f : fountain ? (extended ? 0.5f : 0.33f) : (extended ? 1.2f : 0.78f));
+        float age = (fountain ? volley(t, part % 2u, 2u) : t) - birth;
+        float life = (blast ? 1.17f : fountain ? 0.94f : 0.74f) + 0.38f * b;
         if (age < 0.0f || age >= life) return o;
-        float along = age + (uv.y - 1.0f) * (fountain ? 0.058f : 0.027f);
+        float along = age + (uv.y - 1.0f) * (rig == TazzStage ? 0.058f : 0.027f);
         along = max(0.0f, along);
         float phase = c * 6.2831853f;
         float v0 = (fountain ? 435.0f : 322.0f) + 305.0f * b;
         float radial = (fountain ? 213.0f : 116.0f) * (0.24f + 0.76f * hash(seed + 127.8f));
+        if (blast) {
+            // A broad dome of fast embers explodes out of the central mortar.
+            v0 = 297.0f + 545.0f * b;
+            radial = 231.0f + 464.0f * (1.0f - b * b);
+        }
         float3 horizontal = float3(cos(phase),0,sin(phase)) * radial;
-        horizontal.x += side * (fountain ? 93.0f : 17.0f);
+        if (!blast) horizontal.x += side * (fountain ? 93.0f : 17.0f);
         float drag = exp(-1.24f * along);
         p += scale * (horizontal * ((1.0f - drag) / 1.24f) + sky * along * (v0 - 398.0f * along));
         if (age * 398.0f > v0) return o;
         float3 vel = horizontal * drag + sky * (v0 - 796.0f * along);
         float2 projected = float2(dot(vel, right), dot(vel, up));
         projected /= max(length(projected), 0.01f);
-        float halfWidth = (fountain ? 1.2f : 0.78f) * (0.7f + 0.54f * b);
+        float halfWidth = (blast ? 2.0f : fountain ? 1.2f : 0.78f) * (0.7f + 0.54f * b);
         p += (projected.x * up - projected.y * right) * (halfWidth * uv.x);
         float energy = (1.0f - smoothstep(life * 0.37f, life, age)) * (0.55f + b * 0.45f);
         o.params = float4(3, energy, a, 1.0f - age / life);
@@ -130,15 +174,27 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 }
 
 float4 PSMain(Fragment i) : SV_TARGET {
-    float t = cb.rightTime.w;
-    bool gold = (uint)cb.upRig.w == TazzStage;
+    float t = i.params.x >= 4 ? cb.blast.x : cb.rightTime.w;
+    bool gold = ((uint)cb.upRig.w & RigMask) == TazzStage;
     float x = i.uv.x;
     float y = i.uv.y;
     float2 d = float2(x, y * 2.0f - 1.0f);
     float energy = i.params.y;
     float s = i.params.z * 71.4f;
     float3 warm = gold ? float3(1.0f, 0.59f, 0.084f) : float3(1.0f, 0.136f, 0.018f);
-    if (i.params.x == 0) {
+    if (i.params.x == 4) {
+        float rr = dot(d,d);
+        if (rr >= 1.0f) discard;
+        float2 v = d * 2.1f + float2(s, s - 2.9f * t);
+        float f = churn(v + 1.8f * churn(v * 0.7f + t));
+        float heat = saturate(0.82f - rr + (f - 0.5f) * 1.65f + energy * 0.22f);
+        float edge = 1.0f - smoothstep(0.54f, 1.0f, rr);
+        float3 color = lerp(float3(0.97f, 0.092f, 0.003f), warm, smoothstep(0.2f, 0.78f, heat));
+        color = lerp(color, float3(1.1f, 1.0f, 0.79f), smoothstep(0.37f, 0.82f, heat * energy));
+        float alpha = heat * edge * energy * i.params.w;
+        return float4(color * (1.46f * alpha), alpha);
+    }
+    if (i.params.x == 0 || i.params.x == 5) {
         float rr = dot(d, d);
         if (rr >= 1.0f) discard;
         float2 v = d * 2.46f + float2(s, s - 0.53f * t);
@@ -146,7 +202,7 @@ float4 PSMain(Fragment i) : SV_TARGET {
         float density = smoothstep(0.25f, 0.73f, cloud - 0.31f * rr) * (1.0f - rr);
         float3 body = lerp(float3(0.135f, 0.137f, 0.152f), float3(0.51f, 0.49f, 0.46f), cloud);
         body += warm * i.params.w * (1.0f - 0.65f * y);
-        float alpha = density * energy * (gold ? 0.32f : 0.46f);
+        float alpha = density * energy * (i.params.x == 5 ? 0.67f : gold ? 0.32f : 0.46f);
         return float4(body * alpha, alpha);
     }
     if (i.params.x == 1) {

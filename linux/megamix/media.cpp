@@ -43,11 +43,10 @@ struct Clip {
 };
 
 struct Session {
-    explicit Session(const Clip& clip) : source(clip), screen(clip.name != "ddp") {}
+    explicit Session(const Clip& clip) : source(clip) {}
     const Clip source;
-    const bool screen;
     const Clock::time_point requested = Clock::now();
-    std::atomic_bool visible{false}, cancelled{false}, playingAudio{false};
+    std::atomic_bool visible{false}, titantron{false}, cancelled{false}, playingAudio{false};
     std::atomic_bool audioDone{false}, videoDone{false};
     std::array<Stereo, audioSlots> pcm;
     std::array<std::atomic<std::shared_ptr<const Frame>>, videoSlots> pictures;
@@ -175,7 +174,7 @@ void readAudio(Session& s) {
 
 void readVideo(Session& s) {
     Decoder decoder;
-    const int w = s.screen ? 1280 : 640, h = s.screen ? 720 : 360;
+    constexpr int w = 1280, h = 720;
     if (s.source.movie.empty() || !decoder.openFile(s.source.movie, w, h)) return;
     for (uint64_t i = 0; !s.cancelled.load(); ++i) {
         while (i > s.pictureTarget.load() + 3) {
@@ -186,7 +185,6 @@ void readVideo(Session& s) {
         next->width = w;
         next->height = h;
         next->index = i;
-        next->fullscreen = s.screen;
         next->rgba.resize(w * h * 4);
         if (decoder.readBlock(next->rgba.data(), next->rgba.size(), s) != next->rgba.size()) break;
         s.pictures[i % videoSlots].store(std::move(next));
@@ -267,6 +265,9 @@ void init(const fs::path& directory) {
         clip.movie = pick(folder, clip, {".mp4", ".webm", ".mkv", ".m4v", ".mov", ".avi"});
         clip.soundtrack = pick(folder, clip, {".flac", ".wav", ".ogg", ".opus", ".mp3", ".m4a", ".aac"});
         if (clip.soundtrack.empty()) clip.soundtrack = clip.movie;
+        // A previously installed DDP movie remains a valid theme source.
+        // Nitro has no video wall. Never start a video decoder for DDP.
+        if (clip.name == "ddp") clip.movie.clear();
         if (clip.soundtrack.empty()) continue;
         available = true;
         std::fprintf(stderr, "[megamix] %s video=%s sound=%s\n", clip.name.data(),
@@ -287,20 +288,22 @@ void init(const fs::path& directory) {
 
 void shutdown() { player.stop(); }
 
-void select(std::string_view name, bool fullscreen) {
+void select(std::string_view name, bool fullscreen, bool titantron) {
     std::lock_guard guard(player.gate);
     if (player.stopping) return;
     auto old = player.current.load();
     if (!old && name.empty()) return;
     if (old && old->source.name == name) {
-        old->visible = fullscreen || !old->screen;
+        old->visible = fullscreen;
+        old->titantron = titantron;
         return;
     }
     std::shared_ptr<Session> next;
     for (const auto& clip : player.clips) {
         if (clip.name == name && !clip.soundtrack.empty()) {
             next = std::make_shared<Session>(clip);
-            next->visible = fullscreen || !next->screen;
+            next->visible = fullscreen;
+            next->titantron = titantron;
             break;
         }
     }
@@ -355,9 +358,10 @@ void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t q
     s->consumed = static_cast<uint64_t>(s->position);
 }
 
-std::shared_ptr<const Frame> frame() {
+std::shared_ptr<const Frame> frame(Surface surface) {
     auto s = player.current.load();
-    if (!s || !s->visible.load() || !s->started.load()) return {};
+    if (!s || !s->started.load()) return {};
+    if (!(surface == Surface::Titantron ? s->titantron.load() : s->visible.load())) return {};
     const uint64_t count = s->pictureCount.load(), target = s->pictureTarget.load();
     if (!count || (target >= count && s->videoDone.load())) return {};
     const uint64_t i = std::min(target, count - 1);

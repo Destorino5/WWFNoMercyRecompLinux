@@ -2,7 +2,7 @@
 
 **[Linux setup, Steam and build instructions](linux/README.md)**
 
-**AKI Megamix Test 1** · [Setup and testing checklist](docs/megamix-test-1.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 2** · [Setup and testing checklist](docs/megamix-test-2.md) · [Six-game roadmap and graphics switch](docs/aki-megamix-roadmap.md)
 
 This experimental branch adds two exhibition buttons, solo walks, RAW pyrotechnics, optional entrance media, a scalable HUD and a local Revenge importer. DDP and Nitro are playable through the new exhibition route. The stock pickers are unchanged. The DDP gameplay conversion is partial.
 

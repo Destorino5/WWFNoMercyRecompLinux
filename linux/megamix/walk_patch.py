@@ -9,8 +9,12 @@ HOOKS = {
         "80011A78": "if (nm_motion_header(ctx, 1)) return;",
         "80011AC0": "if (nm_motion_header(ctx, 2)) return;",
         "80011AE8": "if (nm_motion_status(rdram, ctx)) return;",
+        # The two donor animations have no stock action/sound records. A
+        # missing record is handled explicitly by the caller at 800138B8.
+        "80011BD8": "if (nm_motion_private(ctx->r5)) return;",
     },
     7: {
+        "80011D30": "if (nm_motion_private(ctx->r4)) { ctx->r2 = 0; return; }",
         "80012A8C": "if (nm_motion_frame(rdram, ctx, 1)) return;",
         "80012B24": "if (nm_motion_frame(rdram, ctx, 0)) return;",
     },

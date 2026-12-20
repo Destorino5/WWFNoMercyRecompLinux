@@ -3,9 +3,11 @@
 #include "megamix/revenge.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 
 namespace {
 using namespace megamix;
@@ -115,8 +117,17 @@ void graphics(Data& ram) {
         std::memcpy(&value, &ram[pos], 4);
         return value;
     };
+    auto scalar = [&](unsigned pos, float value) { put(pos, std::bit_cast<uint32_t>(value)); };
+    scalar(0x62b50, 170.f);
+    scalar(0x62b54, 40.f);
+    scalar(0x62b5c, 25.f);
+    scalar(0x62b60, -40.f);
     for (unsigned i = 1; i < 4 * 28; ++i) {
         const unsigned actor = 0x91cc0 + i*0xdc, node = nodes + i*0xb8;
+        for (unsigned j = 0; j < 4; ++j) scalar(actor+0x5c+20*j, 1.f);
+        scalar(actor+0x5c+48, float(i % 28));
+        // Exercise a template without separate neck and hair nodes.
+        if (i == 4 || i == 20) continue;
         put(actor+0x14, node|0x80000000u);
         put(node+4, actor|0x80000000u);
         put(node+8, 0x80000008);
@@ -135,19 +146,69 @@ void graphics(Data& ram) {
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
             const unsigned verts = (player == 3 ? 0x798800 : 0x7b0000 + 0x4800*player) + 0x2400*parity;
+            struct Binding { unsigned matrix, shade; };
+            std::array<std::map<uint64_t, Binding>, 21> meshes;
+            unsigned count = 0;
             for (unsigned part = 1; part < 28; ++part) {
                 const auto dl = get(nodes + (player*28+part)*0xb8 + 52);
+                if (!player && (part == 4 || part == 20)) {
+                    check(!dl, "Wrote absent attachment node");
+                    continue;
+                }
                 if (!(mask & (1u<<player))) {
                     check(dl == 0x80000018, "Another player's material changed");
                     continue;
                 }
-                if (part > 20) { check(!dl, "Unexpected accessory"); continue; }
-                const auto address = dl - 0x80000000;
-                check(address >= start && address < start+0x600, "Script outside active parity");
-                check(get(address) == 0xdc38000e && get(address+16) >> 24 == 1, "Invalid joint script");
-                const auto vertex = get(address+20);
-                check(vertex >= verts && vertex < verts+0x2400, "Vertex outside active parity");
+                if (part >= 20 || part == 4) { check(!dl, "Unexpected standalone attachment"); continue; }
+                unsigned address = dl - 0x80000000;
+                // Decode actual draw commands. A head draw must also submit
+                // the connector and hair without relying on optional nodes.
+                for (unsigned piece = 0; piece < (part == 5 ? 3u : 1u); ++piece) {
+                    const unsigned id = part == 5 ? std::array{4u, 20u, 5u}[piece] : part;
+                    unsigned matrix = 0;
+                    for (;;) {
+                        check(address >= start && address < start+0x600, "Script outside active parity");
+                        const auto op = get(address), arg = get(address+4);
+                        address += 8;
+                        if (op >> 24 == 0xde) {
+                            check(op == (id == part ? 0xde010000u : 0xde000000u), "Bad material link");
+                            break;
+                        }
+                        if (op == 0xdc38000e) { matrix = arg; continue; }
+                        if (op == 0xdb0c0000) continue;
+                        check(op >> 24 == 1 && matrix, "Invalid joint script");
+                        const unsigned n = (op >> 12) & 0xff;
+                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2400-16*n, "Vertex outside parity");
+                        for (unsigned p = arg; p < arg+16*n; p += 16) {
+                            const uint64_t xyz = (uint64_t(get(p)) << 32) | get(p+4);
+                            meshes[id][xyz] = {matrix, get(p+12)};
+                            ++count;
+                        }
+                    }
+                }
             }
+            if (!(mask & (1u<<player))) continue;
+            check(count == 567, "Incomplete DDP geometry");
+            // Same bind position + identical matrix address guarantees the
+            // weld holds for every animated pose, including intermediate ones.
+            auto seam = [&](unsigned a, unsigned b, unsigned bone, unsigned expected) {
+                unsigned matched = 0;
+                for (const auto& [xyz, v] : meshes[a]) {
+                    auto it = meshes[b].find(xyz);
+                    if (it == meshes[b].end()) continue;
+                    const auto target = nodes + (player*28+bone)*0xb8 + 0x38 + parity*0x40;
+                    check(v.matrix == target && it->second.matrix == target, "Split joint seam");
+                    if (a == 2) check(v.shade == it->second.shade, "Split shirt lighting");
+                    ++matched;
+                }
+                check(matched == expected, "Wrong number of welded positions");
+            };
+            seam(1, 2, 1, 8);
+            seam(2, 3, 3, 8);
+            seam(3, 4, 3, 8);
+            seam(4, 5, 5, 4);
+            seam(4, 20, 5, 6);
+            seam(5, 20, 5, 11);
         }
         nm_ddp_draw_end(ram.data());
         check(std::equal(ram.begin(), ram.begin()+0x790000, before.begin()), "Guest nodes changed");
@@ -170,6 +231,9 @@ int main(int argc, char** argv) try {
     const auto donor = readImage(argv[1], 0x1000000);
     const auto nm = readImage(argv[2], 0x2000000);
     check(u32(nm, 0x3b) == 0x4e573445 && nm[0x3f] == 1, "Expected No Mercy USA Rev 1");
+    // Root plus 19 joints, signed XY bind pivots, solve order and parents.
+    check(std::equal(donor.begin()+0x313c0, donor.begin()+0x31410, nm.begin()+0x48ad0),
+          "Different bind skeleton, explicit retargeting required");
     check(!loadRevengeDdp(Bytes(donor).first(0x8000)), "Accepted truncated donor");
     check(loadRevengeDdp(donor), "Failed to load DDP");
     check(ddpMoveset().size() == 1526 && ddpParameters().size() == 64 &&

@@ -4,9 +4,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+void nm_megamix_entrance(uint8_t* rdram, unsigned playerZeroBased, unsigned wrestlerID,
+                          unsigned phase, unsigned tickInPhase, unsigned venue, const recomp_context* ctx);
 void nm_walk_begin(uint8_t* rdram, const recomp_context* ctx);
 void nm_walk_draw(uint8_t* rdram);
 void nm_walk_stop(uint8_t* rdram);
+int nm_motion_private(unsigned file);
 int nm_motion_header(recomp_context* ctx, unsigned field);
 int nm_motion_status(const uint8_t* rdram, recomp_context* ctx);
 int nm_motion_resolve(recomp_context* ctx);

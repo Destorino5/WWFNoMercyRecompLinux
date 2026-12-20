@@ -60,7 +60,10 @@ def run(args):
         donor.unlink()
         print("Invalid cards, absent and invalid donors, overwrite guard passed")
 
-        if not args.full:
+        if args.full:
+            # Exercise all sampled poses even if a software renderer misses VI.
+            env["NM_NATIVE_60_FIXED"] = "1"
+        else:
             presses = profile / "skip.txt"
             presses.write_text("".join(f"{sec} 1 a 250\n" for sec in range(5, args.seconds - 4)))
             env.update(WCW_VPADS="1", WCW_VPADS_SCRIPT=str(presses))
@@ -90,6 +93,17 @@ def run(args):
                 for player in (1, 2):
                     seen = re.findall(rf"Entrance P{player} id=\w+ phase=(\d+) venue={venue}", log)
                     require(seen == list("34567"), f"{card}: incomplete entrance {player} {seen}")
+                    segment = log.split(f"Entrance P{player} ", 1)[1].split(
+                        f"Entrance P{player + 1} ", 1)[0]
+                    for phase in "567":
+                        poses = re.findall(rf"\[entrance60\] {phase} (\d) (\w+) (\w+)", segment)
+                        extras = sum(b[0] == "1" for b in poses)
+                        distinct = sum(b[0] == "1" and b[1] not in (a[2], b[2])
+                                       for a, b in zip(poses, poses[1:]))
+                        require(len(poses) > 20 and extras >= 0.85 * len(poses) and distinct > 10,
+                                f"{card} P{player} phase {phase}: {distinct} distinct, "
+                                f"{extras} extra in {len(poses)} ticks")
+                        print(f"  P{player} phase {phase}: {distinct}/{extras} distinct poses")
             if guest:
                 m = re.search(rf"DDP P{guest} (\d+)/(\d+) actions", log)
                 require(m and m[1] == m[2] and int(m[1]) >= 111, f"{card}: DDP actions missing")

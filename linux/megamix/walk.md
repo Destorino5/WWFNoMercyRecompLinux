@@ -8,20 +8,29 @@ at 60 or 120 Hz does not advance the sequence or restart media.
 
 | Event phase | Presentation |
 | --- | --- |
-| 3 | Arena establishing shot. Tazz and DDP use at most 110 ticks before transition. |
-| 4 | Original full-screen video window for Kane and Tazz. DDP goes directly to its completion tick, leaving video to the in-world display. |
-| 5 | Local stage. DDP stops to perform his first imported animation. |
-| 6 | Loaded arena, ramp, aisle, slide under the rope, walk to centre. |
+| 3 | Arena establishing shot. Nitro uses a high, centred view of the ring. DDP's establishing shot lasts at most 110 ticks. |
+| 4 | RAW keeps the full-screen window for Kane and Tazz. Nitro skips this window for every entrant. DDP skips the borrowed video on all cards. |
+| 5 | Local stage. On Nitro, DDP emerges from the towers, walks toward the camera and makes the diamond sign. |
+| 6 | Loaded arena, RAW ramp or level Nitro aisle, slide under the rope, walk to centre. |
 | 7 | Ring pose. Kane drops his arms near tick 228. |
 | 0 | Clear the outgoing player's effects and media. |
 
-The short original stage ends in its own coordinate system. The cut to the
-arena puts the same actor on its corresponding ramp. The camera tracks the
-actor down the ramp and switches to the ring view at the apron. The existing
-floor-to-ring slide (0x2E4D) supplies the rise onto the mat and forward travel.
-The last few steps pick up from the end of that movement. The stock nameplate
-finishes its display before the long aisle shot. Start and A/B still go through
-the original skip handler.
+The Tazz RAW profile needs the original 345 ticks so its blast at tick 315
+can fire. Test 2 adds 30 ticks to that shot and 45 to Kane's 125-tick shot
+to inspect the effects. Set `NM_PYRO_EXTENDED=0` to keep the original lengths.
+Start and A/B still go through the original skip handler.
+
+The camera stays within 72 units of the aisle centre instead of cutting
+through the crowd at x=385. It rises over the ropes as the wrestler reaches
+the apron. The floor-to-ring slide (0x2E4D) supplies the 90-unit rise onto
+the mat and about 210 units of forward travel. On the first five walking
+ticks the native decoder (0x80012F48, weights at 0x80047FF8) blends the
+previous pose into the incoming pose. It saves the blended height each
+tick. The slide's cached joint heights are relative to the floor,
+so we subtract the 90-unit mat height once across all 19 tracks and
+start walking on the mat.
+Previously the base rose while the pose still included the climb, lifting
+the feet a second time.
 
 The extension applies to individual entrances on the RAW layout, including
 the new Nitro venue using that layout. It leaves other venue layouts, group
@@ -34,12 +43,31 @@ reuse an observed taunt if available, otherwise a short stance.
 
 ## DDP motion path
 
+The Nitro entrance has two coordinate systems. Its portal is at z=190
+on the local set and z=2490 in the arena, so adding 2300 to local z keeps
+the wrestler at the same point on the floor across the cut. DDP starts
+at z=146, walks 200 ticks at 4 units per tick, poses for 147 ticks and
+settles into a breathing animation for another 55. The stock nameplate
+finishes during the pose. The transition to arena space at z=1646 leaves
+exactly six 18-tick running cycles at 12 units per tick to the apron at
+z=350. No Mercy's 0x4473 running sequence matches the keyframes of Revenge
+0xE6E and No Mercy 0x2E3F. The latter uses this speed at 0x8010F100.
+The final shot moves inside the ropes for the raised fist and diamond.
+The staging follows DDP's movements in the supplied Revenge recording.
+This solo entrance omits the accompanying manager, smoke and flashes.
+The level aisle affects presentation only. Match collision and backstage
+routes still use the original layout.
+
 The two independent motion IDs 0x6D11 and 0x6D36 resolve to the local Revenge
 reader's 0x1D11 stage and 0x1D36 ring files. Their 147 and 126 ticks include
 intermediate poses evaluated by the stock decoder. The hooks supply header
 fields and the next 98-byte keyframe to the existing per-actor buffer after
 draining any pending cartridge read. These IDs have no entries in the original
-motion directory or save data. No match hit data is looked up for either ID.
+motion directory or save data. The action and audio lookups at 0x80011BD8
+and 0x80011D30 explicitly skip these IDs. Otherwise the game can read past
+the native motion event table and interpret unrelated data as sounds.
+In the Nitro test, frame 96 of 0x6D11 picked up a spurious 0x51 event
+(crowd sample 0x50). The guard keeps the normal 0x57 ambience running.
 The two sets of keyframes are also present unchanged in the USA Rev 1 data
 under 0x4310 and 0x432E, with different header tags. The POC reads Revenge
 directly to exercise the new loading path.
@@ -52,17 +80,26 @@ Run the standalone checks from the repository root with submodules available.
 c++ -std=c++20 -Ilinux -Ilib/N64ModernRuntime/N64Recomp/include \
   linux/megamix/walk.cpp linux/megamix/walk_test.cpp -o /tmp/nm-walk-test
 /tmp/nm-walk-test
+NM_PYRO_EXTENDED=0 /tmp/nm-walk-test
+NM_PYRO_STOCK=1 /tmp/nm-walk-test
 ```
 
-The test uses synthetic animation bytes and a mock game context. Follow it
-with these checks on a real build.
+The standalone test uses synthetic animation bytes and a mock game context.
+In a headless Nitro run with both cartridges, DDP and Kane both reached
+phases 3 through 7. The world-space root height at each slide handoff
+progressed through 179, 181, 182.2, 182.8 and 184 units. Check the feet
+as well as the root because the limbs carry separate translations.
+
+Follow up on a real display.
 
 - Run RAW with Tazz and Kane in each player order. Check the two full-screen
   videos, walking speed on the incline, one nameplate per entrant, rope
   clearance, foot contact and the camera cuts. Look for a single burst at
   the end of Kane's arm drop.
-- Run Nitro with DDP. Check that no borrowed full-screen video appears, that
-  he stops to taunt on stage and that his second animation plays in the ring.
+- Run Nitro with DDP. Check the steps and desk during the opening pan. Confirm
+  neither entrant shows a video. Watch for a single lower third, a level
+  approach, diamond, run and slide, then a second pose inside the ropes.
+  Listen for normal crowd audio through both poses.
 - Skip separately during video, stage, ramp, slide and ring pose. Verify the
   next entrant or match starts, music and effects clear, and players regain
   control. Repeat at 30, 60 and 120 Hz presentation.

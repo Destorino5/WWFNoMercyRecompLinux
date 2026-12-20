@@ -71,11 +71,50 @@ void skin(Bytes rom, unsigned part, unsigned shade, Data& palette) {
 
 // Each mesh has two optional runs of vertices welded to adjacent bones.
 // High and low nibbles correspond to the last and penultimate parameters
-// of Revenge's 0x80005014. No Mercy shares parts 1..20 in the same order.
+// of Revenge's 0x80005014. Both solvers use joints 1..19. Mesh 20
+// (hair) is a head attachment, not an independently animated joint.
 constexpr std::array<std::array<unsigned, 2>, 21> joints{{
     {}, {14,7}, {3,1}, {}, {5,3}, {}, {}, {1,6}, {}, {}, {},
     {12,9}, {}, {}, {1,13}, {}, {19,17}, {}, {}, {}, {}
 }};
+constexpr unsigned chest = 3, neck = 4, headJoint = 5, hair = 20;
+
+// The shirt is one surface split across two texture pages. Its duplicated
+// border vertices have different normals. Share the average across both
+// pages, counting each side once even if a UV wraps. Keep the texture,
+// skin, waist and articulation boundaries intact.
+void weldShirt(Ddp& out) {
+    const auto& shirt = out.parts[2];
+    const auto& upper = out.parts[chest];
+    auto vertex = [&](const Part& part, unsigned i) { return &out.vertices[part.vertices / 4 + 4*i]; };
+    auto coincides = [](const uint32_t* a, const uint32_t* b) {
+        return a[0] == b[0] && a[1] == b[1];
+    };
+    for (unsigned i = 0; i < shirt.high; ++i) {
+        auto* a = vertex(shirt, i);
+        unsigned j = 0;
+        while (j < i && !coincides(a, vertex(shirt, j))) ++j;
+        if (j < i) continue;
+        unsigned k = 0;
+        while (k < upper.count && !coincides(a, vertex(upper, k))) ++k;
+        if (k == upper.count) throw std::runtime_error("Unmatched DDP shirt seam");
+        const auto* b = vertex(upper, k);
+        uint32_t normal = 0xff;
+        for (unsigned shift : {8u, 16u, 24u}) {
+            int sum = int8_t(a[3] >> shift) + int8_t(b[3] >> shift);
+            normal |= uint32_t(uint8_t(sum / 2)) << shift;
+        }
+        auto assign = [&](const Part& part, unsigned limit) {
+            for (unsigned n = 0; n < limit; ++n) {
+                auto* v = vertex(part, n);
+                if (coincides(a, v)) v[3] = normal;
+            }
+        };
+        assign(shirt, shirt.high);
+        assign(upper, upper.count);
+    }
+}
+
 void append(Ddp& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
     const unsigned count = model[1] & 127, faces = model[2];
@@ -172,6 +211,9 @@ void appearance(Ddp& out, Bytes rom) {
     }
     if (out.cursor() > vertexLast || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
+    if (out.parts[neck].high + out.parts[neck].low != out.parts[neck].count)
+        throw std::runtime_error("Unexpected DDP neck joint binding");
+    weldShirt(out);
 }
 
 template<class T>
@@ -192,8 +234,8 @@ thread_local unsigned savedCount;
 
 // Match No Mercy's CPU vertex lighting (0x80001B10). The material uses
 // SHADE_ALPHA for illumination. A fixed 0xff here would be fullbright.
-// Each joint supplies a row-major world transform; the node centre belongs
-// to the mesh, including when a run of vertices is bound to another joint.
+// Use the owning joint's centre on both sides of a weld so coincident
+// vertices with matching normals receive exactly the same illumination.
 struct Vec {
     float x, y, z;
     float dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
@@ -236,7 +278,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
         unsigned actor = 0x91cc0 + (28 * slot + i) * 0xdc;
         unsigned node = read<uint32_t>(ram, actor + 0x14) - 0x80000000u;
         if (node >= 0x400000 - 0xb8 || node % 8 || read<uint32_t>(ram, node + 4) != 0x80000000u + actor) {
-            if (i <= 20) return;
+            if (i < hair && i != neck) return;
             continue;
         }
         nodes[i] = node;
@@ -247,8 +289,8 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
     const unsigned verts = slot == 3 ? vertexLast + parity * vertexStride :
                            vertexBase + (slot * 2 + parity) * vertexStride;
     std::memcpy(ram + verts, profile.vertices.data(), profile.vertices.size() * 4);
-    std::array<Transform, 21> matrices{};
-    for (unsigned i = 1; i <= 20; ++i) {
+    std::array<Transform, hair> matrices{};
+    for (unsigned i = 1; i < hair; ++i) {
         const unsigned actor = 0x91cc0 + (28 * slot + i) * 0xdc;
         matrices[i] = read<Transform>(ram, actor + 0x5c);
     }
@@ -258,23 +300,12 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
         write(ram, pos + 4, b);
         pos += 8;
     };
-    // Keep the game's draw order. Temporary node links are restored once
-    // the game has emitted this group, before the simulation can use them.
-    for (unsigned i = 1; i < nodes.size(); ++i) {
-        const unsigned node = nodes[i];
-        if (!node) continue;
-        saved[savedCount++] = {node, read<uint32_t>(ram, node + 8), read<uint32_t>(ram, node + 44),
-            read<uint32_t>(ram, node + 48), read<uint32_t>(ram, node + 52)};
-        write(ram, node + 8, 0);
-        write(ram, node + 44, 0);
-        write(ram, node + 48, 0);
-        write(ram, node + 52, i <= 20 ? 0x80000000 + pos : 0);
-        if (i > 20) continue;
+    auto mesh = [&](unsigned i, bool last) {
         const auto& p = profile.parts[i];
-        const Lighting light(ram, node, matrices[i]);
         unsigned start = 0;
         auto vertices = [&](unsigned joint, unsigned n) {
             if (!n) return;
+            const Lighting light(ram, nodes[joint], matrices[joint]);
             for (unsigned j = start; j < start + n; ++j) {
                 unsigned address = p.vertices + 16 * j + 12;
                 ram[verts + address] = light.shade(matrices[joint], profile.vertices[address / 4]);
@@ -290,8 +321,30 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
         };
         vertices(joints[i][0], p.high);
         vertices(joints[i][1], p.low);
-        vertices(i, p.count - p.high - p.low);
-        put(0xde010000, p.material);
+        vertices(i == hair ? headJoint : i, p.count - p.high - p.low);
+        put(last ? 0xde010000 : 0xde000000, p.material);
+    };
+    // Keep the game's draw order. Temporary node links are restored once
+    // the game has emitted this group, before the simulation can use them.
+    for (unsigned i = 1; i < nodes.size(); ++i) {
+        const unsigned node = nodes[i];
+        if (!node) continue;
+        saved[savedCount++] = {node, read<uint32_t>(ram, node + 8), read<uint32_t>(ram, node + 44),
+            read<uint32_t>(ram, node + 48), read<uint32_t>(ram, node + 52)};
+        write(ram, node + 8, 0);
+        write(ram, node + 44, 0);
+        write(ram, node + 48, 0);
+        const bool drawPart = i < hair && i != neck;
+        write(ram, node + 52, drawPart ? 0x80000000 + pos : 0);
+        if (!drawPart) continue;
+        // The neck is entirely welded to head and chest. Submit the whole
+        // assembly through the face node even when the stock costume omits
+        // a connector or hair draw. No extra pose or interpolation state.
+        if (i == headJoint) {
+            mesh(neck, false);
+            mesh(hair, false);
+        }
+        mesh(i, true);
     }
 }
 } // namespace

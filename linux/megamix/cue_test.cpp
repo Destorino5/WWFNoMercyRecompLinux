@@ -1,0 +1,109 @@
+// Standalone game-thread tests. No assets, audio hardware or Vulkan required.
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstring>
+#include "megamix/cue.h"
+#include "megamix/entrance_frame.h"
+#include "megamix/pyro.h"
+
+namespace {
+std::array<uint8_t, 0x140000> ram;
+recomp_context ctx{};
+unsigned sounds, last;
+void profile(uint32_t bits) {
+    std::memcpy(ram.data() + 0x133c2c, &bits, sizeof(bits));
+}
+void tick(uint32_t effect, unsigned phase, unsigned t, bool raw = true) {
+    megamix::cue::update(ram.data(), &ctx, effect, raw, phase, t);
+}
+void group(unsigned number) {
+    ctx.r4 = number;
+    nm_cue_stage_group(ram.data(), &ctx);
+    assert(ctx.r4 == number);
+}
+}
+
+extern "C" void func_800173C0(uint8_t* r, recomp_context* args) {
+    assert(r == ram.data());
+    ++sounds;
+    last = args->r4;
+    args->r4 = 0xffff;
+}
+
+int main() {
+    using namespace megamix::pyro;
+    namespace layers = megamix::layers;
+    constexpr unsigned a = 0x38f800, b = 0x3c7c00;
+    layers::rendered(5, a, true);
+    assert(!layers::repeatedBackdrop(5, a, a));
+    // The partial-frame guard also applies on a walk with no pyro.
+    tick(0, 6, 0, false);
+    layers::rendered(6, a, true);
+    assert(layers::repeatedBackdrop(6, a, a));
+    assert(!layers::repeatedBackdrop(6, a, b));
+    assert(!layers::repeatedBackdrop(6, b, b));
+    assert(!layers::repeatedBackdrop(7, a, a));
+    layers::rendered(7, a, false);
+    assert(!layers::repeatedBackdrop(6, a, a));
+    layers::rendered(8, b, true);
+    megamix::cue::clear();
+    assert(!layers::repeatedBackdrop(8, b, b));
+
+    profile(0x625);
+    if (stockOnly()) {
+        tick(kTazz, 3, 15);
+        group(0);
+        assert(!readCue().id && !nm_cue_replaces_sprite(7));
+        tick(kKane, 7, 228);
+        assert(!readCue().id && !sounds);
+        return 0;
+    }
+
+    for (unsigned t = 0; t <= 345; ++t) {
+        tick(kTazz, 3, t);
+        if (t < 300 && t % 28 == 15) {
+            group(0);
+            group(0);
+            assert(sounds == 1 + t / 28 && last == 0x411);
+        }
+        if (t == 315) group(1);
+        const Cue c = readCue();
+        assert(c.id == (t < 15 ? 0 : kTazz));
+        assert(!c.ring && !nm_cue_replaces_sprite(3));
+        assert(nm_cue_replaces_sprite(7) == (t >= 15));
+        assert(nm_cue_replaces_sprite(11) == (t >= 315));
+        if (t >= 15) assert(std::abs(c.seconds - float(t-15)/30.f) < .001f);
+        if (t >= 315) assert(std::abs(c.explosionSeconds - float(t-315)/30.f) < .001f);
+        else assert(c.explosionSeconds < 0);
+    }
+    assert(sounds == 11); // native explosion sound remains game-owned
+    tick(kTazz, 4, 0);
+    assert(!readCue().id && !nm_cue_replaces_sprite(11));
+    tick(kTazz, 3, 15, false);
+    group(0);
+    assert(!readCue().id && sounds == 11);
+
+    // A custom entrance pattern keeps its own sprites. A skipped stock
+    // dispatch never fires just because its nominal tick was reached.
+    tick(kKane, 3, 90);
+    group(0);
+    assert(!readCue().id);
+    profile(0x514);
+    tick(kKane, 3, 90);
+    assert(!readCue().id);
+    group(0);
+    assert(readCue().id == kKane && nm_cue_replaces_sprite(3));
+    assert(!nm_cue_replaces_sprite(7) && sounds == 11);
+    tick(kKane, 5, 5);
+    assert(!readCue().id && !nm_cue_replaces_sprite(3));
+    tick(kKane, 7, 227);
+    assert(!readCue().id);
+    tick(kKane, 7, 228);
+    tick(kKane, 7, 228);
+    assert(readCue().ring && sounds == 12 && last == 0x40d);
+    tick(kKane, 7, 229);
+    assert(readCue().ring && readCue().seconds > 0 && sounds == 12);
+    megamix::cue::clear();
+    assert(!readCue().id);
+}

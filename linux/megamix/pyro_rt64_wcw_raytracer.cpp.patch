@@ -12,8 +12,8 @@
 -        params.glowPadding0 = params.glowPadding1 = params.glowPadding2 = 0.0f;
 +        // Carry the live rig outside the permanent venue glow slots.
 +        const auto &pyro = megamix::pyro::frame.draw;
-+        params.glowPadding0 = float(pyro.rig());
++        params.glowPadding0 = float(pyro.shaderRig());
 +        params.glowPadding1 = pyro.seconds;
-+        params.glowPadding2 = 0.0f;
++        params.glowPadding2 = pyro.explosionSeconds;
          params.glowIntensity = { 0.0f, 0.0f, 0.0f, 0.0f };
          // Flickering glows (WcwLogic::glowFlickerScale) run on the wall clock since the ray tracer started.

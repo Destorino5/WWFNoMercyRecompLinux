@@ -22,6 +22,14 @@ A complete load reports `[megamix] DDP P1 111/111 actions` when DDP is the first
 
 To extend this to Revenge-only paired moves, decode the donor's action sequence, event timestamps, reaction tracks and recovery rules together. An isolated animation ID would index the wrong No Mercy status and damage tables. Compare full attack and reaction timelines against the donor, then add a separate action bank with explicit handling of both actors and a reversible exit into native play.
 
+## Rig compatibility and seams
+
+The USA Revenge and No Mercy USA Rev 1 joint solvers share an identical 80-byte layout at cartridge offsets `0x313C0` and `0x48AD0`. It contains 20 signed XY pivot pairs (root plus 19 joints), 20 solve-order indices and 20 parent indices. The two-cartridge test compares every byte. DDP can use the host pose directly, including the extra poses in Smooth mode. This comparison does not establish compatibility with other games or body-specific scaling.
+
+Mesh IDs and joint IDs differ. All 19 vertices of neck mesh 4 belong to chest joint 3 or head joint 5. Hair mesh 20 belongs to head joint 5. The face draw now submits all three meshes, so it has no dependency on the template drawing a separate neck or hair node. The original hairline, collar and UVs remain in place. The two shirt meshes also share eight border positions. The importer averages the normals once per position across the two pages. Both sides then use the same joint and light direction. The belt, skin, and clothing keep their distinct materials.
+
+For another donor, compare the pivot, hierarchy, solve order and attachment runs before reusing the host rig. If they differ, preserve the donor bind pose and map each driven joint to a host pose with a bind-space correction. Keep render attachments separate from the joints used for hit detection. Verify both sides of paired grapples before extending that mapping to new moves.
+
 ## Verification
 
 Run from the repository root with canonical big-endian images. The standalone test reads both cartridges locally. It uses a test registry and writes no converted files.
@@ -31,11 +39,12 @@ c++ -std=c++20 -O2 -Ilinux linux/megamix/revenge.cpp linux/megamix/revenge_test.
 /tmp/ddp-check "/path/to/Revenge-USA.z64" "/path/to/No-Mercy-USA-Rev-1.z64"
 ```
 
-The first error message is intentional. A truncated image must fail to load. The test checks command-category membership against the target ROM, compares lead pose streams, checks the other player and a deliberately corrupted table, and exercises draw restoration, parity and arena boundaries with synthetic actor nodes.
+The first error message is intentional. A truncated image must fail to load. The test checks command-category membership against the target ROM, compares lead pose streams, checks the other player and a deliberately corrupted table, and exercises draw restoration, parity and arena boundaries with synthetic actor nodes. It decodes the generated vertex loads for all 567 vertices in each active slot. It also verifies matrix ownership at six mesh boundaries, including a fixture with no stock hair node, and compares the lighting across the shirt seam.
 
 ### Playtest
 
 - Start the Nitro exhibition. Check the audit line once the match has loaded. Verify DDP's hair, face, tattoo, shirt logo and jeans in entrance and match cameras.
+- At the side-on entrance shot, check for background showing through between the hairline and collar. In the ring, turn away from the camera and perform a taunt and a grapple. Look across the middle of the shirt for gaps or a moving strip of brighter lighting.
 - Compare a full entrance with a skipped one. Check both names and verify the second actor never inherits DDP's mesh.
 - Test a weak punch, scoop slam, snap suplex, DDT, Manhattan drop, piledriver and aerial clothesline. Try reversing them, pinning and getting up.
 - Try the front finisher, special corner grapple, special Irish whip, running grapple and head grapple on a supine opponent. Look for the three cutter variants, a neckbreaker and mounted punches. Report any Rock Bottom, People's Elbow or Rock-specific taunt.

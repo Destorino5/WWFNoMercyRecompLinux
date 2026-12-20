@@ -1,8 +1,11 @@
 // Standalone state-machine tests. No game, cartridge data or video device needed.
 #include <array>
 #include <cassert>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include "megamix/pyro.h"
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
@@ -10,8 +13,9 @@
 namespace {
 std::array<uint8_t, 8*1024*1024> ram;
 std::array<uint8_t, 4+98*74> sample;
+std::array<uint8_t, 4+98*64> finale;
 unsigned phase, tick, stops, switches, drained;
-bool ddp;
+bool ddp, useNitro;
 constexpr unsigned actor = 0x280000;
 void set(unsigned index, uint32_t value) {
     std::memcpy(ram.data()+index, &value, 4);
@@ -24,6 +28,9 @@ uint32_t readWord(unsigned index) {
 uint16_t anim() {
     return uint16_t(readWord(actor+0x2f0));
 }
+float position(unsigned index) {
+    return std::bit_cast<float>(readWord(index));
+}
 void update(unsigned state) {
     recomp_context ctx{};
     ctx.r4 = state;
@@ -34,14 +41,18 @@ void update(unsigned state) {
 
 namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
+bool isNitro() { return useNitro; }
 std::span<const uint8_t> ddpMotion(unsigned file) {
     if (file == 0x1d11) return sample;
+    if (file == 0x1d36) return finale;
     return {};
 }
 }
 
 extern "C" {
-void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, unsigned) {
+void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, unsigned,
+                         const recomp_context* ctx) {
+    assert(bool(p) == bool(ctx));
     phase = p;
     tick = t;
     if (!p) ++stops;
@@ -50,8 +61,8 @@ void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4);
-    c->r2 = 259;
+    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36);
+    c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80012B24(uint8_t*, recomp_context*) { ++drained; }
 }
@@ -69,20 +80,39 @@ int main() {
     assert(stops == 1);
 
     ram[0xbd5a0 ^ 3] = 0;
+    set(0x133c30, 125);
     update(3);
     assert(phase == 3 && !tick);
+    assert(readWord(0x133c30) == (megamix::pyro::extended() ? 170 : 125));
     update(4);
     assert(phase == 4 && !tick);
     update(5);
     assert(phase == 6 && !tick && switches == 1 && anim() == 0x4468);
+    assert(position(actor+0x258) > 100);
     unsigned slides = 0;
+    unsigned mat = 0;
     bool drop = false;
     for (int i=0; i<850 && !readWord(0xa10d4); ++i) {
         update(5);
-        if (anim() == 0x2e4d) ++slides;
+        if (anim() == 0x2e4d) {
+            ++slides;
+            set(0x69f24, 0x2e4d0022);
+            for (unsigned j=0; j<19; ++j) {
+                set(0xa11d4+0x7c*j, std::bit_cast<uint32_t>(181.f+j));
+            }
+        }
+        if (phase == 6 && anim() == 0x4468) {
+            if (!slides) assert(std::abs(position(0x104478)) <= 72);
+            else {
+                assert(position(actor+0x258) == 90.f);
+                for (unsigned j=0; j<19; ++j) assert(position(0xa11d4+0x7c*j) == 91.f+j);
+                assert(!readWord(0xa11d4+19*0x7c));
+                ++mat;
+            }
+        }
         if (phase == 7 && tick == 228) drop = anim() == 0x43e4;
     }
-    assert(slides == 35 && drop && readWord(0xa10d4) == 2);
+    assert(slides == 35 && mat == 35 && drop && readWord(0xa10d4) == 2);
     set(0xa10d4, 0x80);
     update(5);
     assert(readWord(0xa10d4) == 0x80); // never defeat Start
@@ -100,6 +130,8 @@ int main() {
     assert(readWord(0x9ed18) == 210);
     for (unsigned i=0; i<24; ++i) update(5);
     assert(anim() == 0x6d11);
+    assert(nm_motion_private(0x6d11) && nm_motion_private(0x6d36));
+    assert(!nm_motion_private(0x4310) && !nm_motion_private(0x432e));
 
     constexpr unsigned slot = 0x69f20;
     recomp_context ctx{};
@@ -137,5 +169,71 @@ int main() {
     set(0x9ed18, 286);
     update(5);
     assert(phase == 5 && switches == 1);
+    update(29);
+
+    set(0x106370, 0);
+    set(0xa4038, 0x0303);
+    set(0x133c30, 345);
+    for (int i=0; i<=315; ++i) update(3);
+    assert(readWord(0x133c30) == (megamix::pyro::extended() ? 375 : 345));
+    update(29);
+
+    useNitro = ddp = true;
+    finale[3] = 126;
+    set(0x9ed18, 0);
+    update(3);
+    assert(readWord(0x133c30) == 110);
+    assert(position(0x10447c) > 240 && position(0x104480) < -750);
+    update(4);
+    assert(readWord(0x9ed18) == 210);
+    unsigned approach = 0, diamonds = 0, runs = 0;
+    float lastDepth = 0;
+    for (int i=0; i<750 && !readWord(0xa10d4); ++i) {
+        // This profile reaches the title before the engine tick would.
+        set(0x9ed18, i < 200 ? i : i <= 279 ? i+56 : 257);
+        set(0x106260, 42);
+        update(5);
+        const float z = position(actor+0x25c);
+        const uint16_t frame = uint16_t(readWord(actor+0x2f4));
+        if (phase == 5) {
+            assert(!position(actor+0x258));
+            if (anim() == 0x4468) {
+                assert(frame == approach % 39);
+                if (approach) assert(lastDepth - z == 4);
+                ++approach;
+            } else if (anim() == 0x6d11) {
+                assert(frame == diamonds);
+                ++diamonds;
+            }
+            if (i >= 279) assert(readWord(0x9ed18) == 256 && !readWord(0x106260));
+            lastDepth = z;
+        } else if (phase == 6 && anim() == 0x4473) {
+            assert(!position(actor+0x258));
+            assert(frame == runs % 18);
+            assert(!runs ? z == lastDepth+2300 : lastDepth-z == 12);
+            assert(std::abs(position(0x104478)) <= 72);
+            lastDepth = z;
+            ++runs;
+        } else if (phase == 7) {
+            assert(anim() == 0x6d36);
+        }
+    }
+    assert(approach == 200 && diamonds == 147 && runs == 108);
+    assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
+    update(29);
+
+    // The opponent on Nitro also skips the video and uses the flat aisle.
+    ddp = false;
+    set(0xa4038, 4);
+    set(0xa10d4, 0);
+    set(0x133c30, 125);
+    update(3);
+    assert(readWord(0x133c30) == 125);
+    set(0x9ed18, 0);
+    update(4);
+    assert(readWord(0x9ed18) == 210);
+    set(0x9ed18, 286);
+    update(5);
+    assert(phase == 6 && !position(actor+0x258) && anim() == 0x4468);
     update(29);
 }

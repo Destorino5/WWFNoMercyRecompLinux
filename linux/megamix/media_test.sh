@@ -34,5 +34,12 @@ if python3 -B media_import.py ddp --file "$dir/broken/tazz.mp4" --profile "$work
     echo "Malformed clip unexpectedly accepted" >&2
     exit 1
 fi
+if python3 -B media_import.py ddp --file "$dir/kane.webm" --profile "$work/profile" 2>/dev/null; then
+    echo "Silent DDP movie unexpectedly accepted" >&2
+    exit 1
+fi
 test ! -e "$work/profile/megamix/media/ddp.mp4"
+test ! -e "$work/profile/megamix/media/ddp.webm"
+python3 -B media_import.py ddp --file "$dir/QxuVYgf5Trk.mp4" --profile "$work/profile"
+cmp "$dir/QxuVYgf5Trk.mp4" "$work/profile/megamix/media/ddp.mp4"
 echo "Megamix local import checks passed."

@@ -12,8 +12,9 @@ struct Constants {
     hlslpp::float4x4 viewProjection;
     hlslpp::float4 rightTime;
     hlslpp::float4 upRig;
+    hlslpp::float4 blast;
 };
-static_assert(sizeof(Constants) == 96);
+static_assert(sizeof(Constants) == 112);
 
 struct Scene {
     int32_t index = -1;
@@ -44,7 +45,8 @@ inline void prepare(const hlslpp::float4x4 &view, const hlslpp::float4x4 &projec
     scene.viewport = viewport;
     scene.cb.viewProjection = hlslpp::mul(view, projection);
     scene.cb.rightTime = hlslpp::float4(view[0][0], view[1][0], view[2][0], cue.seconds);
-    scene.cb.upRig = hlslpp::float4(view[0][1], view[1][1], view[2][1], float(cue.rig()));
+    scene.cb.upRig = hlslpp::float4(view[0][1], view[1][1], view[2][1], float(cue.shaderRig()));
+    scene.cb.blast = hlslpp::float4(cue.explosionSeconds, 0.f, 0.f, 0.f);
 }
 
 // Pipelines must outlive queued GPU work. A renderer may switch between MSAA
@@ -107,7 +109,8 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
     cmd->setViewports(scene.viewport);
     cmd->setScissors(RenderRect(0, 0, int32_t(color->width), int32_t(color->height)));
     cmd->setVertexBuffers(0, nullptr, 0, nullptr);
-    // Four nozzles, 80 procedural instances per nozzle, two triangles each.
-    cmd->drawInstanced(6, 320, 0, 0);
+    // Four nozzles, 80 instances each. Tazz's last volley also has a
+    // separate central blast with 24 billows and 88 radial sparks.
+    cmd->drawInstanced(6, megamix::pyro::frame.draw.explosionSeconds >= 0 ? 432 : 320, 0, 0);
 }
 } // namespace RT64::PyroRenderer
