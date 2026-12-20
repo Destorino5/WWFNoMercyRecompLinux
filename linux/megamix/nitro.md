@@ -8,8 +8,7 @@ configured No Mercy USA Rev 1 profile.
 ```
 
 Subsequent launches can use `--megamix nitro` alone. To isolate the venue from
-the DDP import, use `--megamix kane,tazz,nitro`. The launcher also has a Nitro
-exhibition. The donor is stored locally at `megamix/wcw.revenge.us.z64` under
+the DDP import, use `--megamix kane,tazz,nitro`. For the regular selector, choose **Megamix Exhibition** in the launcher. The donor is stored locally at `megamix/wcw.revenge.us.z64` under
 the profile reported by `--config-dir`. See [media.md](media.md) for optional
 theme audio. Nitro has a static sign above the opening. Even if a local
 movie is present, no entrance video should appear in this venue.
@@ -19,14 +18,13 @@ movie is present, no entrance video should appear in this venue.
 The exhibition registry gives Nitro venue ID `0x564e0001`. The executable
 routes it through the existing RAW match layout. This keeps the collision,
 ring rules, cameras and entrance path usable without indexing fixed-size
-ROM tables with a new value. Use the WCW page on Arena in Megamix Exhibition or the direct shortcut.
+ROM tables with a new value. Choose **WCW NITRO** on the Single Match Arena tab or use the direct shortcut.
 The stock arena table and save format stay unchanged.
 
 The build runs `nitro_patch.py` on temporary copies of generated functions.
 The script checks its target addresses, accepts an identical second run and
 rejects missing, duplicate or partially patched functions. The importer never
-writes either cartridge or replaces stock file table entries. The private
-file range `0x7000–0x70ff` only resolves on an active Nitro exhibition.
+writes either cartridge or replaces stock file table entries. Only the Arena label and six preview tiles can resolve before a Nitro card is active. The other private files in `0x7000–0x70ff` belong to the active venue.
 
 | No Mercy US 1.1 function | Addition |
 | --- | --- |
@@ -48,7 +46,8 @@ following IDs are hexadecimal. No extracted assets ship with the code.
 
 | Revenge source | Use in Nitro |
 | --- | --- |
-| `360–368`, `314` | Centre sign, twin towers, lights, banners, WCW letters and lit floor. |
+| `03E`, `03F` | 58 mesh and triangle blocks, nine material pairs and the native event emblem. The close-up stage and the playable stage share the same set. |
+| `360–368`, `314` | Distant set. Centre sign, twin towers, lights, banners, WCW letters and lit floor. |
 | `315–316`, `36B–376` | CI4 stage textures and RGBA5551 palettes. |
 | `2F5–2F6`, `2F8–2FB`, `369–36A`, `377–37A` | Outside mats, ring canvas and four full-width apron panels. The four rotations of the outside floor are baked into two native objects. |
 | `2EE–2EF`, `2F1–2F2`, `30B–30C` | Posts, turnbuckle links and guardrail surfaces. The pad logo comes from the centre panel of the apron. |
@@ -65,24 +64,27 @@ helped identify the original venue assets.
 
 ## Stage, aisle and entrance camera
 
-The local stage and the arena load different object lists. Both now use the
-donor's tower spacing and square sign at their original proportions. Mesh
-`360` references the same static palette and texture (`36B`, `36C`) in both
-lists. Nitro has no frame upload hook or video surface. The entrance skips
-the stock full-screen clip for every wrestler in this venue.
+The room loader requests 73 stage objects. Archive `03E` supplies 29
+meshes. Both WCW letter fronts reset the 32-vertex cache near the end,
+so the importer builds 31 batches. It checks member offsets, texture
+sizes, indices and signed coordinate ranges before publishing the files.
+The importer fits the original 3,000-unit floor to a 900-unit deck,
+keeps the four trusses in depth and rotates each WCW plinth with its
+letters to meet the No Mercy wall at `z=-120`. This keeps the side lanes
+clear without replacing collision segments `12E` and `134`. The donor's
+tower lights use the same material as the distant set.
 
-DDP's temporary No Mercy slot supplied a pulsing blue wash. Only the lighting
-lookup for his Nitro entrance clears the colour selector (`0x0F00`), using
-the native neutral preset and fades. The wrestler record, music and effect
-selection remain unchanged. Other entrants retain their own lighting.
+The walkout uses a flat approach. In fight room 10 the loader substitutes
+a level floor down to `z=-540` and the sloping return surface that drops
+200 units by `z=-1040`. The transition, collision, hit detection, AI and
+fight camera remain game-owned. The stage still loads separately from
+ringside. The ring view uses the lower-detail set at `z=2490`. The walk
+controller translates the runner's depth by 2,300 units at the cut.
 
-The scene loader at `8001D974` places the arena stage at `z=1500`. The mesh
-decoder at `8000C1A8` adds 16 times the signed origin byte to the signed
-coordinate of each vertex, then multiplies by 10 for these models. Moving
-the stage decorations 280 units towards the ring puts the tower bases at
-`z=2490`. The local stage uses the same geometry shifted by five origin
-steps, with the towers at `z=190`. A point on the close-up stage therefore
-translates to arena space by adding 2300 to its depth.
+The event graphic at member 18 of archive `03F` is a 64×64 TEX image.
+The entrance nameplate and the native VS group use that graphic. The
+arena sign stays static. DDP's Nitro entrance takes the neutral light
+preset and native fades. No entrant gets a full-screen or stage video here.
 
 The original level floor from mesh `314` now meets the end of the guardrails
 at `z=2020`. Two additional tiles span the aisle to the ringside mats at
@@ -93,8 +95,7 @@ path all start at `y=0`. The ring slide still supplies the rise onto the mat.
 The five original stage effect origins at `z=2350` in rows `80131DAC–80131DCC`
 also follow the floor. The loader substitutes `y=0` only as it reads the
 original height of 160, leaving the source rows and effects untouched.
-The match keeps the flat backdrop. No backstage collision or room-transition
-code changes.
+The match uses the distant set from ringside until the game enters the stage room.
 
 The [walk controller](walk.md) starts Nitro on a higher ring-centred camera
 path. This keeps the close steps and commentary table away from the edge of
@@ -117,9 +118,8 @@ c++ -std=c++20 -Wall -Wextra -Werror -O2 nitro.cpp nitro_test.cpp -o /tmp/nitro-
 ```
 
 The fixture checks malformed input, inactive-card isolation, mesh identity,
-triangle bounds, level floor joins and tower positions in both coordinate
-systems. It checks the original logo bytes, retired movie IDs, event emblem
-and dynamic rope colours. The lighting check covers both players and an inactive card.
+triangle bounds, tower positions, plinth clearance and the playable return slope. It checks the original logo bytes, retired movie IDs, event emblem
+and dynamic rope colours. The lighting check covers both players and an inactive card. Supply the No Mercy USA Rev 1 .z64 as a second argument to check menu artwork too.
 
 For playtesting, check the following.
 

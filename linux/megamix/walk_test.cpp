@@ -167,12 +167,39 @@ int main() {
     nm_walk_stop(ram.data());
     assert(stops == 3);
 
+    // Only DDP's model in Superstar Select can borrow the celebration.
+    // The preview follows his sideways step without editing the ring clip.
+    finale[3]=126;
+    finale[10]=0x64;
+    finale[11]=80;
+    for (unsigned screen : {0x1a,0x1b}) {
+        set(0x457a4,screen<<16);
+        set(0x106128,0x80000000+actor);
+        set(0x1064b0,0xd01);
+        ctx.r4=0x80000000+actor;
+        ctx.r5=0xe5;
+        assert(nm_motion_resolve(ram.data(),&ctx) && ctx.r2==0x6d36);
+        ctx.r5=ctx.r2;
+        ctx.r4=0;
+        assert(nm_motion_frame(ram.data(), &ctx, 1));
+        assert(uint16_t(readWord(0x100004))==0x6414 && finale[11]==80);
+        ctx.r4=0x80000000+actor;
+        ctx.r5=0xe5;
+        set(0x1064b0,1);
+        assert(!nm_motion_resolve(ram.data(),&ctx));
+    }
+    set(0x457a4,0x2a0000);
+    set(0x1064b0,0xd01);
+    assert(!nm_motion_resolve(ram.data(),&ctx));
+    ctx.r4=0x6d11;
+    ctx.r5=0x6d11;
+
     // The imported bytes remain accessible to the donor reader. An ordinary
     // slot must still use the stock decoder, including on a later exhibition.
     set(0xa4038, 1);
     update(3);
     update(4);
-    assert(!nm_motion_header(&ctx, 0) && !nm_motion_resolve(&ctx));
+    assert(!nm_motion_header(&ctx, 0) && !nm_motion_resolve(ram.data(), &ctx));
     ctx.r4 = 0;
     assert(!nm_motion_frame(ram.data(), &ctx, 1));
     assert(!nm_motion_status(ram.data(), &ctx));

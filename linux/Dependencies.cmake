@@ -127,7 +127,7 @@ endforeach()
 
 target_include_directories(NoMercyRecompiled PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 target_sources(NoMercyRecompiled PRIVATE
-    "${mm}/screens.cpp" "${mm}/roster.cpp" "${mm}/portrait.cpp" "${mm}/library.cpp" "${mm}/registry.cpp" "${mm}/cue.cpp" "${mm}/media.cpp" "${mm}/walk.cpp" "${mm}/revenge.cpp" "${mm}/nitro.cpp")
+    "${mm}/screens.cpp" "${mm}/roster.cpp" "${mm}/venue.cpp" "${mm}/portrait.cpp" "${mm}/library.cpp" "${mm}/registry.cpp" "${mm}/cue.cpp" "${mm}/media.cpp" "${mm}/walk.cpp" "${mm}/revenge.cpp" "${mm}/nitro.cpp")
 linux_patch(recompui src/base/ui_state.cpp)
 linux_patch(rt64 src/render/rt64_texture_cache.cpp)
 linux_patch(rt64 src/hle/rt64_rdp_tmem.cpp)

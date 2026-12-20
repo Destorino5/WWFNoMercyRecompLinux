@@ -35,7 +35,7 @@ static void checkBytes(uint32_t p, std::span<const uint8_t> data) {
 }
 
 int main(int argc, char** argv) {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     std::ifstream in(argv[1],std::ios::binary);
     std::vector<uint8_t> rom(0x1000000);
     assert(in.read(reinterpret_cast<char*>(rom.data()),rom.size()));
@@ -44,6 +44,12 @@ int main(int argc, char** argv) {
     assert(!megamix::initNitro(rom) && !megamix::nitroReady());
     rom[0x374b6] ^= 1;
     assert(megamix::initNitro(rom) && megamix::nitroReady());
+    if (argc==3) {
+        std::ifstream in(argv[2],std::ios::binary);
+        std::vector<uint8_t> game(0x2000000);
+        assert(in.read(reinterpret_cast<char*>(game.data()),game.size()));
+        assert(megamix::initNitroMenu(game));
+    }
     auto stage = []{ return nm_nitro_list(ram,0x80050370,0x8005038c,13); };
     assert(!stage() && !nm_nitro_material(ram,0x7f8,0x7f7));
     active = true;
@@ -71,7 +77,7 @@ int main(int argc, char** argv) {
     assert(readGuest<uint16_t>(closeup+144) == 0x7014);
     assert(readGuest<uint16_t>(closeup+0x100+144) == 0);
     auto key = readGuest<uint16_t>(base+0x100+18);
-    assert(key == readGuest<uint16_t>(closeup+0x100+18) && key == 0x708b);
+    assert(key == 0x708b);
     writeGuest<uint32_t>(0x8008400c,dest);
     nm_nitro_ropes(ram,dest,0);
     for (unsigned i=0; i<84; ++i)
@@ -81,11 +87,11 @@ int main(int argc, char** argv) {
     assert(badge != dest && readGuest<uint32_t>(badge) == 0x54455800);
     auto original = megamix::revenge::file(rom,0x36c);
     auto palette = megamix::revenge::file(rom,0x36b);
-    checkBytes(badge+16,palette);
-    checkBytes(badge+48,std::span(original).subspan(8));
+    auto signs = megamix::revenge::file(rom,0x3f);
+    checkBytes(badge,std::span(signs).subspan(megamix::revenge::u32(signs,4+18*4),2096));
     assert(nm_nitro_badge(ram,0x80125280,dest) == dest);
 
-    // Both stage lists share the donor's original logo pair. The retired
+    // The distant sign retains the original palette. The retired
     // movie keys are inaccessible, even while a Nitro card is active.
     assert(nm_nitro_file(ram, desc, key, dest));
     checkBytes(dest, palette);
@@ -94,25 +100,48 @@ int main(int argc, char** argv) {
     assert(!nm_nitro_file(ram, desc, 0x70e8, dest));
     assert(!nm_nitro_file(ram, desc, 0x70e9, dest));
 
-    // Apart from the origin shift, the actor must see the same set in
-    // local and arena space (especially the aisle UVs at the camera cut).
-    constexpr uint32_t other = dest + 0x1000;
-    for (unsigned i = 0; i < 12; ++i) {
-        assert(readGuest<uint16_t>(base+0x100+2*i) == readGuest<uint16_t>(closeup+0x100+2*i));
-        assert(nm_nitro_file(ram, desc, readGuest<uint16_t>(base+2*i), dest));
-        auto size = readGuest<uint32_t>(desc+8);
-        assert(nm_nitro_file(ram, desc, readGuest<uint16_t>(closeup+2*i), other));
-        assert(size == readGuest<uint32_t>(desc+8));
-        for (unsigned j = 0; j < size; ++j)
-            assert(readGuest<int8_t>(dest+j) == readGuest<int8_t>(other+j) + (j == 6 ? 5 : 0));
+    // The walkout and fight share the real close-up geometry. Inspect
+    // both vertex cache restarts and each material pair through the loader.
+    constexpr uint32_t other=dest+0x1000;
+    auto part = [&](unsigned i){return readGuest<uint16_t>(closeup+i*2);};
+    assert(part(0)==0x70da && part(1)==0x70dc);
+    for (unsigned i=0; i<34; ++i) {
+        if (i>=2 && i<33) assert(part(i)==0x70a0+i-2);
+        assert(nm_nitro_file(ram,desc,part(i),dest));
+        const auto nv=readGuest<uint8_t>(dest+1), nf=readGuest<uint8_t>(dest+2);
+        assert(nv && nv<=32 && nf && nf<=40);
+        assert(readGuest<uint32_t>(desc+8)==8+8u*nv+3u*nf);
+        for (unsigned j=0; j<3u*nf; j++) assert(readGuest<uint8_t>(dest+8+8*nv+j)<nv);
+        unsigned palette=readGuest<uint16_t>(closeup+0x100+2*i);
+        assert(nm_nitro_file(ram,desc,palette,other) && readGuest<uint32_t>(desc+8)==32);
+        assert(nm_nitro_file(ram,desc,palette+1,other));
+        assert(readGuest<uint32_t>(desc+8)==8u+(readGuest<uint8_t>(other)+1u)*(readGuest<uint8_t>(other+1)+1u)/2);
+        for (unsigned j=0; j<nv; j++) {
+            auto at=[&](unsigned axis) {
+                return (1+readGuest<uint8_t>(dest))*(16*readGuest<int8_t>(dest+4+axis)+
+                                                      readGuest<int8_t>(dest+8+8*j+axis));
+            };
+            if (i==2) assert(at(1)==0 && (at(2)==-680 || at(2)==220));
+            if (i==21 || i==22) {
+                assert(std::abs(at(0))>=178 && std::abs(at(0))<640 && at(2)>=-122);
+                assert(at(1)==0 || at(1)==90);
+            }
+        }
     }
+    writeGuest<uint32_t>(0x80159628,10);
+    assert(nm_nitro_list(ram,0x800508a0,0x80050934,73)==closeup);
+    assert(part(0)==0x70db && part(1)==0x70df && part(2)==0x7014);
+    for (unsigned i=3;i<33;i++) assert(part(i)==0x70a0+i-2);
+    assert(nm_nitro_file(ram,desc,part(1),dest));
+    assert(readGuest<int8_t>(dest+9)==0 && readGuest<int8_t>(dest+10)==-54);
+    assert(readGuest<int8_t>(dest+17)==-20 && readGuest<int8_t>(dest+18)==-104);
+    writeGuest<uint32_t>(0x80159628,0);
 
-    // Decode positions as the guest mesh reader does. Check all three
-    // sections of the floor, the tower bases and the square sign in both
-    // coordinate systems. The aisle must have no step or hole at the deck.
-    for (auto list : {base, closeup}) {
-        const int root = list == base ? 1500 : 0;
-        const int portal = list == base ? 2490 : 190;
+    // Retain the distant set's floor, static sign and towers at ringside.
+    {
+        const auto list=base;
+        constexpr int root = 1500;
+        constexpr int portal = 2490;
         for (unsigned part : {2, 3, 4, 9, 10, 11}) {
             auto model = readGuest<uint16_t>(list + part*2);
             assert(nm_nitro_file(ram, desc, model, dest));
@@ -159,6 +188,12 @@ int main(int argc, char** argv) {
     assert(nm_nitro_emitter_height(0x80131dac, 160) == 160);
     assert(nm_nitro_lighting(ram, 0x101) == 0x101);
     for (uint32_t i=0x7000; i<=0x70ff; ++i) {
+        if ((i==0x70c1 && argc==3) || (i>=0x70c2 && i<=0x70c7)) {
+            assert(nm_nitro_file(ram,desc,i,dest));
+            assert(readGuest<uint32_t>(dest)==0x54455800);
+            assert(readGuest<uint32_t>(desc+8)==(i==0x70c1 ? 2096 : 2576));
+            continue;
+        }
         assert(!nm_nitro_file(ram,desc,i,0));
         assert(!nm_nitro_file(ram,desc,i,dest));
     }

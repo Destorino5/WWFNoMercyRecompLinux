@@ -285,7 +285,6 @@ struct Manager final : Rml::EventListener {
 
 Doc *hud=nullptr;
 unsigned lastBits=~0u;
-bool queued=false;
 string perf;
 void pollStats() {
     static auto last=Clock::now();
@@ -339,38 +338,18 @@ bool handle(const SDL_Event& event) {
 bool update(Rml::Context* context, bool inGame, bool paused) {
     if (!inGame && openLibrary.exchange(false) && !manager.doc) manager.start(context);
     if (manager.doc) { manager.process(); manager.render(); }
-    auto state=selection.load();
-    if (!inGame || paused || (!state.arena && !diagnostics)) {
+    if (!inGame || paused || !diagnostics) {
         close(hud);lastBits=~0u;return false;
     }
-    if (diagnostics) pollStats();
-    const unsigned bits=state.arena|(state.browsing<<1)|(unsigned(diagnostics.load())<<2);
-    if (bits==lastBits && hud) return true;
-    lastBits=bits;
-    if (!queued && !arena.rgba.empty()) {
-        recompui::queue_image_from_bytes_rgba32("?/mm/nitro",arena.rgba,arena.width,arena.height);
-        queued=true;
-    }
+    pollStats();
+    if (lastBits==1 && hud) return true;
+    lastBits=1;
     if (!hud) hud=make(context,R"css(
-        .bar {position:absolute; left:0; width:100%; text-align:center; background-color:#080e1bf4;
+        .bar {position:absolute; left:0; top:0; width:100%; text-align:center; background-color:#080e1bf4;
               padding:10dp 0dp; font-size:24dp; color:#f5c461;}
-        .panel {position:absolute; left:18%; top:25%; width:64%; background-color:#101728;
-                border:2dp #667fa0; border-radius:14dp; text-align:center; padding:30dp 0dp;}
-        .title {font-size:48dp; font-weight:bold; color:#ffcb69;}
-        .who {font-size:36dp; font-weight:bold; margin:14dp;}
-        .photo {display:block; margin:23dp auto; height:252dp; width:252dp;}
     )css");
     if (!hud) return false;
-    string out;
-    if (diagnostics) out="<div class='bar' style='top:0;'>"+perf+"</div>";
-    if (state.arena && state.browsing) {
-        out+="<div class='panel'><div class='title'>WCW 1998</div>";
-        if (queued) out+="<img class='photo' src='?/mm/nitro' />";
-        out+="<div class='who'>Monday Nitro</div>Confirm to select   ·   Z to return</div>";
-    } else if (state.arena) {
-        out+="<div class='bar' style='bottom:0;'>Z    WCW Monday Nitro</div>";
-    }
-    hud->SetInnerRML(out);
+    hud->SetInnerRML("<div class='bar'>"+perf+"</div>");
     return true;
 }
 void dispose() { manager.finish();close(hud); }

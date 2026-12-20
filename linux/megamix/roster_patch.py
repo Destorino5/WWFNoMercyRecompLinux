@@ -3,7 +3,11 @@ from pathlib import Path
 import re
 import sys
 
-HEADER = """// AKI roster extension
+HEADER = """// AKI roster and venue extensions
+extern unsigned nm_venue_open(uint8_t*, unsigned, unsigned);
+extern unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
+extern unsigned nm_venue_confirm(unsigned);
+extern uint32_t nm_venue_vs(uint8_t*, uint32_t);
 extern int nm_roster_pages(uint8_t*);
 extern uint32_t nm_roster_list(uint8_t*);
 extern uint32_t nm_roster_base(uint8_t*, uint32_t);
@@ -120,7 +124,7 @@ def patch(directory):
     # The participant frames use the general cache, while the grid owns a
     # separate pool. Admit only the added portrait to the general cache.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
-         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100;")
+         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100 || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.
@@ -136,6 +140,32 @@ def patch(directory):
             units[unit]=code[:at]+capture+code[at:]
         edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r2, 0X45B3);",
              f"ctx->r{reg} = nm_roster_portrait(portrait_{pc}, ADD32(ctx->r2, 0X45B3));")
+
+    # Leave the original Arena objects, compaction, D-pad repeat, audio
+    # and tabs intact. Scroll the visible labels before the cursor commits.
+    edit(57,"12D700","MEM_H(-0X7684, ctx->r1) = ctx->r16;",
+         "MEM_H(-0X7684, ctx->r1) = nm_venue_open(rdram, ctx->r16, ctx->r18);")
+    edit(51,"10BECC","ctx->r2 = MEM_H(ctx->r4, 0X4);",
+         """if ((uint32_t)ctx->r4 == 0x80158978u) ctx->r16 = nm_venue_scroll(rdram, ctx->r4, ctx->r16);
+    ctx->r2 = MEM_H(ctx->r4, 0X4);""")
+    # Confirm and tab-navigation paths resolve the added venue before
+    # the layout byte can ever reach a stock venue lookup.
+    for unit,pc,n in [(51,"10D19C",2),(51,"10D288",1),(52,"10DF64",1),(52,"110A18",1),(52,"110A34",1)]:
+        edit(unit,pc,"MEM_B(-0X6B91, ctx->r1) = ctx->r2;",
+             "MEM_B(-0X6B91, ctx->r1) = nm_venue_confirm(ctx->r2);",n)
+    # The tab also saves a layout for the next visit. The Nitro cursor
+    # lives in the extension, so keep that byte within stock bounds.
+    for pc,n in [("10E008",1),("110A84",2)]:
+        edit(52,pc,"MEM_B(-0X7EAA, ctx->r1) = ctx->r2;",
+             "MEM_B(-0X7EAA, ctx->r1) = nm_venue_confirm(ctx->r2);",n)
+    # 650A is the composite preview. 650B is a row with its own label
+    # and six preview tiles. Never index the ten-element stock arrays for it.
+    edit(56,"124874","ctx->r5 = MEM_HU(ctx->r5, -0X7FBC);",
+         "ctx->r5 = ctx->r16 == 11 ? 0x70c1 : MEM_HU(ctx->r5, -0X7FBC);")
+    edit(56,"12478C","ctx->r5 = MEM_HU(ctx->r2, 0X0);",
+         "ctx->r5 = ctx->r21 == 66 ? 0x70c2 + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
+    edit(53,"116200","ctx->r18 = MEM_W(ctx->r18, -0X6804);",
+         "ctx->r18 = S32(nm_venue_vs(rdram, MEM_W(ctx->r18, -0X6804)));")
 
     for unit,code in units.items():
         if HEADER not in code:

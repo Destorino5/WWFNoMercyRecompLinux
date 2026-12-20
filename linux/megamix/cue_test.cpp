@@ -90,12 +90,25 @@ int main() {
     group(0);
     assert(!readCue().id);
     profile(0x514);
+    auto levels=[] {
+        nm_cue_house_lights(ram.data());
+        std::array<uint16_t,3> c;
+        for (unsigned i=0;i<3;i++) std::memcpy(&c[i],ram.data()+((0x1056d4+2*i)^2),2);
+        return c;
+    };
+    tick(kKane, 3, 0);
     tick(kKane, 3, 90);
+    assert((levels()==std::array<uint16_t,3>{16,16,16}));
     assert(!readCue().id);
     group(0);
     assert(readCue().id == kKane && nm_cue_replaces_sprite(3));
     assert(!nm_cue_replaces_sprite(7) && sounds == 11);
+    const std::array<uint16_t,3> red{95,31,31};
+    assert(levels()==red);
+    tick(kKane, 4, 0);
+    assert(levels()==red);
     tick(kKane, 5, 5);
+    assert(levels()==red);
     assert(!readCue().id && !nm_cue_replaces_sprite(3));
     tick(kKane, 7, 227);
     assert(!readCue().id);
@@ -104,6 +117,29 @@ int main() {
     assert(readCue().ring && sounds == 12 && last == 0x40d);
     tick(kKane, 7, 229);
     assert(readCue().ring && readCue().seconds > 0 && sounds == 12);
+    const unsigned end=228+(extended()?46:32);
+    tick(kKane,7,end);
+    assert(levels()==red);
+    auto prior=red;
+    for (unsigned i=1;i<=24;i++) {
+        tick(kKane,7,end+i);
+        auto c=levels();
+        assert(c[0]>=prior[0] && c[1]>=prior[1] && c[1]==c[2] && c[1]-prior[1]<=6);
+        prior=c;
+    }
+    assert((prior==std::array<uint16_t,3>{127,127,127}));
     megamix::cue::clear();
-    assert(!readCue().id);
+    ram[0x1056d6]=42;
+    assert(!readCue().id && levels()[0]==42);
+    profile(0x625);
+    tick(kKane,3,0);
+    assert(levels()[0]==42);
+    profile(0x514);
+    tick(kKane,3,0);
+    assert(levels()[0]==16);
+    tick(kKane,4,0);  // skipped before dispatch
+    ram[0x1056d6]=54;
+    assert(levels()[0]==54);
+    tick(kKane,3,0,false);
+    assert(levels()[0]==54);
 }

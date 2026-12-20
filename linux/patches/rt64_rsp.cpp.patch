@@ -6,7 +6,36 @@
 +#include "megamix/pyro.h"
 
  #include <array>
-@@ -552,5 +553,9 @@
+@@ -149,5 +150,5 @@
+     static std::mutex g_wcwLocalMatrixMutex;
+     // entityAddr is the object's own local-matrix address: a stable per-object identity across frames.
+-    struct WcwLocalMatrixEntry { hlslpp::float4x4 pureLocal; hlslpp::float4x4 camera; uint32_t entityAddr = 0; };
++    struct WcwLocalMatrixEntry { hlslpp::float4x4 pureLocal; hlslpp::float4x4 camera; uint32_t entityAddr = 0; unsigned remaining = 1; };
+     static std::unordered_map<uint32_t, WcwLocalMatrixEntry> g_wcwLocalMatrixByAddr;
+     // The camera address differs per game (No Mercy 0x80062BA8, WM2000 0x80057198, VPW2 0x80056F78).
+@@ -207,5 +208,13 @@
+     }
+
+-    // One-shot lookup by the force-matrix upload address.
++    // Imported skinned meshes can bind a joint again for adjacent
++    // triangles. Reserve those reads on this upload only. The next
++    // conversion of the node starts with a fresh single-use entry.
++    extern "C" void wcw_interp_retain_joint(uint32_t address, unsigned reads) {
++        std::lock_guard<std::mutex> lock(g_wcwLocalMatrixMutex);
++        auto it = g_wcwLocalMatrixByAddr.find(address);
++        if (it != g_wcwLocalMatrixByAddr.end()) it->second.remaining = 1 + reads;
++    }
++
+     static bool wcwLookupLocalMatrix(uint32_t stagingAddr, hlslpp::float4x4 &outLocal, hlslpp::float4x4 &outCamera, uint32_t &outEntityAddr) {
+         std::lock_guard<std::mutex> lock(g_wcwLocalMatrixMutex);
+@@ -217,5 +226,5 @@
+         outCamera = it->second.camera;
+         outEntityAddr = it->second.entityAddr;
+-        g_wcwLocalMatrixByAddr.erase(it);
++        if (--it->second.remaining == 0) g_wcwLocalMatrixByAddr.erase(it);
+         return true;
+     }
+@@ -552,5 +561,9 @@
              (state->ext.workloadQueue->ext.sharedResources->userConfig.refreshRate != UserConfiguration::RefreshRate::Original) &&
              (getenv("WCW_HFR_NOCAMERA") == nullptr);
 -        if (!WcwRaytracer::active() && !wcwInterpCamera) {

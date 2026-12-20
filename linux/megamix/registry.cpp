@@ -2,7 +2,8 @@
 #include "roster.h"
 #include "catalogue.h"
 #include "display.h"
-#include "exhibition.h"
+#include "librecomp/game.hpp"
+#include "venue.h"
 #include "revenge_files.h"
 #include "native60.h"
 #include "walk.h"
@@ -73,7 +74,6 @@ bool registerDonor(const std::vector<uint8_t>& donor) {
     if (installed) {
         display::portrait=decode(donor,0xa95,0xa97);
         roster::loadPortrait();
-        display::arena=decode(donor,0x36b,0x36c);
     }
     return installed;
 }
@@ -155,13 +155,6 @@ void openExhibition() {
     std::fprintf(stderr,"[megamix] Exhibition menus enabled\n");
 }
 
-// Test 4 venue picker. Only the arena screen needs this until 4.2.
-// Superstar selection, preview, attire checks and billing belong to the game.
-struct Menu {
-    unsigned previous=0;
-    bool browsing=false, nitro=false;
-} menu;
-
 void menus(uint8_t* ram) {
     roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
@@ -170,44 +163,24 @@ void menus(uint8_t* ram) {
     const unsigned slot=get<uint32_t>(ram,0xbd948);
     if (!singles || screen==0 || screen==2 || screen==7 || screen==6) {
         active=false;
-        menu={};
-        exhibition::context=0;
-        exhibition::toggle=0;
-        display::selection.store({});
+        venue::reset();
         return;
     }
-    if (menu.previous==5 && screen!=5) {
-        menu.nitro=menu.browsing && screen==0x15;
-        menu.browsing=false;
-        if (menu.nitro) put<uint16_t>(ram,0x15897c,0);
-    }
-    if (screen==5 && menu.previous!=5) menu.browsing=menu.nitro;
-    if (selecting && menu.nitro) {
-        put<uint8_t>(ram,0xbd5a0,0);
-        put<uint8_t>(ram,0xa10f1,0);
-    }
+    if (screen==5 || (selecting && slot<2)) active=false;
     if (screen==0x19 || screen==0x2a || (selecting && slot==2)) {
         const auto who=[&](unsigned i) { return roster::resolve(get<uint32_t>(ram,0xa4038+4*i)); };
-        selected={who(0),who(1),menu.nitro ? Venue::Nitro : static_cast<Venue>(get<uint8_t>(ram,0xbd5a0))};
+        selected={who(0),who(1),venue::selected(get<uint8_t>(ram,0xbd5a0))};
         if (!active && selected.needsDonor())
             std::fprintf(stderr,"[megamix] Selected %08x vs %08x venue=%08x\n",
                          unsigned(selected.first),unsigned(selected.second),unsigned(selected.venue));
         active=selected.needsDonor();
     }
-    if (screen==5 || (selecting && slot<2)) active=false;
-    menu.previous=screen;
-    const bool arena=screen==5 && get<uint32_t>(ram,0xa872c)==0;
-    unsigned context=0;
-    if (arena) {
-        const unsigned index=get<uint16_t>(ram,0x15897c);
-        context=(1u<<16)|(menu.browsing?2:0)|(index==0?4:0)|(index==7?8:0);
-        if (exhibition::toggle.exchange(0)==context) {
-            menu.browsing=!menu.browsing;
-            context^=2;
-        }
-    } else exhibition::toggle=0;
-    exhibition::context=context;
-    display::selection.store({arena,menu.browsing});
+}
+
+extern "C" unsigned nm_venue_open(uint8_t* ram, unsigned cursor, unsigned unlocked) {
+    if (!picker || !installed || get<uint32_t>(ram,0xa957c)!=1 ||
+        get<uint16_t>(ram,0xa9582)!=2 || !initNitroMenu(recomp::get_rom())) return cursor;
+    return venue::open(ram,cursor,unlocked);
 }
 
 bool isDdp(unsigned slot) {

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <map>
 
+extern "C" void wcw_interp_retain_joint(uint32_t, unsigned) {}
 namespace {
 using namespace megamix;
 using namespace megamix::revenge;

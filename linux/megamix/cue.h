@@ -12,6 +12,7 @@ void clear();
 extern "C" {
 #endif
 void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx);
+void nm_cue_house_lights(uint8_t* ram);
 int nm_cue_replaces_sprite(unsigned type);
 #ifdef __cplusplus
 }

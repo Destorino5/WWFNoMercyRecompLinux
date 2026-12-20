@@ -56,9 +56,10 @@ reuse an observed taunt if available, otherwise a short stance.
 
 ## DDP motion path
 
-The Nitro entrance has two coordinate systems. Its portal is at z=190
-on the local set and z=2490 in the arena, so adding 2300 to local z keeps
-the wrestler at the same point on the floor across the cut. DDP starts
+The Nitro entrance uses the close-up truss set in the stage room and
+a distant set in the arena. The runner adds 2,300 to local z across
+the cut. The walk and fight floors are described in [nitro.md](nitro.md).
+DDP starts
 at z=146, walks 200 ticks at 4 units per tick, poses for 147 ticks and
 starts the run on the next tick. The stock nameplate
 finishes during the pose. The transition to arena space at z=1646 leaves

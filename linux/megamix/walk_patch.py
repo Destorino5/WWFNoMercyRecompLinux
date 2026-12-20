@@ -22,7 +22,7 @@ HOOKS = {
         "800DA568": "nm_walk_draw(rdram);",
         "800DA710": "nm_walk_stop(rdram);",
     },
-    42: {"800E609C": "if (nm_motion_resolve(ctx)) return;"},
+    42: {"800E609C": "if (nm_motion_resolve(rdram, ctx)) return;"},
     47: {"8010B778": "nm_walk_begin(rdram, ctx);"},
 }
 

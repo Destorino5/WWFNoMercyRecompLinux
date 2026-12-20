@@ -30,6 +30,13 @@ def patch(folder: Path) -> None:
             if end - start > 256 or not code[start:end].endswith("    " + call):
                 raise ValueError(f"{path}: unexpected instruction sequence at {address}")
             code = code[:end - len(call) - 4] + hooked + code[end:]
+        if unit == 49:
+            marker = "    // 0x8011E0D4: lui         $a1, 0x8010"
+            if code.count(marker) != 1:
+                raise ValueError("Unexpected entrance lighting pass")
+            update = "    nm_cue_house_lights(rdram);\n"+marker
+            if update not in code:
+                code = code.replace(marker,update)
         if code != original:
             changes[path] = code
     for path, code in changes.items():

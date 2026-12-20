@@ -48,7 +48,6 @@
 #include "megamix/registry.h"
 #include "megamix/media.h"
 #include "megamix/display.h"
-#include "megamix/exhibition.h"
 namespace recompui::config { void sync_launch_graphics(); }
 #endif
 #include "icon_bytes.h"
@@ -731,9 +730,6 @@ static void mod_set_movement_rotation(uint8_t* rdram, recomp_context* ctx) {
 
 static bool get_n64_input_for_mods(int controller_num, uint16_t* buttons, float* x, float* y) {
     const bool ok = recompinput::profiles::get_n64_input(controller_num, buttons, x, y);
-#ifdef __linux__
-    if (ok && buttons) megamix::exhibition::filter(controller_num,*buttons);
-#endif
     const float rotation = mod_movement_rotation.load();
     if (!ok || rotation == 0.0f) {
         return ok;

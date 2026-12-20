@@ -4,7 +4,7 @@ The aim is a single wrestling game with a six-game roster, interchangeable arena
 
 The 30, 60 and 120 FPS options are on main. [Test 4](megamix-test-4.md) introduced singles Exhibition and a launcher media library. [Test 4.1](megamix-test-4.1.md) moves DDP into the regular roster grid on the experimental branch. Classic graphics remain the baseline.
 
-Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) throughout. The temporary Nitro picker is due for removal in 4.2.
+Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directives) throughout. [Test 4.2](megamix-test-4.2.md) retires the temporary Nitro picker. Sign off 4.1 after checking the new DDP preview on both sides of Superstar Select.
 
 ## Playtest schedule
 
@@ -12,7 +12,7 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | --- | --- | --- |
 | Test 4 | Select DDP in **WCW 1998 1** and choose Nitro. Assign entrance video and music by edition. | Face The Rock on RAW and Nitro in both orders. Check names, moves, entrances, rematches, original saves, both Jericho mappings and frame rate after restart. |
 | 4.1 | Give DDP a separate wrestler ID in the normal **WCW 1998 1** grid. Use the original portrait and preview presentation. | Face The Rock with every attire in both orders. Confirm, cancel, reselect, use Random and rematch without losing a stock or CAW slot. |
-| 4.2 | Add Nitro to the original arena list and use the native matchup presentation. | Check preview, logo, wrapping, names and rematch. Compare against a stock match. |
+| 4.2 | Add Nitro to the original arena list, use the native matchup strip and load its 3D set for walkouts and stage fights. Carry the DDP preview and Kane lighting fixes here. | Check the diamond taunt at Smooth 60, red at ignition, fade after the post flames, arena preview, bonus rows, wrapping, names, stage throw, return and rematch. Compare against a stock match. |
 | 4.3 | Stress the expanded menus with 50 independently identified DDP entries and 20 independently identified Nitro venues. | Complete the [menu capacity checks](#menu-capacity-checks) before moving on. |
 | 4.4 | Investigate a continuous stage and aisle before entrance polish. Fix launcher input, Smooth 60 props and weapons, DDP's shirt seam and RT dimming. | Check focus changes, repeated imports, held and released objects, the raised-arm pose and both stock and imported matches. |
 | 4.5 | Refine entrances and add optional link import. | Check Kane's lighting fade, Tazz's intro, The Rock's corner sequence and local media fallback. |
@@ -24,7 +24,7 @@ After the initial prompt tests, verify Nintendo and PlayStation layouts on real 
 
 ## Follow-up to Test 4, before Test 5
 
-Test 4 used The Rock's Type 1 selection to initialise DDP. That consumed an attire and required a second layer of menu graphics. In 4.1 the game carries DDP's own ID and draws both participants through its normal routines. His underlying skeleton and unconverted command defaults are a separate issue. Nitro still relies on RAW's venue selection and collision. Prove the following with one wrestler and one arena before expanding either list.
+Test 4 used The Rock's Type 1 selection to initialise DDP. That consumed an attire and required a second layer of menu graphics. In 4.1 the game carries DDP's own ID and draws both participants through its normal routines. His underlying skeleton and unconverted command defaults are a separate issue. Nitro has its own selection and presentation. It shares RAW's layout, collision and backstage connections. Prove the following with one wrestler and one arena before expanding either list.
 
 | Area | What a player should be able to do |
 | --- | --- |

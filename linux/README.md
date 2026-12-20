@@ -1,8 +1,8 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 4.1** · [Setup and testing checklist](../docs/megamix-test-4.1.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
+**AKI Megamix Test 4.2** · [Setup and testing checklist](../docs/megamix-test-4.2.md) · [Project roadmap](../docs/aki-megamix-roadmap.md)
 
-Choose **Megamix Exhibition** and play a Single Match. On Superstar Select, press the mapped N64 **L** once from **SUPERSTARS 1** to reach **WCW 1998 1**. Select DDP in the normal grid. The Rock keeps his four attires. On the Arena screen, **Z** still opens the Test 4 Nitro page until the arena list update. The game asks for your USA Revenge image once. **Entrances** manages optional local media. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
+Choose **Megamix Exhibition** and play a Single Match. On Superstar Select, press the mapped N64 **L** once from **SUPERSTARS 1** to reach **WCW 1998 1**. Select DDP in the normal grid. The Rock keeps his four attires. Choose **WCW NITRO** in the regular Arena list. Press Up from RAW to wrap straight to Nitro. Its 3D stage is used during walkouts and stage fights. The game asks for your USA Revenge image once. **Entrances** manages optional local media. Use **Start Game** for the original save. DDP's gameplay conversion remains partial.
 
 This is the native x86-64 Linux fork of [jessetbh's No Mercy Recompiled](https://github.com/jessetbh/WWFNoMercyRecomp).
 It runs through SDL2 and Vulkan. Bring your own **WWF No Mercy (USA) Rev 1** ROM.

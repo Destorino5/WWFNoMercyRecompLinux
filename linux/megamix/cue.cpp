@@ -26,6 +26,15 @@ struct Playback {
     }
 } playback;
 
+// The RAW script resets the arena palette to white each tick in its
+// opening shot. The red preset normally begins on the separate walkout
+// set. Carry the actual ignition across both cameras and the movie.
+struct HouseLights {
+    bool active = false;
+    bool ignited = false;
+    unsigned recovery = 0;
+} lights;
+
 constexpr unsigned postDrop = 228; // hand drop in the 0x43e4 ring pose
 constexpr unsigned fireSound = 0x40d;
 constexpr unsigned jetSound = 0x411;
@@ -44,6 +53,7 @@ void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
 
 namespace megamix::cue {
 void clear() {
+    lights = {};
     layers::entrance.store(false, std::memory_order_relaxed);
     playback = {};
     pyro::setCue(0, false, 0);
@@ -52,6 +62,18 @@ void clear() {
 void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect, bool rawArena,
             unsigned phase, unsigned tick) {
     layers::entrance.store(phase >= 3 && phase <= 7, std::memory_order_relaxed);
+    if (effect == kKane && rawArena && !pyro::stockOnly() && phase >= 3 && phase <= 7) {
+        if (phase == 3 && !tick) lights = {};
+        uint32_t profile;
+        std::memcpy(&profile, ram + 0x133c2c, sizeof(profile));
+        lights.active = lights.ignited || (phase == 3 && (profile & 0x70) == 0x10);
+        if (phase == 7) {
+            // Match hotColumn in pyro_emitters.hlsli. Return to the
+            // neutral 0x7f over 24 simulation ticks after the jets end.
+            const auto end = postDrop + (extended() ? 46 : 32);
+            lights.recovery = tick > end ? std::min(tick - end, 24u) : 0;
+        }
+    } else lights = {};
     if (!rawArena || pyro::stockOnly() || (effect != kTazz && effect != kKane) ||
         (phase != 3 && !(phase == 7 && effect == kKane))) {
         playback = {};
@@ -88,9 +110,23 @@ extern "C" void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx) {
             playback.blast = playback.tick;
         }
     } else if (playback.effect == kKane && pattern == 0x10 && group == 0) {
+        lights.active = lights.ignited = true;
         playback.first = playback.tick;
     }
     playback.publish();
+}
+
+// Run after the stock flash updates and before the scene consumes its
+// three native halfword channels. Leave the movie, HUD and fades alone.
+extern "C" void nm_cue_house_lights(uint8_t* ram) {
+    if (!lights.active) return;
+    float t = float(lights.recovery) / 24.f;
+    t = t*t*(3.f-2.f*t);
+    for (unsigned i=0;i<3;i++) {
+        const unsigned red = i ? 31u : 95u; // Rev 1 preset 0x500
+        uint16_t level = lights.ignited ? uint16_t(red + (127-red)*t + 0.5f) : 16;
+        std::memcpy(ram+((0x1056d4+2*i)^2),&level,sizeof level);
+    }
 }
 
 // Skip just the superseded billboard draw. The original effects still

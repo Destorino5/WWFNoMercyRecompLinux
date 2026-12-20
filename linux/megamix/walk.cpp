@@ -9,6 +9,7 @@
 #include "megamix/entrance_frame.h"
 #include <cstdio>
 #include "megamix/registry.h"
+#include "megamix/roster.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
 
@@ -75,9 +76,13 @@ struct Entrance {
 };
 Entrance entrance{};
 
+// The Revenge celebration (move 351) is also the diamond taunt on
+// Superstar Select. Its animation cache is separate from the entrance.
+bool menuPose = false;
 Bytes motion(uint16_t id) {
     if (!nm_motion_private(id)) return {};
-    if (!entrance.active || !entrance.ddp || !megamix::isDdp(entrance.player)) return {};
+    if (!(menuPose && id == ddpRing) &&
+        (!entrance.active || !entrance.ddp || !megamix::isDdp(entrance.player))) return {};
     Bytes data = megamix::ddpMotion(id - foreignBase);
     const unsigned frames = id == ddpStage ? 147 : 126;
     if (data.size() != 4 + frameSize*(1+frames/2) || be16(data, 2) != frames) return {};
@@ -236,6 +241,7 @@ extern "C" void nm_walk_stop(uint8_t* r) {
 }
 
 extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
+    menuPose = false;
     const unsigned state = ctx->r4;
     const unsigned player = word(r, playerIndex);
     if (state < 3 || state > 23 || state%6 < 3 || player >= 4) {
@@ -331,7 +337,11 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             // The lower third uses ticks 256..335. Finish its initial display
             // and hold at the hidden first tick until the normal transition.
             write32(r, phaseTicks, !e.revengeIntro() && e.step < 49 ? 286+e.step : 256);
-            const unsigned finish = e.aisleTicks + e.duration + (e.finale == kaneRing ? 30 : 0);
+            // RAW needs time for the last jets to cool and the house
+            // lights to recover before the native outgoing fade starts.
+            const bool fire = e.venue == raw && !e.nitro && !megamix::pyro::stockOnly();
+            const unsigned tail = e.finale == kaneRing ? (fire ? 58 : 30) : 0;
+            const unsigned finish = e.aisleTicks + e.duration + tail;
             if (e.step + 12 >= finish && !word(r, transition)) write32(r, transition, 2);
             ++e.step;
         }
@@ -439,7 +449,16 @@ extern "C" void nm_walk_draw(uint8_t* r) {
 extern "C" int nm_motion_private(unsigned id) {
     return uint16_t(id) == ddpStage || uint16_t(id) == ddpRing;
 }
-extern "C" int nm_motion_resolve(recomp_context* ctx) {
+extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
+    const unsigned screen = half(ram, 0x457a4);
+    const auto actor = word(ram, 0x106128);
+    menuPose = (screen == 0x1a || screen == 0x1b) && actor >= 0x80000400u &&
+               actor < 0x803ff000u && word(ram, 0x1064b0) == megamix::roster::participant(megamix::Wrestler::Ddp);
+    if (menuPose && uint32_t(ctx->r4) == actor && uint16_t(ctx->r5) == 0xe5 &&
+        !motion(ddpRing).empty()) {
+        ctx->r2 = ddpRing;
+        return 1;
+    }
     if (motion(ctx->r5).empty()) return 0;
     ctx->r2 = uint16_t(ctx->r5);
     return 1;
@@ -480,5 +499,13 @@ extern "C" int nm_motion_frame(uint8_t* r, const recomp_context* ctx, int first)
     const unsigned key = first ? 0 : (half(r,base+6)+1)/2;
     const unsigned offset = 4 + frameSize*std::min<unsigned>(key, (data.size()-4)/frameSize-1);
     for (unsigned i = 0; i < frameSize; ++i) r[((buffer-0x80000000)+i)^3] = data[offset+i];
+    if (menuPose && id == ddpRing) {
+        // Frame the turn inside the original preview column. Track the
+        // sideways step by 75% in the preview's local root, retaining
+        // all of the lean, vertical travel and joint rotations. The low
+        // eleven bits are signed magnitude. Leave the ring clip intact.
+        const auto root = be16(data, offset + 6);
+        write16(r, buffer - 0x80000000u + 6, (root & 0xfc00) | ((root & 0x3ff) / 4));
+    }
     return 1;
 }

@@ -7,6 +7,13 @@ fires all four ring posts on the hand drop. Only the RAW arena gets these
 effects. Nitro, other wrestlers and existing creator settings keep their
 own pyrotechnics.
 
+On RAW, the first Kane group 0 dispatch starts the red house lighting.
+The same cue drives the native colour channels across the subsequent
+cuts. The post salute begins at tick 228. Once the flames finish, a
+24-tick smooth fade restores neutral lighting before the camera fades
+out. The lighting hook leaves the film, HUD, custom stage patterns and
+stock pyro mode alone. Skipping clears the cue.
+
 ## Comparing the timing
 
 - The default test holds the camera on the effects a little longer. The jet tails and the central burst last longer. Kane's edit holds the stage script before its original group 0 command so that both its flash and sound stay together.

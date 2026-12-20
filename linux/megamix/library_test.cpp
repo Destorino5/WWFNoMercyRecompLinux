@@ -1,6 +1,5 @@
 // No copyrighted files or media decoders needed. Run via media_test.sh.
 #include "library.h"
-#include "exhibition.h"
 #include <cassert>
 #include <fstream>
 #include <set>
@@ -73,20 +72,5 @@ int main(int argc, char** argv) {
     std::ofstream(dir/"entrances.json")<<"{invalid";
     assert(!Settings::load(dir).save(dir) && fs::file_size(dir/"entrances.json")==8);
 
-    // A held page key must not alternate pages. Back consumes B and leaves
-    // the game's selection alone. Ignore inputs belonging to the other pad.
-    using namespace exhibition;
-    auto input=[](unsigned pad,uint16_t bits){filter(pad,bits);return bits;};
-    constexpr unsigned arenas=(1u<<16)|4;
-    context=arenas;
-    assert(input(1,0x800)==0x800 && !toggle);
-    assert(input(0,0x30)==0x30 && !toggle); // L and R remain native
-    assert(input(0,0x800)==0 && toggle.exchange(0)==arenas);
-    context=arenas|2;
-    assert(input(0,0x800)==0 && !toggle);
-    assert(input(0,0x8000)==0x8000 && !toggle);
-    assert(input(0,0x4000)==0 && toggle.exchange(0)==(arenas|2));
-    context=0;
-    assert(input(0,0xffff)==0xffff);
-    std::cout<<keys.size()<<" independent mappings, manual edits and guest navigation passed.\n";
+    std::cout<<keys.size()<<" independent mappings and manual edits passed.\n";
 }

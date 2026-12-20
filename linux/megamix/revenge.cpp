@@ -11,6 +11,8 @@
 #include <memory>
 #include <unordered_map>
 
+extern "C" void wcw_interp_retain_joint(uint32_t address, unsigned reads);
+
 namespace megamix {
 namespace {
 using namespace revenge;
@@ -311,6 +313,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
         write(ram, pos + 4, b);
         pos += 8;
     };
+    std::array<unsigned, hair> jointReads{};
     auto mesh = [&](unsigned i, bool last) {
         const auto& p = profile.parts[i];
         unsigned start = 0;
@@ -321,6 +324,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
                 unsigned address = p.vertices + 16 * j + 12;
                 ram[verts + address] = light.shade(matrices[joint], profile.vertices[address / 4]);
             }
+            ++jointReads[joint];
             put(0xdc38000e, nodes[joint] + 0x38 + 0x40 * parity);
             put(0xdb0c0000, 0x10000);
             while (n) {
@@ -357,6 +361,10 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Ddp& profile) {
         }
         mesh(i, true);
     }
+    // The outer node consumes the normal upload. Each skinned group
+    // inside our display list then reuses one of those joint matrices.
+    for (unsigned i = 1; i < jointReads.size(); ++i)
+        if (jointReads[i]) wcw_interp_retain_joint(0x80000000u + nodes[i] + 0x38 + 0x40 * parity, jointReads[i]);
 }
 } // namespace
 

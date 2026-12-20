@@ -12,7 +12,5 @@ inline void sample(bool extra) {
     poses += 1 + unsigned(extra);
 }
 struct Picture { unsigned width{}, height{}; std::vector<char> rgba; };
-inline Picture portrait, arena;
-struct Selection { bool arena, browsing; };
-inline std::atomic<Selection> selection{};
+inline Picture portrait;
 }
