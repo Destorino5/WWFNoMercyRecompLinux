@@ -50,6 +50,7 @@ endif()
 # Vulkan can present scRGB on supporting compositors.
 linux_patch(rt64 src/render/rt64_hdr_output.cpp)
 linux_patch(recompui src/config/ui_config.cpp)
+linux_patch(recompui src/config/ui_config_page_controls.cpp)
 linux_patch(recompui src/config/ui_config_tab_graphics.cpp)
 if (TARGET recompui_wcw_tests)
     target_sources(recompui_wcw_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/test_frame_rate.cpp")
@@ -128,7 +129,7 @@ endforeach()
 
 target_include_directories(NoMercyRecompiled PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 target_sources(NoMercyRecompiled PRIVATE
-    "${mm}/screens.cpp" "${mm}/roster.cpp" "${mm}/venue.cpp" "${mm}/portrait.cpp" "${mm}/library.cpp" "${mm}/registry.cpp" "${mm}/cue.cpp" "${mm}/media.cpp" "${mm}/walk.cpp" "${mm}/revenge.cpp" "${mm}/nitro.cpp")
+    "${mm}/prompts.cpp" "${mm}/screens.cpp" "${mm}/roster.cpp" "${mm}/venue.cpp" "${mm}/portrait.cpp" "${mm}/library.cpp" "${mm}/registry.cpp" "${mm}/cue.cpp" "${mm}/media.cpp" "${mm}/walk.cpp" "${mm}/revenge.cpp" "${mm}/nitro.cpp")
 linux_patch(recompui src/base/ui_state.cpp)
 linux_patch(recompinput src/input_events.cpp)
 linux_patch(rt64 src/render/rt64_texture_cache.cpp)

@@ -61,20 +61,24 @@ and restore its control points immediately. Ease the rope back
 before walking to the centre with the left foot leading. The
 original 43E4 pose drives the post flames and lighting recovery.
 
+## Test 5 floor heights
+
+The Rev 1 event index is 0 for RAW and 2 for SmackDown. These are the two sloped routes. All other regular venues use level ground, including the flat Nitro replacement of event 0. The stage cameras, aisle height sampling and Rumble arrivals share the event rule. The transition between the stage and ring rooms remains. Log rail visibility changes separately from contacts during the walk.
+
 ## The Rock and Triple H
 
 After sliding in, The Rock approaches the corner from inside the ring.
 Use the ankle offsets of 43CF, the full climb, salute and descent,
 with the rope planes at x=−230 and z=230. The two boots meet the
-middle ropes around y=175. The camera stays to one side of the post.
+middle ropes around y=175. Delay forward travel while the second boot rises. Rebuild the two corner rope meshes from their native positions and move the free stations with the climb. Keep both post anchors fixed. Restore the meshes on a skip as well as at the end of the descent. The camera stays to one side of the post.
 
 Triple H and Stephanie walk down the centre of the aisle with a small
 lateral separation. The camera stays on the centreline until the
-guardrails end. Turn at z=430, pass the steps at x=−432 and approach
+guardrails end. Follow a continuous arc to z=430, pass the steps at x=−432 and approach
 the left apron at z=0. Stephanie stops on the floor at z=119, faces
 outwards, plays one complete 31D2 applause action and turns back.
 
-Triple H uses 2E51 to step onto the apron. His private action 6E00
+Triple H uses 2E51 to step onto the apron and 2DDE for both pivots. Only Stephanie uses 2DDF. His private action 6E00
 reads the bottle section of the local 43B0 motion. For both sprays,
 the head and neck settle into their aim before joint evaluation. The
 stage uses a forward aim and the apron uses an upward aim. Smooth 60

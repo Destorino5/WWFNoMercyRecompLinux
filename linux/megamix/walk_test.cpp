@@ -56,6 +56,11 @@ namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
 bool isNitro() { return useNitro; }
 std::span<const uint8_t> ddpMotion(unsigned file) {
+    if (file==0x156e || file==0x156f) {
+        static std::vector<uint8_t> lead(4+98*57),fall(4+98*33);
+        lead[3]=112; fall[3]=64; fall[0]=0x65; fall[1]=0xff;
+        return file==0x156e ? lead : fall;
+    }
     if (file == 0x1d11) return sample;
     if (file == 0x1d36) return finale;
     return {};
@@ -73,7 +78,13 @@ void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, u
 void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches; }
 static unsigned contacts;
 void func_80021B10(uint8_t*,recomp_context* c) {
+    if (c->r5==3) {
+        assert(c->r4==0x80361000);
+        std::memset(ram.data()+0x361000,0,84*16);
+        return;
+    }
     assert(c->r4==0x80360000 && c->r5==0);
+    std::memset(ram.data()+0x360000,0,84*16);
     if (contacts==24) assert(position(0x84414+2*40+4)==-29);
     if (contacts==58) assert(position(0x84414+2*40+4)==0);
     ++contacts;
@@ -92,6 +103,10 @@ void func_80012B24(uint8_t* r, recomp_context* c) {
 }
 
 int main() {
+    for (unsigned i=0;i<10;++i) {
+        assert(megamix::flatAisle(i,false)==(i!=0 && i!=2));
+        assert(megamix::flatAisle(i,true));
+    }
     set(0x106128, 0x80000000+actor);
     set(0xa4038, 4);
     set(0x1066dc, 8);
@@ -190,7 +205,7 @@ int main() {
     ctx.r4 = 0x6d11;
     sample[3] = 147;
     ddp = false;
-    nm_walk_stop(ram.data());
+    nm_walk_stop(ram.data(),&ctx);
     assert(stops == 3);
     // Rebellion returns to dialogue on the same overlay. A cached 6D11
     // is rewound through 80012994 after the entrance has released player 1.
@@ -289,7 +304,7 @@ int main() {
     update(29);
 
     // Other stages should dispatch at their own original times.
-    ram[0xbd5a0 ^ 3] = 1;
+    ram[0xbd5a0 ^ 3] = 2;
     set(0x133c30, 345);
     for (int i=0; i<=315; ++i) update(3);
     assert(readWord(0x133c30) == 345);
@@ -407,13 +422,17 @@ int main() {
     set(0xa4038,1);
     set(0x9ed18,286);
     bool planted=false;
+    set(0x8400c+220*3,0x80361000);
     for (int i=0;i<960 && !readWord(0xa10d4);++i) {
         update(5);
         if (phase==7 && anim()==0x43cf) {
             const auto x=position(actor+0x254), z=position(actor+0x25c);
-            assert(x>=150 && x<=170 && z>=155 && z<=205);
+            assert(x>=149 && x<=170 && z>=155 && z<=205);
             if (tick>80 && tick<110) {
                 assert(x==168 && z==183);
+                assert((readWord(0x361000+(5*12+8)*16+4)>>16)==37);
+                assert((readWord(0x360000+(12+8)*16+4)>>16)==29);
+                assert(readWord(0x361000+8*16+4)==0);
                 planted=true;
             }
         }
@@ -422,6 +441,7 @@ int main() {
     assert(planted);
     assert(nm_walk_water_frame(ram.data())<0);
     update(29);
+    assert((readWord(0x361000+(5*12+8)*16+4)>>16)==0);
 
     // A synthetic table with the correct size for the bottle animation.
     // Exercise both performers without requiring any commercial assets.
@@ -441,18 +461,29 @@ int main() {
     set(actor+0x2f4,0x44680000);
     unsigned applause=0, spray=0, mount=0;
     bool turned=false, passed=false;
+    float lastX=0,lastZ=0;
     for (int i=0;i<1100 && !readWord(0xa10d4);++i) {
         update(5);
         const float x=position(actor+0x254), z=position(actor+0x25c);
         if (phase==6) {
-            if (z>430) assert(x==0);
-            if (x>0 && x<331) assert(z==430);
-            if (z>0 && z<430) assert(x==432);
-            if (x==432 && z==430) turned=true;
-            if (x==432 && z==0) passed=true;
-            assert(position(manager+0x254)<100 || position(manager+0x25c)<=430);
+            for (auto who : {actor,manager}) {
+                const float lateral=position(who+0x254), depth=position(who+0x25c);
+                if (depth>495) assert(lateral<90);
+                if (depth>198 && depth<399) assert(lateral>400);
+                assert(lateral>=0 && lateral<=433);
+                assert(position(who+0x258)==0);
+            }
+            if (x>120 && x<300 && z==430) turned=true;
+            if (x==432 && z<190) passed=true;
+            if (i>1) {
+                const float step=std::hypot(x-lastX,z-lastZ);
+                assert(step>2.9f && step<=4.01f);
+            }
+            lastX=x; lastZ=z;
         }
         if (phase!=7) continue;
+        const unsigned action=anim();
+        assert(action==0x2e51 || action==0x2dde || action==0x6e00 || action==0x2e4f);
         if (anim()==0x2e51) ++mount;
         if (uint16_t(readWord(manager+0x2f0))==0x31d2) {
             assert(position(manager+0x258)==0 && position(manager+0x254)==432);
@@ -477,4 +508,23 @@ int main() {
     assert(turned && passed && mount==24 && applause==105 && spray==135);
     assert(readWord(0xa10d4)==2 && anim()==0x2e4f);
     update(29);
+    // The pair remains available after both entrances stop. The header
+    // and gameplay descriptor must agree, including the prone exit.
+    for (unsigned side=0;side<2;++side) {
+        const unsigned id=0x6e10+side;
+        ctx.r5=id; ctx.r4=0x80100000;
+        assert(nm_motion_resolve(ram.data(),&ctx) && ctx.r2==id);
+        nm_motion_descriptor(ram.data(),&ctx);
+        ctx.r4=id;
+        assert(nm_motion_header(&ctx,0) && ctx.r2==(side?64:112));
+        assert(ram[(0x100000+4)^3]==ctx.r2);
+        assert(nm_motion_header(&ctx,2) && ctx.r2==(side?38:1));
+        assert(ram[(0x100000+7)^3]==ctx.r2);
+        assert(readWord(0x100000)==(side?2044:0));
+        assert(ram[(0x100000+10)^3]==(side?40:0));
+        ctx.r4=side;
+        set(slot+0xc0*side+4,id<<16);
+        assert(nm_motion_status(ram.data(),&ctx) && ctx.r2==(side?0:6));
+    }
+    assert(!nm_motion_private(0x6e0f) && !nm_motion_private(0x6e12));
 }

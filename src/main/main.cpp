@@ -32,6 +32,7 @@
 #include "util/file.h"
 #include "recompinput/recompinput.h"
 #include "recompinput/profiles.h"
+#include "megamix/prompts.h"
 #include "recompinput/input_events.h"
 #include "recompinput/input_state.h"
 #include "recompinput/players.h"
@@ -1432,6 +1433,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     recomp::register_config_path(app_folder);
+    megamix::prompts::init(app_folder);
 #ifdef __linux__
     if (!revenge_rom.empty() && !megamix::importDonor(app_folder, revenge_rom)) {
         fprintf(stderr, "Cannot import Revenge. Check the USA ROM or ZIP and the profile's write permissions.\n");

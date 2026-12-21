@@ -2,6 +2,7 @@
 // Standalone ROM-pair verification. Build separately, without registry.cpp.
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
+#include "megamix/cutter.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/revenge_music.h"
@@ -175,6 +176,31 @@ void moves(Bytes rom, Data& ram) {
                 std::size(ddpBindings), exact, std::size(ddpBindings) - exact);
 }
 
+void finisher(Bytes rom,Data& ram) {
+    for (auto command : {70u,72u}) {
+        auto original=nm_ddp_move(ram.data(),0,command,0);
+        auto action=nm_finisher_action(0,command,original);
+        check(action==cutter::action && original==0x884,"Front special was not expanded");
+        check(nm_finisher_action(0x448,command,original)==original,"Other wrestler lost neckbreaker");
+        check(nm_finisher_action(0,command,0x111)==0x111,"Unrelated rule was expanded");
+        check(nm_finisher_action(0,94,original)==original,"Irish whip changed");
+        check(!nm_finisher_track(original,0) && nm_finisher_track(action,2)==0x2dde,"Track bounds");
+        for (unsigned side=0; side<2; ++side) {
+            const auto id=nm_finisher_track(action,side);
+            check(id==cutter::action+side && cutter::track(id),"Missing paired anim");
+            const auto src=file(rom,0x156e + side);
+            const auto keys=ddpMotion(cutter::source(id));
+            check(std::equal(src.begin(),src.end(),keys.begin(),keys.end()),"Donor key mismatch");
+            const auto at=nm_finisher_events(ram.data(),id)-0x80000000;
+            check(at==cutter::events+16*side,"Effect slots alias");
+            auto byte=[&](unsigned n){return ram[(at+n)^3];};
+            if (!side) check(byte(0)==8 && byte(2)==35 && byte(4)==93,"Attack event timing");
+            else check(byte(0)==40 && byte(1)==27 && byte(2)==40,"Fall impact timing");
+        }
+    }
+    check(!nm_finisher_events(ram.data(),0x37d6),"Native event row intercepted");
+}
+
 void graphics(Data& ram) {
     // Minimal live-node fixture. Dummy pointers and counts must be restored.
     constexpr unsigned nodes = 0x210000;
@@ -193,6 +219,7 @@ void graphics(Data& ram) {
         const unsigned actor = 0x91cc0 + i*0xdc, node = nodes + i*0xb8;
         for (unsigned j = 0; j < 4; ++j) scalar(actor+0x5c+20*j, 1.f);
         scalar(actor+0x5c+48, float(i % 28));
+        if (i%28==2) scalar(actor+0x5c+52,4.f);
         // Exercise a template without separate neck and hair nodes.
         if (i == 4 || i == 20) continue;
         put(actor+0x14, node|0x80000000u);
@@ -284,6 +311,8 @@ void graphics(Data& ram) {
                     if (it == meshes[b].end()) continue;
                     const auto target = nodes + (player*28+bone)*0xb8 + 0x38 + parity*0x40;
                     check(v.matrix == target && it->second.matrix == target, "Split joint seam");
+                    if (a == 2 && int16_t(xyz >> 16)==19)
+                        check(int16_t(xyz>>32)==40+parity*2,"Chest weight missing or applied twice");
                     if (a == 2) check(v.shade == it->second.shade, "Split shirt lighting");
                     if (a == 2 && player == 1)
                         check(uint16_t(v.uv) + 22*32 == uint16_t(it->second.uv), "Split shirt T");
@@ -365,6 +394,7 @@ int main(int argc, char** argv) try {
           ddpDamage().size() == 6696 && ddpMotion(0).empty(), "Invalid profile");
     Data ram(0x800000);
     moves(nm, ram);
+    finisher(donor,ram);
     graphics(ram);
     std::puts("DDP tests passed");
     return 0;

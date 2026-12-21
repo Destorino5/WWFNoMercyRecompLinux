@@ -1,6 +1,7 @@
 // Runtime import of DDP from the player's canonical NW2E image. No guest ROM,
 // wrestler table, CAW, save, or built-in animation slot is used as storage.
 #include "megamix/revenge.h"
+#include "megamix/cutter.h"
 #include "megamix/entrance_frame.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
@@ -39,6 +40,8 @@ struct Outfit {
     // RDRAM word order. Only derived geometry and texture data live here.
     std::vector<uint32_t> gfx, vertices;
     std::array<Part, 21> parts{};
+    // Each group includes UV duplicates in both adjoining materials.
+    std::vector<std::vector<unsigned>> torsoRings;
     unsigned page{};
     unsigned cursor() const { return page + unsigned(gfx.size()) * 4; }
     void pair(uint32_t a, uint32_t b) { gfx.push_back(a); gfx.push_back(b); }
@@ -53,6 +56,7 @@ struct Ddp {
     std::array<Outfit,4> outfits;
     Data parameters, damage, moves;
     std::array<const Binding*, 548> actions{};
+    cutter::Pair cutter;
     std::unordered_map<unsigned, Data> motions;
 };
 std::unique_ptr<Ddp> ddp;
@@ -151,10 +155,12 @@ void weldShirt(Outfit& out, bool diamond) {
             int sum = int8_t(a[3] >> shift) + int8_t(b[3] >> shift);
             normal |= uint32_t(uint8_t(sum / 2)) << shift;
         }
+        auto& group=out.torsoRings.emplace_back();
         auto assign = [&](const Part& part, unsigned limit) {
             for (unsigned n = 0; n < limit; ++n) {
                 auto* v = vertex(part, n);
                 if (!coincides(a, v)) continue;
+                group.push_back(part.vertices+16*n);
                 v[3] = normal;
                 if (!diamond) continue;
                 if (&part == &shirt) {
@@ -169,6 +175,7 @@ void weldShirt(Outfit& out, bool diamond) {
         assign(shirt, shirt.high);
         assign(upper, upper.count);
     }
+    if (out.torsoRings.size()!=8) throw std::runtime_error("Unexpected DDP torso topology");
 }
 
 void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
@@ -318,6 +325,37 @@ struct Transform {
         return {axis(0), axis(1), axis(2)};
     }
 };
+// The upper edge of the abdomen was rigidly attached to the rib cage.
+// During the backwards arch in the diamond pose the two joints disagree
+// by several units. Skin the shared loop halfway between their transforms.
+// Express the result in chest space so all copies still use exactly the
+// same RSP matrix. No change to the actual skeleton or collision poses.
+void skinTorso(uint8_t* r, unsigned base, const Outfit& outfit,
+               const Transform& lower, const Transform& upper) {
+    for (const auto& ring:outfit.torsoRings) {
+        const auto* src=outfit.vertices.data()+ring.front()/4;
+        const Vec local{float(int16_t(src[0]>>16)),float(int16_t(src[0])),float(int16_t(src[1]>>16))};
+        auto a=lower.rotate(local), b=upper.rotate(local);
+        const Vec delta{a.x-b.x+lower.rows[3][0]-upper.rows[3][0],
+                        a.y-b.y+lower.rows[3][1]-upper.rows[3][1],
+                        a.z-b.z+lower.rows[3][2]-upper.rows[3][2]};
+        if (!(delta.dot(delta)<24*24)) continue;
+        auto mix=[&](unsigned row, float original) -> uint32_t {
+            const auto* v=upper.rows[row];
+            const Vec axis{v[0],v[1],v[2]};
+            const float len2=axis.dot(axis);
+            if (!(len2>.01f && len2<100.f)) return uint16_t(int16_t(original));
+            return uint16_t(std::lround(original+.5f*axis.dot(delta)/len2));
+        };
+        const unsigned xy=(mix(0,local.x)<<16)|mix(1,local.y);
+        const unsigned z=(mix(2,local.z)<<16)|(src[1]&65535);
+        for (auto address:ring) {
+            write(r,base+address,xy);
+            write(r,base+address+4,z);
+        }
+    }
+}
+
 struct Lighting {
     Vec direction;
     float diffuse, ambient;
@@ -393,6 +431,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         put(last ? 0xde010000 : 0xde000000, p.material);
     };
     const bool trunk = megamix::layers::entrance.load(std::memory_order_relaxed);
+    if (trunk) skinTorso(ram,verts,profile,matrices[2],matrices[chest]);
     // Keep the game's draw order. Temporary node links are restored once
     // the game has emitted this group, before the simulation can use them.
     for (unsigned i = 1; i < nodes.size(); ++i) {
@@ -481,6 +520,8 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
             if (motion) load(0x110b + motion);
         }
         for (auto id : {0x1d11, 0x1d36, 0x1d98}) load(id);
+        profile->cutter.load(rom,profile->moves,profile->motions.at(cutter::lead),
+                             profile->motions.at(cutter::fall));
         for (const auto& b : ddpBindings) {
             const unsigned ft = 0x110b + u16(profile->moves, 2 * b.sourceIndex);
             if (ft != b.sourceFile || !profile->motions.contains(ft))
@@ -580,4 +621,32 @@ extern "C" void nm_ddp_draw_end(uint8_t* ram) {
         write(ram, s.address + 48, s.vertices);
         write(ram, s.address + 52, s.material);
     }
+}
+
+// 800EC698 selects a move on the live actor, after resolving the input
+// and the player-specific combat rule pointer. 80130878 requests its two
+// tracks, including the defender's even when the defender isn't DDP.
+extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, unsigned original) {
+    using namespace megamix;
+    constexpr unsigned stride=0x448;
+    if (ddp && (command==70 || command==72) && original==cutter::category &&
+        tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride))
+        return cutter::action;
+    return original;
+}
+extern "C" uint32_t nm_finisher_track(unsigned action, unsigned side) {
+    using namespace megamix;
+    if (action!=cutter::action) return 0;
+    if (ddp && side<=1) return action+side;
+    // Never let an extended action number address the stock master table.
+    return 0x2dde;
+}
+extern "C" uint32_t nm_finisher_events(uint8_t* r,unsigned id) {
+    using namespace megamix;
+    if (!ddp || !cutter::track(id)) return 0;
+    unsigned side=uint16_t(id)-cutter::action;
+    unsigned at=cutter::events+side*16;
+    const auto& data=ddp->cutter.effects[side];
+    for (unsigned i=0;i<data.size();++i) r[(at+i)^3]=data[i];
+    return 0x80000000u+at;
 }

@@ -13,6 +13,7 @@
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
 #include "megamix/nitro.h"
+#include "megamix/cutter.h"
 #include "megamix/stage_movie.h"
 
 extern "C" {
@@ -53,7 +54,7 @@ constexpr unsigned cacheStride = 0xc0;
 constexpr unsigned lastRootY = 0xa11ac + 0x28;
 constexpr unsigned jointStride = 0x7c;
 constexpr unsigned frameSize = 98;
-// Private IDs resolve only to the two imported entrance clips. They are never
+// Private IDs select imported tracks or derived clips. They are never
 // passed to No Mercy's file or match damage tables.
 constexpr unsigned foreignBase = 0x5000;
 constexpr unsigned ddpStage = foreignBase + 0x1d11;
@@ -63,7 +64,7 @@ constexpr unsigned rock = unsigned(megamix::Wrestler::Rock), hunter = 0x101;
 constexpr unsigned rockCorner=0x43cf, hunterStage=0x43b0;
 constexpr unsigned slide = 0x2e4d, climb = 0x2e51, over = 0x2f5c;
 constexpr unsigned mount = 24, stepOver = 58, slideTicks = 35;
-constexpr unsigned still = 0x2ddf, applause = 0x31d2, clapTicks = 105;
+constexpr unsigned hunterIdle = 0x2dde, managerIdle = 0x2ddf, applause = 0x31d2, clapTicks = 105;
 constexpr float apronEdge = 261, climbOrigin = apronEdge + 71;
 constexpr unsigned walk = 0x4468, tazzWalk = 0x4471, run = 0x4473;
 constexpr unsigned kane = unsigned(megamix::Wrestler::Kane);
@@ -84,8 +85,9 @@ struct Entrance {
     unsigned entryTicks() const { return giant() ? mount+stepOver : slideTicks; }
     unsigned matWalk() const { return champ()?61:giant()?66:35; }
     unsigned approach() const { return nitro?200:55; }
+    bool flat() const { return megamix::flatAisle(venue,nitro); }
     bool followsRamp() const {
-        return !nitro && ((id == kane && walk == ::walk) || (id == tazz && walk == tazzWalk));
+        return !flat() && ((id == kane && walk == ::walk) || (id == tazz && walk == tazzWalk));
     }
     bool revengeIntro() const { return ddp && stageDuration; }
 };
@@ -100,6 +102,7 @@ constexpr uint16_t apronWater=0x6e00;
 std::vector<uint8_t> apronKeys;
 Bytes clipData(uint16_t id) {
     if (id==apronWater) return apronKeys;
+    if (megamix::cutter::track(id)) return megamix::ddpMotion(megamix::cutter::source(id));
     if (!nm_motion_private(id)) return {};
     Bytes data = megamix::ddpMotion(id - foreignBase);
     const unsigned frames = id == ddpStage ? 147 : 126;
@@ -319,9 +322,13 @@ void corner(uint8_t* r, unsigned o, unsigned f, bool salute) {
         shot(r,65-135*travel,365-55*travel,-285+250*travel,194,140+27*travel,-154*travel);
         return;
     }
+    // 43CF raises the second boot on frames 19..26. The earlier forward
+    // surge put its shin across the rope before the sole was high enough.
+    // Hold back until the ankle clears 175, then take the weight on it.
     const float up=ease((f-20.f)/25.f), down=ease((f-175.f)/25.f);
-    const float x=-154-14*up+12*down;
-    const float z=167+36*ease((f-10.f)/17.f)-20*ease((f-27.f)/27.f)+3*ease((f-120.f)/48.f)-24*down;
+    const float x=-154-14*up+12*down+5*(ease((f-7.f)/8.f)-ease((f-16.f)/5.f));
+    const float z=167+31*ease((f-17.f)/11.f)-15*ease((f-28.f)/16.f)+
+                  3*ease((f-120.f)/48.f)-24*down;
     const float y=90+6*(ease((f-10.f)/10.f)-ease((f-28.f)/12.f))-3*(up-down);
     place(r,o,x,y,z,1536,rockCorner,f);
     // Keep the near post out of the silhouette during the climb.
@@ -330,41 +337,59 @@ void corner(uint8_t* r, unsigned o, unsigned f, bool salute) {
 }
 
 struct Mark { float x,z,yaw; };
-// The rail opens at z=530. Stay on the centreline until both shoulders
-// clear it, square the turn, then go around the outside of the steps.
-// Both actors follow the same path. The manager stops beside the apron.
+// Arc length in game units, with a common tangent where each straight
+// meets a bend. The first bend starts between the rails. The second
+// clears the outside of the steps. Only the wrestler takes the last
+// bend into the climb. Neither walker has to stop to change direction.
+constexpr float quarter = 1.57079632679f;
+constexpr float firstArc = 112*quarter, across = 432-112-89;
+constexpr float pastSteps = firstArc+across+89*quarter;
+constexpr float routeLength = pastSteps + 341-100 + 100*quarter;
+constexpr int startBend = -28;
+constexpr int managerStop = 28+startBend+int((pastSteps+341-119)*
+                                            (int(cornerTicks)-startBend)/routeLength+0.5f);
 Mark route(int f,bool manager) {
-    const float t=float(f);
-    // Carry the manager's offset from the last stage pose into the aisle.
-    // Fall into single file under the high camera before rounding the steps.
-    if (f<0) return {manager ? -56*ease(-t/80) : 0.f,430-4*t,0};
-    if (f<9) return {0,430,1024*ease(t/9)};
-    if (f<117) return {-4*(t-9),430,1024};
-    if (f<126) return {-432,430,1024*(1-ease((t-117)/9))};
-    const float z=std::max(manager?119.f:0.f,430-4*(t-126));
-    if (manager) return {-432,z,1024*ease((t-204)/14)};
-    return {-432+(432-climbOrigin)*ease((t-235)/30),z,-1024*ease((t-227)/8)};
+    if (f<startBend)
+        return {manager ? -56*ease((startBend-f)/80.f) : 0.f,430-4.f*f,0};
+    float d=routeLength*(f-startBend)/float(int(cornerTicks)-startBend);
+    if (d<firstArc) {
+        float a=d/112;
+        return {-112*(1-std::cos(a)),542-112*std::sin(a),1024*a/quarter};
+    }
+    d-=firstArc;
+    if (d<across) return {-112-d,430,1024};
+    d-=across;
+    if (d<89*quarter) {
+        float a=d/89;
+        return {-343-89*std::sin(a),341+89*std::cos(a),1024*(1-a/quarter)};
+    }
+    d-=89*quarter;
+    if (manager) return {-432,std::max(119.f,341-d),1024*ease((d-161)/61)};
+    if (d<241) return {-432,341-d,0};
+    if (f>=int(cornerTicks)) return {-climbOrigin,0,-1024};
+    float a=(d-241)/100;
+    return {-climbOrigin-100*std::cos(a),100-100*std::sin(a),-1024*a/quarter};
 }
 
 void ringside(uint8_t* r,unsigned o,const Entrance& e,unsigned t) {
     const bool walking=e.phase==6;
     const int f=walking ? int(t)-int(e.aisleTicks-cornerTicks) : int(cornerTicks);
     const auto [x,z,yaw]=route(f,false);
-    const float ground=e.nitro ? 0 : floorY(z);
+    const float ground=e.flat() ? 0 : floorY(z);
     if (e.manager) {
         const auto [mx,mz,turn]=route(f-28,true);
         const auto m=o+0x318;
         // One full native applause action facing the crowd. Let the
         // hands settle and turn back towards the ring after the spit.
-        if (walking && f<232)
-            place(r,m,mx,e.nitro?0:floorY(mz),mz,turn,0x446f,t%36);
+        if (walking && f<managerStop)
+            place(r,m,mx,e.flat()?0:floorY(mz),mz,turn,0x446f,t%36);
         else if (!walking && t>=mount && t<mount+clapTicks)
             place(r,m,mx,0,mz,turn,applause,t-mount);
         else {
             const float look=walking?0:ease((float(t)-mount-clapTicks-22)/23);
-            const unsigned idle=walking ? f-232 :
-                t<mount ? t+cornerTicks-232 : t-mount-clapTicks;
-            place(r,m,mx,0,mz,turn-2048*look,still,idle%39);
+            const unsigned idle=walking ? f-managerStop :
+                t<mount ? t+cornerTicks-managerStop : t-mount-clapTicks;
+            place(r,m,mx,0,mz,turn-2048*look,managerIdle,idle%39);
         }
     }
     if (walking) {
@@ -384,9 +409,9 @@ void ringside(uint8_t* r,unsigned o,const Entrance& e,unsigned t) {
     if (t<mount) place(r,o,-climbOrigin,0,0,-1024,climb,t);
     else if (t<spitStart) {
         if (t==mount) rebase(r,climb);
-        place(r,o,-apronEdge,90,0,-1024+2048*ease((t-mount)/float(pivot)),still,t-mount);
+        place(r,o,-apronEdge,90,0,-1024+2048*ease((t-mount)/float(pivot)),hunterIdle,t-mount);
     } else if (t<leave) place(r,o,-apronEdge,90,0,1024,apronWater,t-spitStart);
-    else if (t<through) place(r,o,-apronEdge,90,0,1024-2048*ease((t-leave)/float(pivot)),still,t-leave);
+    else if (t<through) place(r,o,-apronEdge,90,0,1024-2048*ease((t-leave)/float(pivot)),hunterIdle,t-leave);
     else place(r,o,-apronEdge,90,0,-1024,0x2e4f,std::min(t-through,enter-1));
     const float zoom=ease(t/85.f)-ease((t-145.f)/69.f);
     shot(r,-865+50*zoom,181+12*zoom,-260+45*zoom,145+55*zoom,50,-330);
@@ -410,6 +435,36 @@ void ropeContact(uint8_t* r, const recomp_context* ctx, int f) {
     args.r5=0;
     func_80021B10(r,&args);
     std::memcpy(r+control,saved,sizeof saved);
+}
+
+// With both boots on the middle strand, leaving the top strand rigid
+// passes it through the shins. Rebuild from rest before bending, so
+// repeated draws cannot accumulate displacement. Sides 0 and 3 share
+// the near left post. Each has seven stations of three four-vertex rings.
+void cornerContact(uint8_t* r,const recomp_context* ctx,unsigned frame) {
+    const float t=float(frame);
+    for (unsigned side : {0u,3u}) {
+        const unsigned ptr=word(r,0x8400c+220*side);
+        if ((ptr&7) || ptr<0x80000400 || ptr>0x80800000-84*16) continue;
+        auto args=*ctx;
+        args.r4=ptr;
+        args.r5=side;
+        func_80021B10(r,&args);
+        const float weight = side ? ease((t-9)/12)-ease((t-182)/18)
+                                  : ease((t-15)/11)-ease((t-177)/16);
+        if (weight<=0) continue;
+        // Project contact back to the nearest free station. Both end
+        // anchors stay fixed and the tension tapers towards the far post.
+        for (unsigned station=1;station<=5;++station) {
+            const float load=weight*(side ? station : 6-station)/5.f;
+            const unsigned start=ptr-0x80000000u+station*12*16;
+            for (unsigned v=0;v<4;++v) {
+                const auto middle=start+(4+v)*16+2, top=start+(8+v)*16+4;
+                write16(r,middle,half(r,middle)-std::lround(3*load));
+                write16(r,top,half(r,top)+std::lround((side?37:29)*load));
+            }
+        }
+    }
 }
 
 void diamondFinale(uint8_t* r, unsigned tick) {
@@ -441,7 +496,10 @@ extern "C" void nm_walk_camera(uint8_t* r) {
     }
 }
 
-extern "C" void nm_walk_stop(uint8_t* r) {
+extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
+    // A skip can bypass the unweighted frames at the end of the climb.
+    if (entrance.active && entrance.champ() && entrance.phase==7)
+        cornerContact(r,ctx,0);
     if (entrance.active) nm_megamix_entrance(r, 0, 0, 0, 0, 0, nullptr);
     entrance = {};
 }
@@ -451,12 +509,12 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     const unsigned state = ctx->r4;
     const unsigned player = word(r, playerIndex);
     if (state < 3 || state > 23 || state%6 < 3 || player >= 4) {
-        nm_walk_stop(r);
+        nm_walk_stop(r,ctx);
         return;
     }
     auto& e = entrance;
     if (!e.active || player != e.player) {
-        nm_walk_stop(r);
+        nm_walk_stop(r,ctx);
         e.active = true;
         e.player = player;
         e.id = word(r, playerIDs + 4*player);
@@ -530,6 +588,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             args.r4 = 0;
             func_8002173C(r, &args);
             phase = e.step < e.aisleTicks ? 6 : 7;
+            if (e.champ() && phase==7) cornerContact(r,ctx,e.step-e.aisleTicks);
             if (e.giant() && phase==6) {
                 const int f=int(e.step)-int(e.aisleTicks-e.matWalk()-stepOver);
                 ropeContact(r,ctx,f);
@@ -586,7 +645,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     if (!e.active) return;
     const unsigned tick = e.tick-1;
     if (e.phase == 3 && e.id == kane && !megamix::pyro::stockOnly()) {
-        const float deck = e.nitro ? 0 : 160;
+        const float deck = e.flat() ? 0 : 160;
         if (tick < 118) {
             float t = ease(tick / 118.f);
             shot(r, -138 + 180*t, deck+540-235*t, 40+380*t, deck+173, 2380);
@@ -604,7 +663,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
             const float p=ease(tick/155.f);
             shot(r,655-325*p,510-208*p,-585-190*p,180,275,-50+50*p);
         } else {
-            float p=ease((tick-155)/85.f), deck=e.nitro?0:150;
+            float p=ease((tick-155)/85.f), deck=e.flat()?0:150;
             shot(r, 120-120*p, deck+338-75*p, 460+855*p, deck+230, 2460);
         }
         return;
@@ -679,7 +738,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
             return;
         }
         const float z = (e.revengeIntro() && e.nitro ? runStart : rampStart) - e.stride*tick;
-        const float y = e.nitro ? 0.f : floorY(z);
+        const float y = e.flat() ? 0.f : floorY(z);
         vec(r, o+0x254, 0, y + (e.followsRamp() ? bootOffset(r,e,z) : 0), z);
         write16(r, o+pose, e.revengeIntro() ? run : e.walk);
         if (e.revengeIntro()) write16(r, o+poseFrame, tick % runCycle);
@@ -733,7 +792,7 @@ extern "C" void nm_walk_gaze(uint8_t* r,unsigned slot) {
 // and their intermediate samples. No No Mercy file or move slot is replaced.
 extern "C" int nm_motion_private(unsigned id) {
     return uint16_t(id)==ddpStage || uint16_t(id)==ddpRing ||
-           uint16_t(id)==apronWater;
+           uint16_t(id)==apronWater || megamix::cutter::track(id);
 }
 extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
     const unsigned screen = half(ram, 0x457a4);
@@ -749,7 +808,9 @@ extern "C" int nm_motion_resolve(const uint8_t* ram, recomp_context* ctx) {
         ctx->r2 = ddpRing;
         return 1;
     }
-    if (action==apronWater) {
+    if (megamix::cutter::track(action)) {
+        if (clipData(action).empty()) return 0;
+    } else if (action==apronWater) {
         if (!entrance.active || !entrance.game() || entrance.phase!=7 ||
             uint32_t(ctx->r4)!=actor || clipData(action).empty()) return 0;
     } else if (motion(ctx->r5).empty()) return 0;
@@ -767,14 +828,36 @@ extern "C" int nm_motion_header(recomp_context* ctx, unsigned field) {
     }
     if (field == 0) ctx->r2 = be16(data,2);
     else if (field == 1) ctx->f0.fl = 360.f/1024 * (be16(data,0) & 0x3ff);
-    else ctx->r2 = be16(data,0) >> 10;
+    else ctx->r2 = megamix::cutter::track(ctx->r4) ? megamix::cutter::exitState(ctx->r4)
+                                                   : be16(data,0) >> 10;
     return 1;
 }
 extern "C" int nm_motion_status(const uint8_t* r, recomp_context* ctx) {
     const unsigned slot = uint16_t(ctx->r4);
     if (slot >= 4 || !nm_motion_private(half(r, cache + slot*cacheStride + 4))) return 0;
-    ctx->r2 = 0;
+    const unsigned id=half(r, cache + slot*cacheStride + 4);
+    ctx->r2 = megamix::cutter::track(id) ? megamix::cutter::status(id) : 0;
     return 1;
+}
+
+// Equivalent of the 27-byte descriptor produced by 80011BD8, in Rev 1
+// units. The game reads it for recovery, facing and the defender's fall.
+extern "C" void nm_motion_descriptor(uint8_t* r, const recomp_context* ctx) {
+    const unsigned id=uint16_t(ctx->r5);
+    if (!megamix::cutter::track(id)) return;
+    const auto data=clipData(id);
+    unsigned at=uint32_t(ctx->r4)-0x80000000u;
+    if (data.empty() || at<0x400 || at>0x800000-27 || at%4) return;
+    write32(r,at,4*(be16(data,0)&1023));
+    const bool victim=id!=megamix::cutter::action;
+    const uint8_t impact=40;
+    for (unsigned i=4;i<27;++i) r[(at+i)^3]=0;
+    auto put=[&](unsigned i,uint8_t v) { r[(at+i)^3]=v; };
+    put(4,be16(data,2)); put(7,megamix::cutter::exitState(id));
+    put(15,255); put(17,255); put(20,victim?54:255);
+    put(23,megamix::cutter::status(id));
+    if (victim) { put(10,impact); put(21,impact); }
+    else { put(25,4); put(26,36); }
 }
 
 namespace {

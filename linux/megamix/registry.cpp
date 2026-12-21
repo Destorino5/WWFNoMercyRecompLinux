@@ -405,7 +405,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
                             who==Wrestler::Ddp ? pyro::kDiamond :
                             id==0x101 ? pyro::kWater : 0;
-    cue::update(ram,ctx,effect,phase,tick,isNitro(),
+    cue::update(ram,ctx,effect,phase,tick,flatAisle(venue,isNitro()),
                 effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram));
 }
 
@@ -413,7 +413,8 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
 // slide, apron height and playable stage collision under game control.
 extern "C" int nm_flat_aisle(const uint8_t* ram) {
     using namespace megamix;
-    return isNitro() && get<uint16_t>(ram,0x7d798)==0 && get<uint32_t>(ram,0x159628)<10;
+    return flatAisle(get<uint8_t>(ram,0xbd5a0),isNitro()) &&
+           get<uint16_t>(ram,0x7d798)==0 && get<uint32_t>(ram,0x159628)<10;
 }
 
 extern "C" void nm_runin_end() {

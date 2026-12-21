@@ -11,7 +11,18 @@ def patch(directory):
     done = '    // 0x8013D5FC: lw          $ra, 0x5C($sp)'
     culled = """    // 0x8000266C: beql        $v0, $zero, L_800026EC
     if (ctx->r2 == 0) {"""
+    live = "    // 0x800EC71C: sh          $v0, 0x30A($a3)"
+    lookup = "    // 0x80130878: lh          $v0, 0x30A($a0)"
     hooks = [
+        (22, live, 'nm_finisher_action', f"""    extern uint32_t nm_finisher_action(unsigned, unsigned, unsigned);
+    ctx->r2 = nm_finisher_action((uint32_t)ctx->r5, (uint32_t)ctx->r6, (uint16_t)ctx->r2);
+{live}"""),
+        (34, lookup, 'nm_finisher_track', f"""    {{
+        extern uint32_t nm_finisher_track(unsigned, unsigned);
+        uint32_t track = nm_finisher_track((uint16_t)MEM_H(ctx->r4, 0X30A), (uint32_t)ctx->r5);
+        if (track) {{ ctx->r2 = track; return; }}
+    }}
+{lookup}"""),
         (1, culled, 'nm_ddp_joint_needed', culled + """
         extern int nm_ddp_joint_needed(uint32_t);
         uint32_t actor = MEM_W(ctx->r16, 4);
