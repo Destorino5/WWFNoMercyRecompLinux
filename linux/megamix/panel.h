@@ -24,6 +24,7 @@ struct Tile {
     unsigned w=64, h=64;
 };
 inline constexpr Tile tiles[] = {
+    {0xd8ac42775b894a11ULL, Surface::Main}, // NW2E 0358/0359, both Souled Out distances
     {0xf0e93246a3d6fbbeULL, Surface::Main}, // 081E
     {0xe7a7267beb0c1478ULL, Surface::Main}, // 0838
     {0xe8287aacaf7465b0ULL, Surface::Main}, // 0E75

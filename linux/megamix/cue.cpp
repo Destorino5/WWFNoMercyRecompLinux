@@ -47,6 +47,7 @@ struct HouseLights {
     unsigned wash=0;
     bool bow=false;
     bool neutral=false;
+    bool ice=false;
     unsigned recovery = 0;
 } lights;
 
@@ -84,6 +85,20 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
     std::memcpy(&profile,ram+0x133c2c,sizeof(profile));
     const auto preset=stagePreset(profile);
     const bool stock=stockOnly();
+    if (lights.ice && (effect!=kGlacier || phase<3 || phase>7)) lights={};
+    if (!stock && effect==kGlacier && phase>=3 && phase<=7) {
+        layers::entrance.store(true,std::memory_order_relaxed);
+        playback={};
+        lights={};
+        lights.ice=true;
+        steadyHouse.store(true,std::memory_order_relaxed);
+        const bool routine=phase==7 && tick>=iceCentre;
+        unsigned group=phase<=4?1:phase==5?2:routine?4:3;
+        const float seconds=(routine?tick-iceCentre:tick)/30.f;
+        const float snow=phase>=6 && poseFrame>=0 ? poseFrame/30.f : -1.f;
+        setCue(kGlacier,true,seconds,phase>=6,snow,flat,venue,group);
+        return;
+    }
     if (!stock && phase==5 && playback.effect==kTazz && playback.blast>=0)
         playback={kHaze,5};
     if (!stock && phase==5 && playback.effect==kHaze && tick<120) {
@@ -200,6 +215,11 @@ extern "C" void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx) {
 // Run after the stock flash updates and before the scene consumes its
 // three native halfword channels. Leave the movie, HUD and fades alone.
 extern "C" void nm_cue_house_lights(uint8_t* ram) {
+    if (lights.ice) {
+        constexpr uint16_t cold[]={23,45,119};
+        for (unsigned i=0;i<3;i++) std::memcpy(ram+((0x1056d4+2*i)^2),cold+i,2);
+        return;
+    }
     if (lights.wash || lights.neutral) {
         // Sweep the physical venue lights smoothly on non-RT displays too.
         for (unsigned i=0; i<3; ++i) {

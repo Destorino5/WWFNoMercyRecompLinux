@@ -28,7 +28,7 @@ extern uint32_t nm_roster_id(uint32_t);
 extern uint32_t nm_roster_record(uint8_t*, uint32_t, int);
 extern uint32_t nm_roster_position(uint32_t);
 extern uint32_t nm_roster_random(uint8_t*, uint32_t);
-extern uint32_t nm_roster_portrait(uint32_t, uint32_t);
+extern uint32_t nm_roster_portrait(uint32_t, uint32_t, uint32_t);
 """
 
 
@@ -133,7 +133,7 @@ def patch(directory):
     # The participant frames use the general cache, while the grid owns a
     # separate pool. Admit only the added portrait to the general cache.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
-         "ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x7108) || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137) || (ctx->r16 >= 0x7140 && ctx->r16 <= 0x7147);")
+         "ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x711f) || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137) || (ctx->r16 >= 0x7140 && ctx->r16 <= 0x714f);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.
@@ -146,11 +146,11 @@ def patch(directory):
         at = code.index("    func_8000AB9C(rdram, ctx);",pos)
         if at-pos>220:
             raise ValueError("Unexpected portrait consumer")
-        capture = f"    uint32_t portrait_{pc} = ctx->r4;\n"
+        capture = f"    uint32_t portrait_{pc} = ctx->r4, attire_{pc} = ctx->r5;\n"
         if capture not in code:
             units[unit]=code[:at]+capture+code[at:]
         edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r2, 0X45B3);",
-             f"ctx->r{reg} = nm_roster_portrait(portrait_{pc}, ADD32(ctx->r2, 0X45B3));")
+             f"ctx->r{reg} = nm_roster_portrait(portrait_{pc}, attire_{pc}, ADD32(ctx->r2, 0X45B3));")
 
     # Leave the original Arena objects, compaction, D-pad repeat, audio
     # and tabs intact. Scroll the visible labels before the cursor commits.
@@ -163,7 +163,11 @@ def patch(directory):
         if (row >= 0) { ctx->r2 = row; return; }
     }""")
     edit(52,"111F88","ctx->r2 = MEM_H(ctx->r20, 0X4);",
-         "ctx->r2 = nm_venue_moved(ctx->r20) ? -1 : MEM_H(ctx->r20, 0X4);")
+         "int brand_changed = nm_venue_moved(ctx->r20); ctx->r2 = brand_changed ? -1 : MEM_H(ctx->r20, 0X4);")
+    # Scene 15 normally suppresses the first automatic cursor placement.
+    # A brand turn is deliberate even when both brands are on row zero.
+    edit(52,"111FCC","ctx->r2 = MEM_B(ctx->r2, -0X7E98);",
+         "ctx->r2 = brand_changed || MEM_B(ctx->r2, -0X7E98);")
     edit(51,"10BECC","ctx->r2 = MEM_H(ctx->r4, 0X4);",
          """if ((uint32_t)ctx->r4 == 0x80158978u) ctx->r16 = nm_venue_scroll(rdram, ctx->r4, ctx->r16);
     ctx->r2 = MEM_H(ctx->r4, 0X4);""")

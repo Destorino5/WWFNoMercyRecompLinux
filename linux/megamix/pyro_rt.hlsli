@@ -1,4 +1,49 @@
 #include "pyro_emitters.hlsli"
+// Sum the nearby light pools, then cast one visibility ray to the
+// strongest contributing fixture, including each sweep of the laser.
+float3 iceLight(uint flags,float t,float3 p,float3 normal) {
+    uint group=(flags>>11)&7;
+    float3 lamp=0, energy=0;
+    float best=0;
+    bool stage=group==2 || (group==1 && p.z>980);
+    if (!stage && (abs(p.x)>610 || abs(p.z)>700)) return 0;
+    float snow=gParams.glowPadding2;
+    if (!stage && snow>=0) t=snow;
+    for (uint n=0;n<(stage?12u:4u);n++) {
+        bool laser=n>=6;
+        float3 a=!stage?iceAbove(n):laser?iceMount(flags,n-6):iceLamp(flags,n);
+        float3 b=!stage?iceOnMat(n,t):laser?iceLaser(flags,n-6,t):iceTarget(flags,n,t);
+        float3 delta=p-a;
+        float h=dot(delta,b-a)/max(dot(b-a,b-a),1.);
+        if (h<0 || h>1.18) continue;
+        float gap=length(delta-h*(b-a));
+        float reach=laser?11:lerp(21,stage?119.:158.,saturate(h));
+        float power=(1-smoothstep(.08,1.,gap/reach))*(.21+.79*saturate(dot(normal,normalize(-delta))));
+        energy+=power*(laser?float3(1.7,1.9,2):float3(.06,.36,1.46));
+        if (power>best) { best=power; lamp=a; }
+    }
+    if (group==4) {
+        float radius=length(p.xz), spread=abs(radius-161);
+        float wheel=iceWheel(atan2(p.z,p.x),gParams.glowPadding1);
+        float strength=wheel*(1-smoothstep(0,50,spread))*(1-smoothstep(1,100,abs(p.y-90)));
+        energy+=strength*float3(.47,.84,1.66);
+        if (strength>best) { best=strength; lamp=float3(0,724,0); }
+    }
+    if (best<.006 || length(lamp-p)<3.) return 0;
+    RayDesc ray;
+    ray.Origin=p+normal*.6;
+    ray.Direction=normalize(lamp-p);
+    ray.TMin=.5;ray.TMax=length(lamp-p)-1.;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+    q.TraceRayInline(gScene,RAY_FLAG_NONE,0xff,ray);
+    while (q.Proceed()) {
+        if (candidateIsSolid(q.CandidateInstanceID(),q.CandidateGeometryIndex(),
+                q.CandidatePrimitiveIndex(),q.CandidateTriangleBarycentrics()))
+            q.CommitNonOpaqueTriangleHit();
+    }
+    return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT?0:energy;
+}
+
 
 // The three original glow padding scalars preserve the existing RT64 shader
 // ABI, and the four permanent venue lights remain available to the user.
@@ -9,6 +54,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     if (!rig || rig==Haze || rig==Graves) return 0;
     bool extended = (flags & Extended) != 0;
     float t = gParams.glowPadding1;
+    if (rig==Glacier) return iceLight(flags,t,hitPos,normal);
     // Follow the two entrance cameras in their own scene coordinates.
     // Keep the bulbs on the overhead truss and trace toward each bulb.
     // Only sample the two nearest pools, even on Ultra.

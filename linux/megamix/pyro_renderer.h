@@ -32,6 +32,13 @@ inline bool isSource(const Projection &proj) {
     // The phase 5 set is the first perspective pass, followed by the
     // actor. Nitro has only 48 set draws, below the crowd threshold.
     const auto id = megamix::pyro::frame.draw.id;
+    if (id==megamix::pyro::kGlacier) {
+        const auto& draw=megamix::pyro::frame.draw;
+        if (draw.groups==2) return proj.gameCallCount!=0;
+        // The long-lens aisle shot culls the canvas. Select the arena
+        // pass until the wide shot, when the mat comes into view.
+        if (draw.groups==3 && draw.explosionSeconds<2.0f) return proj.gameCallCount>=64;
+    }
     if (id==megamix::pyro::kGraves || id==megamix::pyro::kGoldberg || id==megamix::pyro::kBooker)
         return proj.gameCallCount!=0;
     if (id == megamix::pyro::kCanopy) return false;
@@ -132,7 +139,8 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
         cmd->setGraphicsPushConstants(0,&scene.cb);
     }
     unsigned count=320;
-    if (effect.id==kGoldberg) count=2402;
+    if (effect.id==kGlacier) count=106+(effect.explosionSeconds>=0 ? 2450 : 0);
+    else if (effect.id==kGoldberg) count=2402;
     else if (effect.id==kWater) count=640;
     else if (effect.id==kDiamond) count=3*112;
     else if (effect.id==kHaze) count=1;

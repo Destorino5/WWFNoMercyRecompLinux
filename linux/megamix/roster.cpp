@@ -72,7 +72,8 @@ bool prepare(uint8_t* ram) {
     return ready=true;
 }
 }
-std::string displayName(unsigned id, bool abbreviated) {
+std::string displayName(unsigned id, bool abbreviated, unsigned attire) {
+    if (mortis(id,attire)) return "MORTIS";
     if (!imported(id)) return {};
     if constexpr (count!=reserved) {
         const auto& who=imports[edition(id)];

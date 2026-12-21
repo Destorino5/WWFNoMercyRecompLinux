@@ -14,8 +14,8 @@ namespace megamix::roster {
 namespace {
 constexpr unsigned side=64, colors=15, header=16, palette=32;
 std::array<uint8_t,header+palette+side*side/2> texture{};
-std::array<decltype(texture),std::size(imports)> portraits{};
-std::array<bool,std::size(imports)> loaded{};
+std::array<decltype(texture),std::size(imports)+1> portraits{};
+std::array<bool,std::size(imports)+1> loaded{};
 
 struct Color {
     int r{},g{},b{};
@@ -139,16 +139,16 @@ bool headshot(std::span<const uint8_t> rom,unsigned source) {
 
 }
 void loadPortrait(std::span<const uint8_t> rom) {
-    for (unsigned i=0;i<std::size(imports);++i) {
+    for (unsigned i=0;i<loaded.size();++i) {
         int w=0,h=0;
-        const std::string path="assets/megamix/"+std::string(imports[i].slug)+".png";
+        const std::string path="assets/megamix/"+std::string(i==std::size(imports) ? "mortis" : imports[i].slug)+".png";
         loaded[i]=false;
         if (stbi_info(path.c_str(),&w,&h,nullptr) && w>0 && h>0 && w<=4096 && h<=4096) {
             auto p=stbi_load(path.c_str(),&w,&h,nullptr,4);
             loaded[i]=encode(p,w,h);
             stbi_image_free(p);
         }
-        if (!loaded[i] && !rom.empty()) loaded[i]=headshot(rom,imports[i].source);
+        if (!loaded[i] && i<std::size(imports) && !rom.empty()) loaded[i]=headshot(rom,imports[i].source);
         const auto& pic=display::portrait;
         if (!i && !loaded[i] && pic.rgba.size()==4u*pic.width*pic.height)
             loaded[i]=encode(reinterpret_cast<const uint8_t*>(pic.rgba.data()),pic.width,pic.height);
@@ -156,9 +156,11 @@ void loadPortrait(std::span<const uint8_t> rom) {
     }
 }
 }
-extern "C" uint32_t nm_roster_portrait(uint32_t id,uint32_t original) {
+extern "C" uint32_t nm_roster_portrait(uint32_t id,uint32_t type,uint32_t original) {
     using namespace megamix::roster;
-    return imported(id) && loaded[edition(id)] ? portraitFile+edition(id) : original;
+    if (!imported(id)) return original;
+    if (mortis(id,type) && loaded.back()) return portraitFile+std::size(imports);
+    return loaded[edition(id)] ? portraitFile+edition(id) : original;
 }
 extern "C" int nm_roster_file(uint8_t* ram,uint32_t desc,uint32_t id,uint32_t dest) {
     using namespace megamix::roster;

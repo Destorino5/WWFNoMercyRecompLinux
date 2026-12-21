@@ -23,6 +23,8 @@ int main(int argc, char** argv) {
     // Two gimmicks on one in-game roster slot. Alternating the attire
     // changes the entrance without replacing the other media assignment.
     for (unsigned i=0;i<4;i++) {
+        auto chris=catalogue::lookup(unsigned(Wrestler::Kanyon),i);
+        assert(chris && chris->key()==(i%2 ? "wcw-1998/mortis" : "wcw-1998/kanyon"));
         auto w=catalogue::lookup(0x305,i);
         assert(w && w->key()==(i%2 ? "wwf-2000/the-goodfather" : "wwf-2000/godfather"));
     }

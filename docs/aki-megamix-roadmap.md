@@ -25,6 +25,7 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 6.1](megamix-test-6.1.md) | Add the red sky shot to Buh Buh Ray and D-Von. | Check the raised and flat landings, the first sound, skipping, the second entrant and an unchanged ORIGINAL3. Defer The Rock's brief foot clip during the climb to polish. |
 | [Test 7](megamix-test-7.md) | Complete the first WCW grid and add Halloween Havoc. Give Goldberg and Booker T their signature entrances. | Check the two Jerichos, the two Benoits, all four Types, the stage route and move differences. |
 | [Test 7.1](megamix-test-7.1.md) | Refine the WCW entrances, crowd reactions and Halloween Havoc artwork. | Compare the bend, Goldberg’s final bursts, Booker’s two-second hold and the ring print with and without RT. |
+| [Test 8](megamix-test-8.md) | WCW 1998 2, Souled Out and Glacier. Share Kanyon’s slot with Mortis and keep independent media. | Check the central screen and route, the second-rope pose, snow and laser routine, both alternate assignments and the Havoc fixes. |
 | Next portrait pass | Replace all eight first-page model portraits with owner-supplied period photos. | Compare the complete page with DDP and a stock page before moving on. |
 | [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
 
@@ -55,7 +56,7 @@ The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 
 | Round | Selection page | Arena work |
 | --- | --- | --- |
 | 1 | WCW 1998 1 with DDP and eight additions | Halloween Havoc |
-| 2 | WCW 1998 2, Saturn through Kanyon | Souled Out |
+| 2 | WCW 1998 2, Disco Inferno through Van Hammer | Souled Out |
 | 3 | WCW 1998 3, Nagata through Stevie Ray | SuperBrawl VIII |
 | 4 | WCW 1998 4, remaining cruiserweight group | Bash at the Beach |
 | 5 | nWo Hollywood | Starrcade |
@@ -80,8 +81,11 @@ Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrappi
 
 ### Presentation follow-ups
 
+- Explore removable entrance gear with Glacier’s helmet and upper-body armour. Bind each piece to the correct joints, test detachment during an animation and clear it on a skip, camera change, rematch or transition to gameplay. Keep the four match attires intact.
+- Revisit Goldberg’s spark curtain, final arm bursts, smoke and RT illumination. Compare with DDP and the upgraded No Mercy effects for density, timing and contrast. Keep this for polish.
+
 - Goldberg's optional security walk needs an uninterrupted route from the corridor to the stage, independent escort actors and clean skip handling. Protect both manager and opposing player slots. Check the corridor transition alongside the stage and ring work.
-- Keep The Rock's rope contact issue on the polish list. Check the first eight WCW portrait cutouts against supplied period photos when available.
+- Keep The Rock's rope contact issue on the polish list. Complete WCW Jericho’s photo when the missing headshot is available.
 
 ### What comes with each test
 

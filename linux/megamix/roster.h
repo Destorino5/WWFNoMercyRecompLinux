@@ -30,8 +30,16 @@ inline constexpr Import imports[]{
     {"FIT FINLAY",        "FINLAY", "fit-finlay",   0x101,0x163,0x1d30,0x1d45,69,231},
     {"BOOKER T",          "BOOKER T","booker-t",    0x00b,0x142,0x1d15,0x1d4e,75,258},
     {"CHRIS JERICHO",     "JERICHO","jericho",      0x303,0x187,0x1d24,0x1d3f,71,225},
+    {"DISCO INFERNO","DISCO","disco-inferno", 0x00c,0x157,0x1d16,0x1d4f,73,240},
+    {"MENG","MENG","meng", 0x105,0x1b1,0x1d17,0x1d50,76,310},
+    {"BRITISH BULLDOG","BULLDOG","bulldog", 0x10b,0x14b,0x1d1d,0x1d52,71,253},
+    {"JIM NEIDHART","NEIDHART","jim-neidhart", 0x10e,0x1c3,0x1d1d,0x1d54,74,273},
+    {"GLACIER","GLACIER","glacier", 0x401,0x16c,0x1d29,0x1d65,74,245},
+    {"KANYON","KANYON","kanyon", 0x404,0x1b7,0x1d2b,0x1d67,77,252},
+    {"SATURN","SATURN","saturn", 0x502,0x1ea,0x1d13,0x1d74,70,235},
+    {"VAN HAMMER","HAMMER","van-hammer", 0x505,0x178,0x1d1d,0x1d50,78,275},
 };
-static_assert(std::size(imports)==unsigned(Wrestler::Jericho98)-unsigned(Wrestler::Ddp)+1);
+static_assert(std::size(imports)==unsigned(Wrestler::Hammer)-unsigned(Wrestler::Ddp)+1);
 #ifdef NM_MEGAMIX_CAPACITY_TEST
 inline constexpr unsigned count = reserved;
 #else
@@ -50,9 +58,12 @@ constexpr Wrestler resolve(unsigned id) {
     return imported(id) ? Wrestler(unsigned(Wrestler::Ddp)+edition(id)) : static_cast<Wrestler>(id);
 }
 constexpr unsigned participant(Wrestler w) {
-    return w>=Wrestler::Ddp && w<=Wrestler::Jericho98 ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
+    return w>=Wrestler::Ddp && w<=Wrestler::Hammer ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
 }
-std::string displayName(unsigned id, bool abbreviated);
+constexpr bool mortis(unsigned id,unsigned attire) {
+    return resolve(id)==Wrestler::Kanyon && (attire&1);
+}
+std::string displayName(unsigned id, bool abbreviated, unsigned attire=0);
 void loadPortrait(std::span<const uint8_t> rom={});
 void begin();
 // Temporary exhibition participants use the factory CAW profile and

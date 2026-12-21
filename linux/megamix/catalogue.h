@@ -101,7 +101,16 @@ inline constexpr Entry entries[]{
     {unsigned(Wrestler::Steiner), 15, "Rick Steiner", "rick-steiner", "dog faced gremlin", true},
     {unsigned(Wrestler::Finlay), 15, "Fit Finlay", "fit-finlay", "fit finley|finlay|finley", true},
     {unsigned(Wrestler::Booker), 15, "Booker T", "booker-t", "booker", true},
-    {unsigned(Wrestler::Jericho98), 15, "Chris Jericho", "jericho", "jericho|lionheart|lion heart", true}
+    {unsigned(Wrestler::Jericho98), 15, "Chris Jericho", "jericho", "jericho|lionheart|lion heart", true},
+    {unsigned(Wrestler::Disco), 15, "Disco Inferno", "disco-inferno", "disco", true},
+    {unsigned(Wrestler::Meng), 15, "Meng", "meng", "haku", true},
+    {unsigned(Wrestler::Bulldog98), 15, "British Bulldog", "bulldog", "davey boy smith|bulldog", true},
+    {unsigned(Wrestler::Neidhart), 15, "Jim Neidhart", "jim-neidhart", "neidhart|anvil|jim the anvil neidhart", true},
+    {unsigned(Wrestler::Glacier), 15, "Glacier", "glacier", "", true},
+    {unsigned(Wrestler::Kanyon), 5, "Kanyon", "kanyon", "chris kanyon", true},
+    {unsigned(Wrestler::Kanyon), 10, "Mortis", "mortis", "", true},
+    {unsigned(Wrestler::Saturn98), 15, "Saturn", "saturn", "perry saturn", true},
+    {unsigned(Wrestler::Hammer), 15, "Van Hammer", "van-hammer", "hammer", true}
 };
 inline const Entry* lookup(unsigned id, unsigned attire) {
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;

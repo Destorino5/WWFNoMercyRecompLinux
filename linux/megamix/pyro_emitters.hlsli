@@ -2,7 +2,7 @@
 // is shot on the local entrance set. Share its sources with the RT pass.
 static const uint KaneStage = 1, TazzStage = 2, KaneRing = 3, DiamondStage = 4;
 static const uint WaterStage = 5, WaterApron = 6, Canopy = 7;
-static const uint RigMask = 71u, Extended = 8u, FlatDeck = 32u;
+static const uint Glacier = 16384u, RigMask = 16455u, Extended = 8u, FlatDeck = 32u;
 
 // Rev 1 stage table 80132CC0, rows 20..29. The Rumble aisle fans out
 // from a narrow portal. The smaller stages have no secondary aisle row.
@@ -120,4 +120,38 @@ float saluteLight(float t) {
 
 float3 blastCenter(uint flags, uint n, float age) {
     return blastBase(flags,n) + float3(0, 35.0f + 96.0f * (1.0f - exp(-5.0f * age)) + 50.0f * age, 0);
+}
+
+// Both the translucent pass and ray queries use these endpoints. Stage
+// space has its own origin and faces down -Z. Keep the swing horizontal.
+float3 iceStage(uint flags) {
+    // The detailed WCW set has a 105 cm-deep portal. Its emitter bar
+    // stays with the portal even when the performer walks to -654 cm.
+    if (((flags>>11)&7)==2) return float3(0,0,((flags>>7)&15)==10?105:-13);
+    return ((flags>>7)&15)==10 ? float3(0,0,2380) : anchor(flags,0);
+}
+float3 iceLamp(uint flags,uint n) {
+    return iceStage(flags)+float3(134*(int(n%3)-1), n<3 ? 333:22, -14);
+}
+float3 iceTarget(uint flags,uint n,float t) {
+    float pan=sin(t*(.62+.119*n)+n*2.22);
+    return iceStage(flags)+float3(599*pan,n<3?47:267,-911);
+}
+float3 iceAbove(uint n) {
+    return float3(n%2==0?-378:378,840,n<2?-246:275);
+}
+float3 iceOnMat(uint n,float t) {
+    float p=t*(.68+.19*n)+n*1.571;
+    return float3(191*sin(p),90,176*cos(p*1.31));
+}
+float3 iceLaser(uint flags,uint n,float t) {
+    return iceStage(flags)+float3(561*sin(.89*t+n*1.37),5+202*(.5+.5*sin(1.17*t+n*2.1)),-1005);
+}
+float3 iceMount(uint flags,uint n) {
+    return iceStage(flags)+float3(n%2==0? -113:113,354,-22);
+}
+float iceWheel(float a,float t) {
+    float sector=frac((a-1.67*t)*.95493);
+    return (.16+.84*smoothstep(.065,.15,sector))*(.74+.26*cos(12*t))+
+           1.4*exp(-148*(sector-.86)*(sector-.86));
 }

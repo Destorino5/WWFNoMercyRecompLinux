@@ -9,6 +9,7 @@ extern "C" {
 void nm_megamix_entrance(uint8_t* rdram, unsigned playerZeroBased, unsigned wrestlerID,
                           unsigned phase, unsigned tickInPhase, unsigned venue, const recomp_context* ctx);
 void nm_walk_begin(uint8_t* rdram, const recomp_context* ctx);
+int nm_walk_snow_frame(void);
 int nm_walk_water_frame(const uint8_t* rdram);
 int nm_walk_diamond_frame(const uint8_t* rdram);
 void nm_walk_gaze(uint8_t* rdram, unsigned slot);

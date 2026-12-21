@@ -213,8 +213,8 @@ void moves(Bytes rom, Bytes donor, Data& ram) {
         }
         const auto run=nm_ddp_move(ram.data(),0,104,0);
         const auto action=nm_finisher_action(0,104,run);
-        if (selected==3) {
-            check(cutter::track(action) && cutter::source(action)==0x1c1b,"Hart run");
+        if (selected==3 || selected==9 || selected==15) {
+            check(cutter::track(action) && cutter::source(action)==0x1c1b,"Selected running neckbreaker");
             for (unsigned side=0;side<2;++side) {
                 const auto src=ddpMotion(0x1c1b+side);
                 const auto host=nativeFile(rom,0x33fd+side);
@@ -446,7 +446,7 @@ void graphics(Data& ram) {
             nm_ddp_draw_begin(ram.data(), firstType&1);
             outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798600);
             for (unsigned j=0;j<firstType;++j)
-                check(outfits[j]!=outfits[firstType],"Duplicate outfit on first WCW page");
+                check(outfits[j]!=outfits[firstType],"Duplicate WCW outfit");
             nm_ddp_draw_end(ram.data());
             check(std::equal(ram.begin(),ram.begin()+0x760000,before.begin()),"WCW scene nodes changed");
         }

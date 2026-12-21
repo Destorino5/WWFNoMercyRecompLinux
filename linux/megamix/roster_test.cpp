@@ -17,7 +17,7 @@ uint32_t nm_roster_id(uint32_t);
 uint32_t nm_roster_record(uint8_t*, uint32_t, int);
 uint32_t nm_roster_position(uint32_t);
 uint32_t nm_roster_random(uint8_t*, uint32_t);
-uint32_t nm_roster_portrait(uint32_t,uint32_t);
+uint32_t nm_roster_portrait(uint32_t,uint32_t,uint32_t);
 int nm_roster_file(uint8_t*,uint32_t,uint32_t,uint32_t);
 }
 
@@ -90,7 +90,7 @@ int main() {
     assert(nm_roster_position(firstId)==0xc00);
     assert(resolve(participant(Wrestler::Ddp))==Wrestler::Ddp);
     assert(resolve(participant(Wrestler::Rock))==Wrestler::Rock);
-    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+reserved+8));
+    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+reserved+std::size(imports)-1));
     for (unsigned i=0;i<65;i++) assert(nm_roster_random(r,i)==i);
     assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
     unsigned end=0;
@@ -117,6 +117,13 @@ int main() {
         for (unsigned i=0;i<count;++i) {
             auto id=menuId(i);
             assert(edition(id)==i && participant(resolve(id))==id);
+        }
+    }
+    if constexpr (count!=reserved) {
+        const auto shared=participant(Wrestler::Kanyon);
+        for (unsigned i=0;i<4;++i) {
+            assert(displayName(shared,false,i)==(i&1 ? "MORTIS" : "KANYON"));
+            assert(resolve(shared)==Wrestler::Kanyon);
         }
     }
     auto bio=nm_roster_record(r,firstIndex,0), moves=nm_roster_record(r,firstIndex,1);
@@ -192,8 +199,8 @@ int main() {
     assert(!model(r,1).id);
     display::portrait={2,2,std::vector<char>(16,char(255))};
     loadPortrait();
-    assert(nm_roster_portrait(1,0x45b3)==0x45b3);
-    assert(nm_roster_portrait(firstId,0x45b3)==portraitFile);
+    assert(nm_roster_portrait(1,0,0x45b3)==0x45b3);
+    assert(nm_roster_portrait(firstId,0,0x45b3)==portraitFile);
     assert(!nm_roster_file(r,0x80001000,portraitFile,0x807ffff0));
     assert(!nm_roster_file(r,0x807ffff8,portraitFile,0));
     assert(!nm_roster_file(r,0x80001000,0x45b3,0x80002000));

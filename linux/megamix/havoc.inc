@@ -30,10 +30,10 @@ void havocCanvas(Files& target) {
     }
     file(target,canvasFrame)=std::move(weave);
     Blob print={9,0,2,0,0,0,0,0};
-    vertex(print,-110,90, 110, 0, 0,255);
-    vertex(print, 110,90, 110,63, 0,255);
-    vertex(print, 110,90,-110,63,63,255);
-    vertex(print,-110,90,-110, 0,63,255);
+    vertex(print,-110,90, 110,63, 0,255);
+    vertex(print, 110,90, 110, 0, 0,255);
+    vertex(print, 110,90,-110, 0,63,255);
+    vertex(print,-110,90,-110,63,63,255);
     print.insert(print.end(),{0,1,2,2,3,0});
     file(target,vfile(0x2f7))=std::move(print);
 }

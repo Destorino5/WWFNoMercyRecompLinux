@@ -355,12 +355,71 @@ Fragment sparks(uint v,uint id,uint flags,Fragment o) {
     return o;
 }
 
+Fragment winter(uint v,uint id,uint flags,Fragment o) {
+    float t=cb.rightTime.w, snow=cb.blast.x;
+    float2 uv=float2((v==1u||v>=4u)?1:-1,(v==2u||v==3u||v==5u)?1:0);
+    float3 right=normalize(cb.rightTime.xyz),up=normalize(cb.upRig.xyz);
+    uint group=(flags>>11)&7;
+    float3 p;
+    if (id>=106) {
+        // World-space particles persist through the cut to the corner.
+        float seed=id*.1763;
+        float a=hash(float2(seed,11)), b=hash(float2(seed,41)), c=hash(float2(seed,81));
+        float fall=frac(c+snow*(.074+.059*b));
+        float radius=.71+1.48*hash(float2(seed,97));
+        float wind=snow*1.45+a*52;
+        p=float3((a-.5)*1590+23*sin(wind)+snow*1.6, 895-842*fall, b*1890-680+24*cos(wind*.8));
+        float dist=length(cb.blast.yzw-p);
+        float opacity=smoothstep(0,1.6,snow)*smoothstep(58,175,dist)*(1-smoothstep(.83,.99,fall));
+        radius*=clamp(dist/490,.56,1.81);
+        uv.y=uv.y*2-1;
+        p+=radius*(right*uv.x+up*uv.y*1.31);
+        o.params=float4(18,opacity*(.38+.62*c),0,0);
+    } else if (id>=100) {
+        // Small luminous lenses, three above and three at floor level.
+        if (group>2) return o;
+        uv.y=uv.y*2-1;
+        p=iceLamp(flags,id-100)+27*(right*uv.x+up*uv.y);
+        o.params=float4(19,1,0,0);
+    } else if (id>=96) {
+        // Track the four moving beams on the mat in the same space
+        // used by the ray queries. Keep the pools inside the ropes.
+        if (group==2 || (group==3 && snow<2)) return o;
+        uv.y=uv.y*2-1;
+        p=iceOnMat(id-96,snow>=0?snow:t)+float3(86*uv.x,1,91*uv.y);
+        o.params=float4(20,1,0,0);
+    } else if (id>=16) {
+        if (group!=4) return o;
+        float a=6.283185*(id-16+uv.y)/80;
+        float width=5.5*uv.x;
+        p=float3(cos(a)*(161+width),91.7,sin(a)*(161+width));
+        o.params=float4(17,iceWheel(a,t),0,0);
+    } else {
+        bool ceiling=id>=12,laser=id>=6 && id<12;
+        if (ceiling && group==2) return o;
+        if (!ceiling && group>2) return o;
+        float3 a,b;
+        if (ceiling) {a=iceAbove(id-12);b=iceOnMat(id-12,snow>=0?snow:t);}
+        else if (laser) {a=iceMount(flags,id-6);b=iceLaser(flags,id-6,t);}
+        else {a=iceLamp(flags,id);b=iceTarget(flags,id,t);}
+        float3 across=cross(b-a,cb.blast.yzw-a);
+        across/=max(length(across),.001);
+        p=lerp(a,b,uv.y)+across*uv.x*(laser?2.9:lerp(10.,ceiling?135.:78.,uv.y));
+        o.params=float4(laser?15:16,ceiling?.7:1.,0,0);
+    }
+    o.clip=mul(cb.viewProjection,float4(p,1));
+    o.clip.z=o.clip.w*.5;
+    o.uv=uv;
+    return o;
+}
+
 Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
+    if (rig==Glacier) return winter(v,instance,flags,o);
     if (rig==Graves || rig==Goldberg) return sparks(v,instance,flags,o);
     if (rig==DudleyStage && cb.blast.x>=0) {
         if (instance<128u) return flareVertex(v,instance,flags,o);
@@ -520,6 +579,27 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 
 float4 PSMain(Fragment i) : SV_TARGET {
     // Additive light keeps the stage visible behind the red halo.
+    if (i.params.x==20) {
+        float d=dot(i.uv,i.uv);
+        return float4(float3(.061,.21,.59)*exp(-2.3*d)*(1-smoothstep(.63,1,d)),0);
+    }
+    if (i.params.x==19) {
+        float d=dot(i.uv,i.uv);
+        return float4(exp(-24*d)*float3(.83,.94,1.11)+exp(-4*d)*float3(.06,.34,1.5),0);
+    }
+    if (i.params.x==18) {
+        float d=dot(i.uv,i.uv);
+        return float4(float3(.72,.86,1)*saturate(1-d)*i.params.y,0);
+    }
+    if (i.params.x>=15) {
+        float x2=i.uv.x*i.uv.x;
+        if (i.params.x==16) {
+            float scatter=exp(-4*x2)*(.28+.54*exp(-5*i.uv.y))*(1-smoothstep(.91,1,i.uv.y));
+            return float4(float3(.034,.36,1.52)*scatter*i.params.y,0);
+        }
+        float a=i.params.x==17 ? i.params.y : .78*(1-smoothstep(.54,1,i.uv.y));
+        return float4(a*(exp(-29*x2)*float3(.96,1,1.09)+exp(-4*x2)*float3(.13,.33,.8)),0);
+    }
     if (i.params.x==11) return stageBank(i);
     if (i.params.x==12) {
         float rim=saturate(1-dot(i.uv,i.uv));

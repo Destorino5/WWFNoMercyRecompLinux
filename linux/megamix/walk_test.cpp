@@ -57,6 +57,8 @@ void select(std::string_view clip,bool show,bool stage,bool) {
 }
 namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
+static bool january=false;
+bool isSouledOut(){return january;}
 bool isHavoc(){return useHavoc;}
 bool isNitro() { return useNitro; }
 std::span<const uint8_t> ddpMotion(unsigned file) {
@@ -108,7 +110,7 @@ void func_80021B10(uint8_t*,recomp_context* c) {
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4 || (c->r4>=0x6d36 && c->r4<=0x6d6c) || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
+    assert(c->r4 == 0x43e4 || (c->r4>=0x6d36 && c->r4<=0x6d74) || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80013EB0(uint8_t*, recomp_context* c) { assert(c->r4 < 4); ++cleared; }
@@ -394,7 +396,7 @@ int main() {
             assert(anim() == 0x6d36);
         }
     }
-    assert((reactions==std::vector<unsigned>{0x47,0x48}));
+    assert((reactions==std::vector<unsigned>{0x47,0x47,0x48}));
     assert(approach == 200 && diamonds == 147 && runs == 108);
     assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
     update(29);
@@ -403,12 +405,15 @@ int main() {
     // with repeated presentation calls or the original pyro setting.
     useHavoc=true;
     for (unsigned slot=1;slot<std::size(megamix::roster::imports);++slot) {
+        megamix::january=slot>=9;
+        useHavoc=!megamix::january;
         reactions.clear();
         set(0xa4038,megamix::roster::menuId(slot));
         set(0xa10d4,0);
         update(3); update(4);
         unsigned stage=0, steps=0, high=0;
-        for (unsigned i=0;i<1450 && !readWord(0xa10d4);i++) {
+        int snow=-1;
+        for (unsigned i=0;i<2080 && !readWord(0xa10d4);i++) {
             update(5);
             if (phase==5) {
                 ++stage;
@@ -425,15 +430,25 @@ int main() {
             }
             if (phase==7) {
                 nm_walk_draw(ram.data());
-                assert(reactions.size()==unsigned(tick>=(slot==2?25:10)));
-            } else assert(reactions.empty());
+                if (slot!=13) assert(reactions.size()==1+unsigned(tick>=(slot==2?25:10)));
+            } else assert(reactions.size()<=1);
+            const int now=nm_walk_snow_frame();
+            if (slot==13 && (phase==6 || phase==7)) {
+                assert(now>=snow);
+                snow=now;
+            } else assert(now<0);
         }
         const bool stock=megamix::pyro::stockOnly();
         if (slot==7) assert(stage==262+(stock?0:60) && high==(stock?1:61));
-        assert(steps==432 && reactions.size()==1 && phase==7);
+        assert(steps==432 && phase==7);
+        if (slot==13) {
+            assert(snow>900);
+            assert((reactions==std::vector<unsigned>{0x47,0x47,0x49,0x49,0x47}));
+        } else assert(reactions.size()==2 && reactions.front()==reactions.back());
         assert(reactions.front()==(slot==8?0x4f:slot==4?0x48:0x47));
         update(29);
     }
+    megamix::january=false;
     useHavoc=false;
     if (!megamix::pyro::stockOnly()) {
         useHavoc=true;
@@ -478,7 +493,8 @@ int main() {
         assert(position(0xa113c)<-100 && position(0xa1144)<0 && position(0x800)<0);
         assert(readWord(actor+0x254)==0 && readWord(actor+0x260)==2048);
         update(29);
-        useHavoc=false;
+        megamix::january=false;
+    useHavoc=false;
         ddp = useNitro = false;
         set(0xa4038, 4);
         set(0xa10d4, 0);

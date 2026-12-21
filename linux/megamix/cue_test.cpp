@@ -237,6 +237,21 @@ int main() {
         pose(90);
         assert(!readCue().id && sounds==before+1);
     }
+    {
+        auto winter=[&](unsigned phase,unsigned t,int snow) {
+            megamix::cue::update(ram.data(),&ctx,kGlacier,phase,t,true,snow,10);
+            return readCue();
+        };
+        auto a=winter(3,15,-1);
+        assert(a.id==kGlacier && !a.ring && a.groups==1 && a.explosionSeconds<0);
+        assert(winter(5,208,-1).groups==2);
+        assert(winter(6,300,199).groups==3);
+        auto b=winter(7,iceCentre+121,824);
+        assert(b.ring && b.groups==4 && b.rig()==16384u);
+        assert(std::abs(b.seconds-121.f/30)<.002f && std::abs(b.explosionSeconds-824.f/30)<.002f);
+        megamix::cue::clear();
+        assert(!readCue().id);
+    }
     for (auto id:{kBooker,kGoldberg}) {
         const int fire=id==kBooker ? 23 : 0;
         const auto before=sounds;

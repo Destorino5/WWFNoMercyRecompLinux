@@ -20,6 +20,11 @@ inline constexpr uint32_t kDudleys = 0x50590007u, kJericho = 0x50590008u;
 inline constexpr uint32_t kOriginal2 = 0x50590009u, kOriginal7 = 0x5059000au;
 inline constexpr uint32_t kHaze = 0x5059000bu, kDudleySky = 0x5059000cu;
 inline constexpr uint32_t kBooker = 0x5059000du, kGoldberg = 0x5059000eu, kGraves = 0x5059000fu;
+inline constexpr uint32_t kGlacier = 0x50590010u;
+// Shared entrance timeline, in 30 Hz script ticks.
+inline constexpr unsigned iceCorner=205, iceCentre=iceCorner+76;
+inline constexpr unsigned iceStrike=iceCentre+245, iceSecond=iceStrike+40;
+inline constexpr unsigned iceSalute=iceSecond+38, iceEnd=iceSalute+93;
 inline std::atomic<unsigned> cemetery{0};
 inline void graveMist(bool on) {
     if (on) cemetery.fetch_add(1,std::memory_order_relaxed);
@@ -34,7 +39,7 @@ struct Effect {
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 15> effects{{
+inline constexpr std::array<Effect, 16> effects{{
     {kKane, "Kane | fire columns", true},
     {kTazz, "Tazz | smoke bank", false},
     {kTazzExplosion, "Tazz | stage explosion", false},
@@ -49,6 +54,7 @@ inline constexpr std::array<Effect, 15> effects{{
     {kDudleySky, "Dudley Boyz | red flare into staggered charges", false},
     {kBooker, "Booker T | fire salute", false},
     {kGoldberg, "Goldberg | spark curtain", false},
+    {kGlacier, "Glacier | lights, snow and lasers", true},
     {kGraves, "Halloween Havoc | grave fog", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
@@ -92,6 +98,7 @@ struct Cue {
     unsigned venue = 0, groups = 0;
     unsigned graveTick=0;
     constexpr unsigned rig() const {
+        if (id==kGlacier) return 1u<<14;
         if (id==kBooker) return 69u;
         if (id==kGoldberg) return 70u;
         if (id==kGraves) return 71u;
@@ -143,11 +150,13 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
     if (enabled && effect && (!ringSpace || effect->ring)) {
         const bool staged = id==kTazz || id==kWater || id==kCanopy;
         const uint16_t jets = id==kTazzExplosion ? inactive :
+            id==kGlacier ? clockSample(seconds*.25f,16.f) :
             id==kGoldberg ? clockSample(seconds,goldDuration) :
             encode(seconds,staged ? lastFountain : 0.f);
         // The brothers use the second clock for the incoming flare. The
         // native group clock stays inactive until the first real dispatch.
-        const uint16_t blast = id == kTazzExplosion ? encode(seconds) :
+        const uint16_t blast = id==kGlacier ? clockSample(explosionSeconds*.25f,16.f) :
+            id == kTazzExplosion ? encode(seconds) :
             (id == kTazz || id == kDudleySky) ? encode(explosionSeconds) : inactive;
         if (jets != inactive || blast != inactive) {
             if (jets == inactive && id == kTazz) id = kTazzExplosion;
@@ -161,6 +170,11 @@ inline Cue readCue() {
     const uint64_t v = published.load(std::memory_order_relaxed);
     Cue result{};
     if (v) result = {uint32_t(v >> 32) & 0x7fff00ffu, decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
+    // The longer routine uses one millisecond per unit in both clocks.
+    if (result.id==kGlacier) {
+        result.seconds*=4;
+        if (result.explosionSeconds>=0) result.explosionSeconds*=4;
+    }
     result.flat = (uint32_t(v >> 32) & flatBit) != 0;
     result.venue = (v>>40)&15u;
     result.groups = (v>>44)&7u;
@@ -176,6 +190,13 @@ inline Cue readCue() {
 // matches so the ring jets never attach to a crowd or post projection.
 template<class Triangles>
 constexpr bool canvasPass(unsigned draws, Triangles triangles) {
+    // WCW pay-per-views submit the segmented 16-triangle canvas as
+    // one draw after the four skirts and the central two-triangle print.
+    if (draws == 6) {
+        constexpr unsigned wcw[] = {4, 2, 4, 4, 4, 16};
+        for (unsigned i=0;i<draws;++i) if (triangles(i)!=wcw[i]) return false;
+        return true;
+    }
     if (draws != 5 && draws != 9) return false;
     const unsigned panels = draws - 1;
     if (triangles(panels) != 8) return false;
@@ -202,7 +223,8 @@ struct Frame {
             chosen = UINT64_MAX;
         }
         draw = current;
-        if (last.rig() == current.rig() && last.flat == current.flat && last.venue==current.venue) {
+        if (last.rig() == current.rig() && last.flat == current.flat && last.venue==current.venue &&
+            (current.id!=kGlacier || last.groups==current.groups)) {
             auto blend = [weight](float from, float to) {
                 const float delta = to - from;
                 return from >= 0 && delta > 0 && delta < 0.12f

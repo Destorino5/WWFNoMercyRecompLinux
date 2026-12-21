@@ -181,8 +181,8 @@ bool parse(std::string_view arg, Card& out) {
     if (i==j) return false;
     auto first=fighter(arg.substr(0,i)), second=fighter(arg.substr(i+1,j-i-1));
     auto arena=arg.substr(j+1);
-    if (!first || !second || first==second || (arena!="raw" && arena!="nitro" && arena!="havoc")) return false;
-    out={*first,*second,arena=="raw" ? Venue::Raw : arena=="havoc" ? Venue::Havoc : Venue::Nitro};
+    if (!first || !second || first==second || (arena!="raw" && arena!="nitro" && arena!="havoc" && arena!="souled-out")) return false;
+    out={*first,*second,arena=="raw" ? Venue::Raw : arena=="souled-out" ? Venue::SouledOut : arena=="havoc" ? Venue::Havoc : Venue::Nitro};
     return true;
 }
 
@@ -257,6 +257,7 @@ unsigned importModel(const uint8_t* ram, unsigned actor) {
 unsigned importMoves(unsigned player) {
     return roster::edition(roster::commandOwner(matchRam,player));
 }
+bool isSouledOut() { return active && selected.venue==Venue::SouledOut; }
 bool isHavoc() { return active && selected.venue==Venue::Havoc; }
 bool isNitro() { return active && venue::nitro(selected.venue); }
 bool drawDdp(unsigned actor) {
@@ -391,8 +392,9 @@ extern "C" void nm_megamix_customise(uint8_t* ram) {
     for (unsigned i=0;i<4;++i) if (isDdp(i)) {
         const unsigned record=0x97fe0+i*0x114;
         const unsigned id = get<uint32_t>(ram,0xa4038+4*i);
-        name(ram,record+0xdc,roster::displayName(id,false),21);
-        name(ram,record+0xf1,roster::displayName(id,true),9);
+        const unsigned type=get<uint32_t>(ram,0xa8958+4*i);
+        name(ram,record+0xdc,roster::displayName(id,false,type),21);
+        name(ram,record+0xf1,roster::displayName(id,true,type),9);
     }
 }
 
@@ -438,7 +440,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     if (phase > 5) viewer = false;
     const bool toggle = phase <= 5 && (get<uint16_t>(ram,0x10663e) & 0x2000);
     if (toggle) viewer = !viewer;
-    const bool panel = !isNitro() && (venue <= 5 || venue == 7);
+    const bool panel = isSouledOut() || (!isNitro() && (venue <= 5 || venue == 7));
     reel.tick(panel);
     pyro::setWalkLight(phase==6 || phase==7);
     if (!tick || toggle) {
@@ -460,12 +462,13 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
                             dudley && phase==3 ? pyro::kDudleySky :
                             who==Wrestler::Ddp ? pyro::kDiamond :
+                            who==Wrestler::Glacier ? pyro::kGlacier :
                             who==Wrestler::Booker ? pyro::kBooker :
                             who==Wrestler::Goldberg ? pyro::kGoldberg :
                             id==0x101 ? pyro::kWater : 0;
     cue::update(ram,ctx,effect,phase,tick,flatAisle(venue,isNitro()),
-                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram),
-                isNitro() && (effect==pyro::kBooker || effect==pyro::kGoldberg || effect==pyro::kDiamond) ? 10u : venue);
+                effect==pyro::kGlacier ? nm_walk_snow_frame() : effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram),
+                isNitro() && (effect==pyro::kGlacier || effect==pyro::kBooker || effect==pyro::kGoldberg || effect==pyro::kDiamond) ? 10u : venue);
 }
 
 // Only 8011E128, the run-in floor probe, uses this predicate. Keep the

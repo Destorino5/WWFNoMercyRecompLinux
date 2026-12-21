@@ -17,7 +17,7 @@ TEST_CASE("Pyro only accepts registered effects on supported rigs") {
                  (effect.id==kDudleys || effect.id==kDudleySky) ? 64u : effect.id==kJericho ? 65u :
                  effect.id==kOriginal2 ? 66u : effect.id==kOriginal7 ? 67u :
                  effect.id==kHaze ? 68u : effect.id==kBooker ? 69u :
-                 effect.id==kGoldberg ? 70u : effect.id==kGraves ? 71u : 2u);
+                 effect.id==kGlacier ? 16384u : effect.id==kGoldberg ? 70u : effect.id==kGraves ? 71u : 2u);
         setCue(effect.id, false, 0.3f);
         CHECK_EQ(readCue().id, 0u);
     }
@@ -185,6 +185,8 @@ TEST_CASE("Kane posts follow the Nitro and No Mercy canvas passes only") {
         return canvasPass(calls.size(), [&](unsigned i){return calls.begin()[i];});
     };
     CHECK(pass({4,4,4,4,8}));
+    CHECK(pass({4,2,4,4,4,16}));
+    CHECK(!pass({4,2,4,4,4,8}));
     CHECK(pass({2,2,2,2,2,2,2,2,8}));
     CHECK(!pass({4,4,4,4}));
     CHECK(!pass({4,4,4,4,4}));
