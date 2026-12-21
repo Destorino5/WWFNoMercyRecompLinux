@@ -20,7 +20,7 @@
 
 namespace {
 using Blob = std::vector<uint8_t>;
-using Files = std::array<Blob, 0x140>;
+using Files = std::array<Blob, 0x200>;
 constexpr uint32_t heap = 0x807a0000;
 constexpr uint16_t first = 0x7000;
 constexpr uint16_t vfile(unsigned revengeId) { return first + (revengeId - 0x2e0); }
@@ -456,7 +456,7 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
         {14,27,24,24,30,27,27,27,14},{31,3,3,6,6,12,12,12,12},
         {14,27,27,27,14,27,27,27,14},{14,27,27,27,15,3,3,27,14}
     };
-    if constexpr (count>1) for (unsigned n=1;n<=count;++n) {
+    if constexpr (count==reserved) for (unsigned n=1;n<=count;++n) {
         Blob b=blank();
         copyGlyph(b,4,16,98);
         for (unsigned j=0;j<2;++j) {
@@ -497,8 +497,10 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
 // Compose a front elevation from Nitro's own set materials. Each source
 // palette gets a separate bank so the truss and the illuminated signs
 // retain their original colours.
-void makePreview(Files& target) {
-    using megamix::venue::preview;
+#include "havoc.inc"
+
+void makePreview(Files& target,bool october=false) {
+    const unsigned preview=october?megamix::venue::havocPreview:megamix::venue::preview;
     std::array<uint8_t,128*96> scene{};
     Blob tile(2576,0);
     const uint8_t header[]={'T','E','X',0,0,64,0,32,8,2,1,0};
@@ -507,8 +509,8 @@ void makePreview(Files& target) {
     unsigned bank=0;
     auto draw=[&](unsigned material,int x,int y,int w,int h,bool mirror=false) {
         bank+=16;
-        auto& pal=file(target,vfile(material));
-        auto& tex=file(target,vfile(material+1));
+        auto& pal=file(target,october?art(material):vfile(material));
+        auto& tex=file(target,october?art(material+1):vfile(material+1));
         std::copy(pal.begin(),pal.end(),tile.begin()+16+2*bank);
         for (int v=0;v<h;v++) for (int u=0;u<w;u++) {
             if (unsigned(x+u)>=128 || unsigned(y+v)>=96) continue;
@@ -516,13 +518,25 @@ void makePreview(Files& target) {
             if (pal[c*2+1]&1) scene[(y+v)*128+x+u]=bank+c;
         }
     };
-    draw(0x315,0,58,128,38);
-    draw(0x371,8,7,18,36); draw(0x371,102,7,18,36);
-    draw(0x36d,30,14,26,56); draw(0x36d,72,14,26,56,true);
-    draw(0x36f,28,18,8,44); draw(0x36f,92,18,8,44);
-    draw(0x373,-8,34,38,36); draw(0x375,98,34,38,36);
-    draw(0x36b,49,2,30,30);
-    draw(0x36b,80,50,46,46);
+    if (october) {
+        draw(0x3a4,0,60,128,36);
+        for (int x:{0,89}) {
+            draw(0x3a2,x,7,39,23);
+            draw(0x3a0,x,30,39,32);
+            draw(0x3a8,x-5,46,48,23);
+        }
+        draw(0x39c,42,6,44,59);
+        draw(0x3a6,31,5,15,15);
+        draw(0x39e,21,66,86,28);
+    } else {
+        draw(0x315,0,58,128,38);
+        draw(0x371,8,7,18,36); draw(0x371,102,7,18,36);
+        draw(0x36d,30,14,26,56); draw(0x36d,72,14,26,56,true);
+        draw(0x36f,28,18,8,44); draw(0x36f,92,18,8,44);
+        draw(0x373,-8,34,38,36); draw(0x375,98,34,38,36);
+        draw(0x36b,49,2,30,30);
+        draw(0x36b,80,50,46,46);
+    }
     for (unsigned n=0;n<6;n++) {
         for (unsigned v=0;v<32;v++)
             std::copy_n(scene.begin()+(v+n%3*32)*128+n/3*64,64,tile.begin()+528+v*64);
@@ -559,6 +573,8 @@ void load(Files& target, std::span<const uint8_t> rom) {
         file(target, vfile(pal+1)) = std::move(t);
     }
     makePreview(target);
+    loadHavoc(target,rom);
+    makePreview(target,true);
     fitFloor(target);
     loadCloseup(target,rom);
     fitRingside(target, convertModel(rom, 0x2f5, false));
@@ -598,7 +614,7 @@ bool initNitro(std::span<const uint8_t> rom) {
         load(next,rom);
         files = std::move(next);
         ready = true;
-        std::fprintf(stderr, "[Nitro] Installed Monday Nitro from NW2E into virtual file IDs 7000-7137.\n");
+        std::fprintf(stderr, "[Nitro] Installed Nitro and Halloween Havoc from NW2E.\n");
     } catch (const std::exception& e) {
         std::fprintf(stderr,"[Nitro] %s\n",e.what());
     }
@@ -652,7 +668,7 @@ void megamix::initSurvivorScreen(std::span<const uint8_t> rom) {
 extern "C" int nm_nitro_file(uint8_t* ram, uint32_t desc, uint32_t id, uint32_t dest) {
     const bool display=id>=survivor && id<survivor+survivorParts.size();
     if ((!ready && !display) || id < first || id >= first + files.size()) return 0;
-    if (!display && !megamix::isNitro() && (id<megamix::venue::numbered || id>megamix::venue::track+1) &&
+    if (!display && !(id>=megamix::venue::havocLabel && id<=megamix::venue::havocBadge) && !megamix::isNitro() && (id<megamix::venue::numbered || id>megamix::venue::track+1) &&
         (id<megamix::venue::label || id>=megamix::venue::preview+6)) return 0;
     const auto& source = display ? survivorParts[id-survivor] : files[id-first];
     if (source.empty() || !valid(desc, 16) || (dest && !valid(dest, source.size()))) return 0;
@@ -694,7 +710,13 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
         if (models == 0x800508a0 && palettes == 0x80050934 && count == 73) {
             // The entrance overlay shares the stage list but has no active
             // fight in room 10. Only a match takes the sloping exit.
-            stageList(closeup,word(ram,0x80159628)==10);
+            const bool fighting=word(ram,0x80159628)==10;
+            if (megamix::isHavoc()) {
+                closeup=closeHavoc;
+                if (fighting) closeup[1].model=returnRamp;
+                if (fighting || file(files,walkRails).empty())
+                    for (auto& p:closeup) if (p.model==walkRails) p={vfile(0x2f4),0};
+            } else stageList(closeup,fighting);
             return custom(6,closeup);
         }
         if ((models == 0x800509c8 && palettes == 0x800509e4 && count == 13) ||
@@ -702,6 +724,16 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
             return custom(7,std::span(closeup).first(count));
     }
     if (half(ram,0x8007d798) != 0) return 0;
+    if (megamix::isHavoc()) {
+        if (models==0x80050370 && palettes==0x8005038c) return custom(0,distantHavoc);
+        if (models==0x80050040 && palettes==0x80050048) return custom(1,havocMat);
+        if (models==0x80050064 && palettes==0x8005006c) return custom(4,havocOutside);
+        if (models==0x800507b4) {
+            auto sides=std::to_array(skirts);
+            for (auto& p:sides) if (p.palette) p.palette=art(0x3ae);
+            return custom(2,sides);
+        }
+    }
     if (models == 0x80050370 && palettes == 0x8005038c) return custom(0,stage);
     if (models == 0x80050040 && palettes == 0x80050048) return custom(1,mat);
     if (models == 0x800507b4) return custom(2,skirts);
@@ -735,7 +767,7 @@ extern "C" uint32_t nm_nitro_material(uint8_t* ram, uint32_t texture, uint32_t p
         std::fprintf(stderr,"[Nitro] material %04x\n",palette);
     switch (palette) {
         case 0x7f7: return post;
-        case 0x7f9: return pad;
+        case 0x7f9: return megamix::isHavoc() ? shroud : pad;
         case 0x7fb: return postLink;
         case 0x7fd: return rail;
         default: return 0;
@@ -758,7 +790,7 @@ extern "C" uint32_t nm_nitro_badge(uint8_t* ram, uint32_t row, uint32_t original
     if (!ready || !megamix::isNitro() || row != 0x801252b6 || half(ram,row) != 0x4673)
         return original;
     constexpr uint32_t address = heap + 0x1000;
-    copy(ram,address,file(files,badge));
+    copy(ram,address,file(files,megamix::isHavoc() ? megamix::venue::havocBadge : badge));
     return address;
 }
 extern "C" uint32_t nm_nitro_lighting(const uint8_t* ram, uint32_t profile) {

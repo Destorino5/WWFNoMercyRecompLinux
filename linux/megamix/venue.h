@@ -7,9 +7,12 @@ constexpr unsigned reserved = 20, numbered = 0x7120, brand = numbered+reserved, 
 #ifdef NM_MEGAMIX_CAPACITY_TEST
 constexpr unsigned count = reserved;
 #else
-constexpr unsigned count = 1;
+constexpr unsigned count = 2;
 #endif
-constexpr bool nitro(Venue v) { return unsigned(v)-unsigned(Venue::Nitro)<count; }
+constexpr unsigned havocLabel=0x7140, havocPreview=havocLabel+1, havocBadge=havocPreview+6;
+constexpr bool nitro(Venue v) {
+    return v==Venue::Havoc || unsigned(v)-unsigned(Venue::Nitro)<(count==reserved ? reserved : 1u);
+}
 void reset();
 Venue selected(unsigned stock);
 unsigned open(uint8_t* ram, unsigned cursor, unsigned unlocked);

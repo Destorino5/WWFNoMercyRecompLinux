@@ -16,7 +16,8 @@ TEST_CASE("Pyro only accepts registered effects on supported rigs") {
                  effect.id==kWater ? 5u : effect.id==kCanopy ? 7u :
                  (effect.id==kDudleys || effect.id==kDudleySky) ? 64u : effect.id==kJericho ? 65u :
                  effect.id==kOriginal2 ? 66u : effect.id==kOriginal7 ? 67u :
-                 effect.id==kHaze ? 68u : 2u);
+                 effect.id==kHaze ? 68u : effect.id==kBooker ? 69u :
+                 effect.id==kGoldberg ? 70u : effect.id==kGraves ? 71u : 2u);
         setCue(effect.id, false, 0.3f);
         CHECK_EQ(readCue().id, 0u);
     }

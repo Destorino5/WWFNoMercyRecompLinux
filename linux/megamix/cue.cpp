@@ -97,6 +97,29 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
     }
     // ORIGINAL3 shares the stage script. Only the two roster entrances
     // with that script still selected get the overhead flare.
+    if (!stock && (effect==kBooker || effect==kGoldberg)) {
+        layers::entrance.store(phase>=3 && phase<=7,std::memory_order_relaxed);
+        lights={};
+        if (playback.phase!=phase || playback.effect!=effect || int(tick)<playback.tick)
+            playback={effect,phase};
+        playback.tick=int(tick);
+        steadyHouse.store(false,std::memory_order_relaxed);
+        // NW2E 1D15 throws both hands overhead around key 13. The
+        // non-looping walkout clock supplies exactly one ignition.
+        const int at=effect==kBooker ? 23 : 0;
+        bool show=phase==5 && poseFrame>=at;
+        if (show && poseFrame==at && playback.lastSound<at) {
+            play(ram,ctx,fireSound);
+            playback.lastSound=at;
+        }
+        // Match endSalvo in pyro_emitters.hlsli at 30 game ticks/s.
+        if (show && effect==kGoldberg && poseFrame==336 && playback.lastSound<336) {
+            play(ram,ctx,0x410);
+            playback.lastSound=336;
+        }
+        setCue(effect,show,float(poseFrame-at)/30.f,false,-1,flat,venue);
+        return;
+    }
     const bool sky = phase==3 && effect==kDudleySky && preset==kDudleys;
     if (phase==3 && effect!=kDiamond && (preset || effect!=kWater)) effect=preset;
     layers::entrance.store(phase >= 3 && phase <= 7, std::memory_order_relaxed);

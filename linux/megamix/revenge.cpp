@@ -1,4 +1,4 @@
-// Runtime import of DDP from the player's canonical NW2E image. No guest ROM,
+// Runtime import of WCW wrestlers from the player's canonical NW2E image. No guest ROM,
 // wrestler table, CAW, save, or built-in animation slot is used as storage.
 #include "megamix/revenge.h"
 #include "megamix/cutter.h"
@@ -6,6 +6,7 @@
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/registry.h"
+#include "page_moves.h"
 #include "native60_timing.h"
 #include <algorithm>
 #include <array>
@@ -52,14 +53,17 @@ struct Outfit {
         return addr;
     }
 };
-struct Ddp {
+struct Fighter {
     std::array<Outfit,4> outfits;
     Data parameters, damage, moves;
     std::array<const Binding*, 548> actions{};
+    std::array<unsigned,548> master{};
     cutter::Pair cutter;
     std::unordered_map<unsigned, Data> motions;
 };
-std::unique_ptr<Ddp> ddp;
+using Page = std::array<std::unique_ptr<Fighter>,std::size(roster::imports)>;
+Page fighters;
+auto& ddp= fighters[0];
 
 unsigned pointer(Bytes rom, unsigned table, unsigned index) {
     const auto p = u32(rom, table + 4 * index);
@@ -250,25 +254,23 @@ void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     out.pair(0xdf000000, 0);
 }
 
-void appearance(Outfit& out, Bytes rom, unsigned type) {
-    // DDP's group is 0, ID within the group is 4 (one-based).
-    constexpr unsigned index = 3;
-    const unsigned shape = u16(rom, pointer(rom, 0x32598, 0) + 2 * index) & 127;
+void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
+    const unsigned group=id>>8, index=(id&255)-1;
+    const unsigned shape = u16(rom, pointer(rom, 0x32598, group) + 2 * index) & 127;
     // 8000B638: kit and face are one-based except zero. Colour bytes
     // count down from one too, but wrap zero to 15 and swap channels.
-    const unsigned attire = pointer(rom, pointer(rom,0x37310,0), index) + 4*type;
+    const unsigned attire = pointer(rom, pointer(rom,0x37310,group), index) + 4*type;
     auto choice = [&](unsigned i) { return rom[attire+i] ? unsigned(rom[attire+i]-1) : 0u; };
-    const unsigned head = pointer(rom, pointer(rom, pointer(rom, 0x33744, 0), index), choice(0));
+    const unsigned head = pointer(rom, pointer(rom, pointer(rom, 0x33744, group), index), choice(0));
     const unsigned kit = pointer(rom, pointer(rom, pointer(rom, 0x36cf0, shape), choice(1)), 0);
     const unsigned body = pointer(rom, 0x323f0, u16(rom, kit) & 127);
     const unsigned shade = u16(rom, head + 22);
     constexpr unsigned kits[]{6,7,6,8};
-    if (shape != 1 || choice(1)!=kits[type] || u16(rom, head + 2) != 0x0a96)
+    if (id==4 && (shape != 1 || choice(1)!=kits[type] || u16(rom, head + 2) != 0x0a96))
         throw std::runtime_error("DDP attire tables do not match USA Revenge");
     const auto colors = file(rom,0xa51);
-    // Immutable material addresses survive rapid changes of attire and
-    // allow four different outfits within the same submitted task.
-    out.page=base-0x10000*type;
+    // Stage relative to slot zero. The draw selects the actor’s material bank.
+    out.page=base;
 
     for (unsigned part = 1; part <= 20; ++part) {
         const unsigned feature = part == 4 ? 0 : part == 5 ? 1 : part == 20 ? 2 : 3;
@@ -286,7 +288,7 @@ void appearance(Outfit& out, Bytes rom, unsigned type) {
         throw std::runtime_error("DDP model exceeded reserved memory");
     if (out.parts[neck].high + out.parts[neck].low != out.parts[neck].count)
         throw std::runtime_error("Unexpected DDP neck joint binding");
-    weldShirt(out, choice(1)==7);
+    weldShirt(out, id==4 && choice(1)==7);
 }
 
 template<class T>
@@ -428,7 +430,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         vertices(joints[i][0], p.high);
         vertices(joints[i][1], p.low);
         vertices(i == hair ? headJoint : i, p.count - p.high - p.low);
-        put(last ? 0xde010000 : 0xde000000, p.material);
+        put(last ? 0xde010000 : 0xde000000, p.material - slot * 0x10000);
     };
     const bool trunk = megamix::layers::entrance.load(std::memory_order_relaxed);
     if (trunk) skinTorso(ram,verts,profile,matrices[2],matrices[chest]);
@@ -495,53 +497,77 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
     try {
         if (rom.size() != 0x1000000 || u32(rom, 0x3b) != 0x4e573245)
             throw std::runtime_error("Expected a Revenge USA cartridge");
-        auto profile = std::make_unique<Ddp>();
-        size_t graphics = 0;
-        for (unsigned i=0;i<profile->outfits.size();++i) {
-            auto& gear=profile->outfits[i];
-            appearance(gear,rom,i);
-            graphics += (gear.gfx.size()+gear.vertices.size())*4;
+        Page next;
+        for (unsigned n=0;n<next.size();++n) {
+            const auto& def=roster::imports[n];
+            const auto directory=pointer(rom,0x39664,def.source>>8);
+            const unsigned params=u16(rom,directory+2*((def.source&255)-1));
+            if (params+2!=def.moves) throw std::runtime_error("Wrong NW2E moveset");
+            auto profile = std::make_unique<Fighter>();
+            size_t graphics = 0;
+            for (unsigned i=0;i<profile->outfits.size();++i) {
+                auto& gear=profile->outfits[i];
+                appearance(gear,rom,i,def.source);
+                graphics += (gear.gfx.size()+gear.vertices.size())*4;
+            }
+            profile->parameters = file(rom, params);
+            profile->damage = file(rom, params+1);
+            profile->moves = file(rom, params+2);
+            if (profile->parameters.size() != 64 || profile->damage.size() != 24 * 279 ||
+                profile->moves.size() != 2 * 763) throw std::runtime_error("DDP move table dimensions");
+            auto load = [&](unsigned id) {
+                if (profile->motions.contains(id)) return;
+                auto bytes = file(rom, id);
+                if (bytes.size() < 102 || (bytes.size() - 4) % 98 || !u16(bytes, 2) ||
+                    u16(bytes, 2) > 2 * ((bytes.size() - 4) / 98))
+                    throw std::runtime_error("Invalid DDP animation");
+                profile->motions.emplace(id, std::move(bytes));
+            };
+            for (unsigned i = 0; i < profile->moves.size(); i += 2) {
+                unsigned motion = u16(profile->moves, i);
+                if (motion) load(0x110b + motion);
+            }
+            load(def.stage);
+            load(def.salute);
+            if (u16(profile->moves,700)+0x110b!=def.stage ||
+                u16(profile->moves,n ? 704 : 702)+0x110b!=def.salute)
+                throw std::runtime_error("Invalid WCW entrance row");
+            if (std::any_of(std::begin(cutter::moves),std::end(cutter::moves),
+                    [n](auto& spec){return spec.owner==n;}))
+                profile->cutter.load(rom,profile->moves,profile->motions,n);
+            if (n) {
+                for (auto& row:pageRules) {
+                    auto offset=u16(profile->moves,2*row.field);
+                    if (offset && !profile->motions.contains(0x110b+offset))
+                        throw std::runtime_error("Missing source action");
+                    profile->master[row.command]=row.master[n-1];
+                }
+            } else {
+                for (const auto& b : ddpBindings) {
+                    const unsigned ft = 0x110b + u16(profile->moves, 2 * b.sourceIndex);
+                    if (ft != b.sourceFile || !profile->motions.contains(ft))
+                        throw std::runtime_error("DDP source move binding mismatch");
+                    profile->actions[b.command] = &b;
+                }
+            }
+            std::fprintf(stderr,"[megamix] %s NW2E %04x, four attires, %zu motions, %zu bytes graphics\n",
+                         def.name,def.moves,profile->motions.size(),graphics);
+            next[n]=std::move(profile);
         }
-        profile->parameters = file(rom, 0x14f);
-        profile->damage = file(rom, 0x150);
-        profile->moves = file(rom, 0x151);
-        if (profile->parameters.size() != 64 || profile->damage.size() != 24 * 279 ||
-            profile->moves.size() != 2 * 763) throw std::runtime_error("DDP move table dimensions");
-        auto load = [&](unsigned id) {
-            if (profile->motions.contains(id)) return;
-            auto bytes = file(rom, id);
-            if (bytes.size() < 102 || (bytes.size() - 4) % 98 || !u16(bytes, 2) ||
-                u16(bytes, 2) > 2 * ((bytes.size() - 4) / 98))
-                throw std::runtime_error("Invalid DDP animation");
-            profile->motions.emplace(id, std::move(bytes));
-        };
-        for (unsigned i = 0; i < profile->moves.size(); i += 2) {
-            unsigned motion = u16(profile->moves, i);
-            if (motion) load(0x110b + motion);
-        }
-        for (auto id : {0x1d11, 0x1d36, 0x1d98}) load(id);
-        profile->cutter.load(rom,profile->moves,profile->motions);
-        for (const auto& b : ddpBindings) {
-            const unsigned ft = 0x110b + u16(profile->moves, 2 * b.sourceIndex);
-            if (ft != b.sourceFile || !profile->motions.contains(ft))
-                throw std::runtime_error("DDP source move binding mismatch");
-            profile->actions[b.command] = &b;
-        }
-        std::fprintf(stderr, "[megamix] DDP imported four 20-part outfits, %zu motion files, %zu action bindings, %zu bytes of graphics\n",
-                     profile->motions.size(), std::size(ddpBindings), graphics);
-        ddp = std::move(profile);
+        fighters=std::move(next);
         return true;
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "[megamix] DDP import failed: %s\n", e.what());
-        ddp.reset();
+        std::fprintf(stderr, "[megamix] WCW import failed: %s\n", e.what());
+        fighters={};
         return false;
     }
 }
 
 std::span<const uint8_t> ddpMotion(unsigned id) {
     if (!ddp) return {};
-    auto it = ddp->motions.find(id);
-    return it == ddp->motions.end() ? Bytes{} : Bytes(it->second);
+    for (auto& f:fighters)
+        if (auto it=f->motions.find(id); it!=f->motions.end()) return it->second;
+    return {};
 }
 std::span<const uint8_t> ddpMoveset() { return ddp ? Bytes(ddp->moves) : Bytes{}; }
 std::span<const uint8_t> ddpDamage() { return ddp ? Bytes(ddp->damage) : Bytes{}; }
@@ -560,6 +586,12 @@ extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t co
     if (command == 225 && read<uint16_t>(ram, (0x15a700 + 2 * 0x3e94) ^ 2) == 0x4468 - 0x3322 &&
         read<uint16_t>(ram, (0x162a90 + 2 * 0x3e94) ^ 2) < 2136)
         return 0x3e94;
+    if (const auto slot=importMoves(player)) {
+        const auto id=fighters[slot]->master[command];
+        if (!id || read<uint16_t>(ram,(0x162a90+2*id)^2)>=2136) return original;
+        const auto offset=read<uint16_t>(ram,(0x15a700+2*id)^2);
+        return offset<0x4474-0x3322 ? id : original;
+    }
     const auto* b = ddp->actions[command];
     if (!b) return original;
 
@@ -578,6 +610,13 @@ extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player) {
     using namespace megamix;
     if (!ddp || player >= 4 || !usesDdpMoves(player)) return;
     unsigned bound = 0;
+    if (const auto slot=importMoves(player)) {
+        for (const auto& row:revenge::pageRules)
+            bound+=read<uint16_t>(ram,(0x8fa70+player*0x448+2*row.command)^2)==row.master[slot-1];
+        std::fprintf(stderr,"[megamix] %s P%u %u/%zu actions\n",roster::imports[slot].name,
+                     player+1,bound,std::size(revenge::pageRules));
+        return;
+    }
     for (const auto& b : revenge::ddpBindings) {
         const unsigned offset = 0x8fa70 + player * 0x448 + 2 * b.command;
         if (read<uint16_t>(ram, offset ^ 2) == b.masterIndex) ++bound;
@@ -603,10 +642,18 @@ extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity) {
     if (!ddp || parity > 1 || savedCount) return;
     for (unsigned i = 0; i < 4; ++i) {
         if (!drawDdp(i)) continue;
-        const auto& gear=ddp->outfits[ddpAttire(ram,i)];
-        const size_t size = gear.gfx.size() * 4;
-        if (std::memcmp(ram + gear.page, gear.gfx.data(), size))
-            std::memcpy(ram + gear.page, gear.gfx.data(), size);
+        // Two players can both wear Type 1 with completely different
+        // textures. Rebase only material pointers, never texture words.
+        const auto& gear=fighters[importModel(ram,i)]->outfits[ddpAttire(ram,i)];
+        const unsigned bias=i*0x10000, page=gear.page-bias;
+        std::memcpy(ram+page,gear.gfx.data(),gear.gfx.size()*4);
+        for (auto& p:gear.parts) if (p.material) {
+            const auto first=p.material-gear.page;
+            for (unsigned j:{5u,11u}) {
+                const auto offset=first+j*8;
+                write(ram,page+offset+4,gear.gfx[offset/4+1]-bias);
+            }
+        }
         draw(ram, i, parity, gear);
     }
 }
@@ -629,9 +676,15 @@ extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, u
     using namespace megamix;
     constexpr unsigned stride=0x448;
     if (ddp && tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride)) {
-        for (auto route:cutter::routes)
-            if (command==route.command && original==route.master)
-                return cutter::action+2*route.pair;
+        const auto slot=importMoves(tableOffset/stride);
+        const auto& commands=fighters[slot]->moves;
+        for (auto route:cutter::routes) {
+            if (command!=route.command || original!=route.master) continue;
+            const auto& spec=cutter::moves[route.pair];
+            if (u16(commands,2*spec.sourceIndex)+0x110b!=spec.actor.file) continue;
+            if (spec.other.file && u16(commands,2*(spec.sourceIndex+1))+0x110b!=spec.other.file) continue;
+            return cutter::action+2*route.pair;
+        }
     }
     return original;
 }
@@ -655,7 +708,7 @@ extern "C" uint32_t nm_finisher_events(uint8_t* r,unsigned id) {
     if (!ddp || !cutter::track(id)) return 0;
     unsigned side=uint16_t(id)-cutter::action;
     unsigned at=cutter::eventAddress(id);
-    const auto& data=ddp->cutter.effects[side];
+    const auto& data=fighters[cutter::move(id).owner]->cutter.effects[side];
     for (unsigned i=0;i<data.size();++i) r[(at+i)^3]=data[i];
     return 0x80000000u+at;
 }

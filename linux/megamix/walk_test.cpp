@@ -19,7 +19,7 @@ std::array<uint8_t, 8*1024*1024> ram;
 std::array<uint8_t, 4+98*74> sample;
 std::array<uint8_t, 4+98*64> finale;
 unsigned phase, tick, stops, switches, drained, cleared;
-bool ddp, useNitro;
+bool ddp, useNitro, useHavoc;
 constexpr unsigned actor = 0x280000;
 void set(unsigned index, uint32_t value) {
     std::memcpy(ram.data()+index, &value, 4);
@@ -55,6 +55,7 @@ void select(std::string_view clip,bool show,bool stage,bool) {
 }
 namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
+bool isHavoc(){return useHavoc;}
 bool isNitro() { return useNitro; }
 std::span<const uint8_t> ddpMotion(unsigned file) {
     if (file==0x156e || file==0x156f) {
@@ -62,7 +63,7 @@ std::span<const uint8_t> ddpMotion(unsigned file) {
         lead[3]=112; fall[3]=64; fall[0]=0x65; fall[1]=0xff;
         return file==0x156e ? lead : fall;
     }
-    if (file == 0x1d11) return sample;
+    if (file == 0x1d11 || file==0x1d14) return sample;
     if (file == 0x1d36) return finale;
     return {};
 }
@@ -383,6 +384,44 @@ int main() {
     update(29);
 
     if (!megamix::pyro::stockOnly()) {
+        useHavoc=true;
+        set(0xa4038,0xd34);
+        set(0xa10d4,0);
+        update(3);
+        update(4);
+        float prev=199;
+        for (unsigned t=0;t<200+238+147;++t) {
+            update(5);
+            auto x=position(actor+0x254), z=position(actor+0x25c);
+            assert(phase==5 && std::abs(x-prev)<5);
+            if (z>=0) assert(x>=198);
+            if (z<=-265) assert(x==0);
+            if (t>=200 && t<438) assert(anim()==0x2dde);
+            if (t>=438) assert(anim()==0x6d14 && nm_walk_diamond_frame(ram.data())==int(t-200));
+            assert(megamix::pyro::readCue().graveTick);
+            prev=x;
+        }
+        update(5);
+        assert(phase==6 && !megamix::pyro::readCue().graveTick);
+        update(29);
+        ddp=false;
+        set(0xa4038,4);
+        set(0xa10d4,0);
+        update(3); update(4);
+        set(actor+0x254,0);
+        set(actor+0x25c,std::bit_cast<uint32_t>(-128.f));
+        set(actor+0x260,2048);
+        update(5);
+        set(0x800,0);
+        nm_walk_stage_root(ram.data(),actor+0x254,0xa113c,0x800);
+        assert(position(0xa113c)==-199 && position(0xa1144)==114);
+        assert(position(actor+0x25c)==-128);
+        set(actor+0x25c,std::bit_cast<uint32_t>(-256.f));
+        nm_walk_stage_root(ram.data(),actor+0x254,0xa113c,0x800);
+        assert(position(0xa113c)<-100 && position(0xa1144)<0 && position(0x800)>0);
+        assert(readWord(actor+0x254)==0 && readWord(actor+0x260)==2048);
+        update(29);
+        useHavoc=false;
         ddp = useNitro = false;
         set(0xa4038, 4);
         set(0xa10d4, 0);

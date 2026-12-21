@@ -56,6 +56,16 @@ def apply(directory):
                 raise ValueError(f"{path}: unexpected joint solver call")
             if before not in src:
                 src = src.replace(call, before)
+            # Change the visual root only after the leg solver has
+            # finished writing its displacement to the stage actor.
+            call = "    // 0x8001275C: lw          $a1, 0xE4($sp)\n"
+            before = ("    nm_walk_stage_root(rdram, (unsigned)ctx->r22 & 0x7fffff, "
+                      "((unsigned)ctx->r1 + 0x113c) & 0x7fffff, "
+                      "((unsigned)ctx->r29 + 0xe4) & 0x7fffff);\n" + call)
+            if src.count(call) != 1:
+                raise ValueError(f"{path}: unexpected root transform")
+            if before not in src:
+                src = src.replace(call, before)
         if unit == 10:
             call = "    func_80021B10(rdram, ctx);\n"
             after = call + "    nm_walk_rope_built(rdram, (unsigned)ctx->r18-1u);\n"

@@ -94,8 +94,14 @@ inline constexpr Entry entries[]{
     {0x0904, 0x04, "Pat Patterson", "pat-patterson", ""},
     {0x0904, 0x08, "Gerald Brisco", "gerald-brisco", ""},
     {unsigned(Wrestler::Ddp), 15, "Diamond Dallas Page", "ddp", "ddp|d d p", true},
-    // A media reservation only. No speculative wrestler ID is exposed to the game.
-    {0, 0, "Chris Jericho", "jericho", "jericho|lionheart|lion heart", true}
+    {unsigned(Wrestler::Piper), 15, "Roddy Piper", "roddy-piper", "piper|hot rod|rowdy roddy piper", true},
+    {unsigned(Wrestler::Goldberg), 15, "Goldberg", "goldberg", "bill goldberg", true},
+    {unsigned(Wrestler::Hart), 15, "Bret Hart", "bret-hart", "hitman|bret hitman hart", true},
+    {unsigned(Wrestler::Benoit), 15, "Chris Benoit", "benoit", "benoit|crippler", true},
+    {unsigned(Wrestler::Steiner), 15, "Rick Steiner", "rick-steiner", "dog faced gremlin", true},
+    {unsigned(Wrestler::Finlay), 15, "Fit Finlay", "fit-finlay", "fit finley|finlay|finley", true},
+    {unsigned(Wrestler::Booker), 15, "Booker T", "booker-t", "booker", true},
+    {unsigned(Wrestler::Jericho98), 15, "Chris Jericho", "jericho", "jericho|lionheart|lion heart", true}
 };
 inline const Entry* lookup(unsigned id, unsigned attire) {
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;

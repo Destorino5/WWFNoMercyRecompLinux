@@ -5,9 +5,10 @@
 
 namespace megamix {
 enum class Wrestler : uint32_t {
-    Rock = 1, Kane = 4, Tazz = 0x0303, DVon = 0x0503, BuhBuhRay = 0x0504, Ddp = 0x57520001
+    Rock = 1, Kane = 4, Tazz = 0x0303, DVon = 0x0503, BuhBuhRay = 0x0504, Ddp = 0x57520001,
+    Piper, Goldberg, Hart, Benoit, Steiner, Finlay, Booker, Jericho98
 };
-enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001 };
+enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001, Havoc = 0x564e0015 };
 // US Rev 1 event numbers. Nitro shares a host event with RAW.
 constexpr bool flatAisle(unsigned event, bool nitro) {
     return nitro || (event < 10 && event != 0 && event != 2); // RAW 462B, SmackDown 462D
@@ -16,7 +17,7 @@ struct Card {
     Wrestler first, second;
     Venue venue;
     constexpr bool needsDonor() const {
-        return first == Wrestler::Ddp || second == Wrestler::Ddp || venue == Venue::Nitro;
+        return first >= Wrestler::Ddp || second >= Wrestler::Ddp || venue != Venue::Raw;
     }
 };
 inline constexpr Card raw{Wrestler::Tazz, Wrestler::Kane, Venue::Raw};
@@ -25,7 +26,10 @@ bool isDdp(unsigned playerZeroBased);
 bool usesDdpMoves(unsigned playerZeroBased);
 bool drawDdp(unsigned actorIndex);
 unsigned ddpAttire(const uint8_t* ram, unsigned actorIndex);
+unsigned importModel(const uint8_t* ram, unsigned actor);
+unsigned importMoves(unsigned player);
 bool isNitro();
+bool isHavoc();
 bool choose(Card card, const std::filesystem::path& profile, const std::filesystem::path& donor = {});
 bool importDonor(const std::filesystem::path& profile, const std::filesystem::path& path);
 void openExhibition();

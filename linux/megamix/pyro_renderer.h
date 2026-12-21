@@ -32,6 +32,8 @@ inline bool isSource(const Projection &proj) {
     // The phase 5 set is the first perspective pass, followed by the
     // actor. Nitro has only 48 set draws, below the crowd threshold.
     const auto id = megamix::pyro::frame.draw.id;
+    if (id==megamix::pyro::kGraves || id==megamix::pyro::kGoldberg || id==megamix::pyro::kBooker)
+        return proj.gameCallCount!=0;
     if (id == megamix::pyro::kCanopy) return false;
     // The seated crowd and the arena fascia can cover the upward
     // mist. Use the canvas pass for the apron just like the ring jets.
@@ -120,8 +122,18 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
     cmd->setVertexBuffers(0, nullptr, 0, nullptr);
     const auto &effect = megamix::pyro::frame.draw;
     using namespace megamix::pyro;
+    if (effect.graveTick) {
+        auto mist=scene.cb;
+        mist.upRig[3]=71.f;
+        mist.rightTime[3]=float(effect.graveTick)*.018f;
+        cmd->setGraphicsPushConstants(0,&mist);
+        cmd->drawInstanced(6,2,0,0);
+        if (effect.id==kGraves) return;
+        cmd->setGraphicsPushConstants(0,&scene.cb);
+    }
     unsigned count=320;
-    if (effect.id==kWater) count=640;
+    if (effect.id==kGoldberg) count=2402;
+    else if (effect.id==kWater) count=640;
     else if (effect.id==kDiamond) count=3*112;
     else if (effect.id==kHaze) count=1;
     else if (effect.id==kTazz || effect.id==kTazzExplosion) count=effect.explosionSeconds>=0 ? 113 : 1;

@@ -118,7 +118,7 @@ bool registerDonor(const std::vector<uint8_t>& donor,const fs::path& profile) {
         recomp::mount_rom_window(music::waveBase,wave.data(),wave.size());
         themeSeed=scoreSeed(profile);
         display::portrait=decode(donor,0xa95,0xa97);
-        roster::loadPortrait();
+        roster::loadPortrait(donor);
         for (auto mark:{reels::Brand::Wcw,reels::Brand::Nwo,reels::Brand::Wolfpac})
             reels::player.brands[unsigned(mark)]=reels::emblem(donor,mark);
     }
@@ -181,8 +181,8 @@ bool parse(std::string_view arg, Card& out) {
     if (i==j) return false;
     auto first=fighter(arg.substr(0,i)), second=fighter(arg.substr(i+1,j-i-1));
     auto arena=arg.substr(j+1);
-    if (!first || !second || first==second || (arena!="raw" && arena!="nitro")) return false;
-    out={*first,*second,arena=="raw" ? Venue::Raw : Venue::Nitro};
+    if (!first || !second || first==second || (arena!="raw" && arena!="nitro" && arena!="havoc")) return false;
+    out={*first,*second,arena=="raw" ? Venue::Raw : arena=="havoc" ? Venue::Havoc : Venue::Nitro};
     return true;
 }
 
@@ -208,6 +208,7 @@ void menus(uint8_t* ram) {
     roster::update(ram);
     const unsigned screen=get<uint16_t>(ram,0x457a4);
     if (screen!=0x2a) {
+        pyro::graveMist(false);
         endMatchMusic();
         finishEntrance();
     }
@@ -248,6 +249,15 @@ bool isDdp(unsigned slot) {
 bool usesDdpMoves(unsigned player) {
     return active && installed && roster::imported(roster::commandOwner(matchRam,player));
 }
+unsigned importModel(const uint8_t* ram, unsigned actor) {
+    if (entrant<4) return roster::edition(get<uint32_t>(ram,0xa4038+4*entrant));
+    if (roster::preview(actor)) return roster::edition(get<uint32_t>(ram,0x1064b0+4*actor));
+    return roster::edition(roster::model(ram,actor).id);
+}
+unsigned importMoves(unsigned player) {
+    return roster::edition(roster::commandOwner(matchRam,player));
+}
+bool isHavoc() { return active && selected.venue==Venue::Havoc; }
 bool isNitro() { return active && venue::nitro(selected.venue); }
 bool drawDdp(unsigned actor) {
     if (!installed || !matchRam || actor >= 4) return false;
@@ -399,7 +409,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     if (!phase || player>=4) { finishEntrance(); return; }
     endMatchMusic();
     entrant=player;
-    const Wrestler who = isDdp(player) ? Wrestler::Ddp : static_cast<Wrestler>(id);
+    const Wrestler who = roster::resolve(isDdp(player) ? get<uint32_t>(ram,0xa4038+4*player) : id);
     const auto* entry=catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
     themeIdentity=entry && entry->wcw ? id : 0;
     const bool kane=who==Wrestler::Kane, tazz=who==Wrestler::Tazz;
@@ -450,9 +460,12 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
                             dudley && phase==3 ? pyro::kDudleySky :
                             who==Wrestler::Ddp ? pyro::kDiamond :
+                            who==Wrestler::Booker ? pyro::kBooker :
+                            who==Wrestler::Goldberg ? pyro::kGoldberg :
                             id==0x101 ? pyro::kWater : 0;
     cue::update(ram,ctx,effect,phase,tick,flatAisle(venue,isNitro()),
-                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram),venue);
+                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram),
+                isNitro() && (effect==pyro::kBooker || effect==pyro::kGoldberg || effect==pyro::kDiamond) ? 10u : venue);
 }
 
 // Only 8011E128, the run-in floor probe, uses this predicate. Keep the

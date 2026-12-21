@@ -36,6 +36,8 @@ int main(int argc, char** argv) {
     auto m=add("songs/Kane Theme.FLAC");
     auto wcw=add("Jericho 1998.webm");
     auto wwf=add("Chris Jericho - 2000.MKV");
+    auto wcwBenoit=add("Chris Benoit WCW 1998.mp4");
+    auto wwfBenoit=add("Benoit WWF 2000.mp4");
     auto typo=add("The Rcok entrance.mov");
     auto page=add("wcw - D.D.P. (98).mp3");
     add("Jericho.mp4");
@@ -50,14 +52,16 @@ int main(int argc, char** argv) {
     auto abandoned=scan(scanRoot,{},cancel.get_token());
     assert(!abandoned.found && abandoned.suggestions.empty() && abandoned.review.empty());
     auto result=scan(scanRoot,{});
-    assert(!result.error && result.found==6 && result.review.size()==6);
+    assert(!result.error && result.found==8 && result.review.size()==6);
     assert(result.suggestions.at("wwf-2000/kane")==Pair({v,m}));
     assert(result.suggestions.at("wwf-2000/rock")[Video]==typo);
     assert(result.suggestions.at("wwf-2000/chris-jericho")[Video]==wwf);
     assert(result.suggestions.at("wcw-1998/jericho")[Video]==wcw);
     assert(result.suggestions.at("wcw-1998/ddp")[Music]==page);
+    assert(result.suggestions.at("wcw-1998/benoit")[Video]==wcwBenoit);
+    assert(result.suggestions.at("wwf-2000/chris-benoit")[Video]==wwfBenoit);
     auto repeat=scan(scanRoot,result.suggestions);
-    assert(repeat.found==0 && repeat.skipped==6);
+    assert(repeat.found==0 && repeat.skipped==8);
     assert(scan(dir/"not present",{}).error);
     auto settings=Settings::load(dir);
     assert(settings.writable && settings.paths.empty());

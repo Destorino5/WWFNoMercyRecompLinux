@@ -237,4 +237,24 @@ int main() {
         pose(90);
         assert(!readCue().id && sounds==before+1);
     }
+    for (auto id:{kBooker,kGoldberg}) {
+        const int fire=id==kBooker ? 23 : 0;
+        const auto before=sounds;
+        auto draw=[&](int t){
+            megamix::cue::update(ram.data(),&ctx,id,5,200+t,true,t,10);
+        };
+        draw(fire-1);
+        assert(!readCue().id && sounds==before);
+        draw(fire); draw(fire);
+        assert(readCue().id==id && readCue().seconds==0 && readCue().venue==10);
+        assert(sounds==before+1);
+        if (id==kGoldberg) {
+            draw(270);
+            assert(readCue().seconds==9.f && sounds==before+1);
+            draw(336); draw(336);
+            assert(sounds==before+2 && last==0x410 && readCue().id==id);
+        }
+        tick(id,6,0);
+        assert(!readCue().id);
+    }
 }

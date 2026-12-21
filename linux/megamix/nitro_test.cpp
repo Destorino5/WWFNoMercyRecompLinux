@@ -19,7 +19,8 @@ uint32_t nm_nitro_emitter_height(uint32_t, uint32_t);
 uint32_t nm_nitro_lighting(const uint8_t*, uint32_t);
 void nm_nitro_ropes(uint8_t*,uint32_t,uint32_t);
 }
-static bool active;
+static bool active, october;
+bool megamix::isHavoc(){return active && october;}
 bool megamix::isNitro() { return active; }
 bool megamix::isDdp(unsigned player) { return player == 1; }
 
@@ -193,6 +194,34 @@ int main(int argc, char** argv) {
     assert(nm_nitro_emitter_height(0x80131dac + 40, 160) == 160);
     assert(nm_nitro_emitter_height(0x80131dac, 90) == 90);
     assert(nm_nitro_emitter_height(0x80131bc4, 220) == 220);
+    // Enter the other WCW arena without rebooting. Reusing the same
+    // guest list is safe only if both geometry and textures are refreshed.
+    october=true;
+    assert(stage()==base && readGuest<uint16_t>(base)==0x7150);
+    assert(nm_nitro_file(ram,desc,megamix::venue::havocBadge,dest));
+    assert(readGuest<uint32_t>(dest)==0x54455800);
+    auto detailed=[&]{return nm_nitro_list(ram,0x800508a0,0x80050934,73);};
+    assert(detailed()==closeup && part(0)==0x70db && part(1)==0x70dc);
+    unsigned pieces=0;
+    for (unsigned i=2;i<73;++i) {
+        if (part(i)==0x7014 || part(i)==0x70dd) continue;
+        ++pieces;
+        assert(part(i)==0x7190+i && nm_nitro_file(ram,desc,part(i),dest));
+        unsigned nv=readGuest<uint8_t>(dest+1),nf=readGuest<uint8_t>(dest+2);
+        assert(nv && nv<=32 && nf && nf<=34);
+        for (unsigned j=0;j<3*nf;++j) assert(readGuest<uint8_t>(dest+8+8*nv+j)<nv);
+        auto p=readGuest<uint16_t>(closeup+0x100+2*i);
+        assert(p>=0x7170 && p<=0x7184 && nm_nitro_file(ram,desc,p,other));
+        assert(nm_nitro_file(ram,desc,p+1,other));
+        assert(readGuest<uint32_t>(desc+8)==2056);
+    }
+    assert(pieces==27);
+    writeGuest<uint32_t>(0x80159628,10);
+    assert(detailed()==closeup && part(1)==0x70df);
+    for (unsigned i=0;i<73;++i) assert(part(i)!=0x70dd);
+    writeGuest<uint32_t>(0x80159628,0);
+    october=false;
+    assert(stage()==base && readGuest<uint16_t>(base)==0x7085);
     active = false;
     assert(nm_nitro_emitter_height(0x80131dac, 160) == 160);
     assert(nm_nitro_lighting(ram, 0x101) == 0x101);
@@ -209,8 +238,8 @@ int main(int argc, char** argv) {
     if (argc==3) {
         using namespace megamix::venue;
         std::set<std::vector<uint8_t>> labels;
-        const unsigned firstLabel=count==1 ? brand : numbered;
-        if constexpr (count==1) assert(!nm_nitro_file(ram,desc,numbered,dest));
+        const unsigned firstLabel=count!=reserved ? brand : numbered;
+        if constexpr (count!=reserved) assert(!nm_nitro_file(ram,desc,numbered,dest));
         for (unsigned i=firstLabel;i<track+2;i++) {
             assert(nm_nitro_file(ram,desc,i,dest));
             assert(readGuest<uint32_t>(dest)==0x54455800);
@@ -222,5 +251,5 @@ int main(int argc, char** argv) {
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());
-    std::puts("Nitro venue, flat aisle, static signage and isolation checks passed.");
+    std::puts("Nitro and Halloween Havoc, both stage lists and arena isolation checks passed.");
 }

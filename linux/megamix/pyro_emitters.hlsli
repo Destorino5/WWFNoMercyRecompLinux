@@ -7,6 +7,12 @@ static const uint RigMask = 71u, Extended = 8u, FlatDeck = 32u;
 // Rev 1 stage table 80132CC0, rows 20..29. The Rumble aisle fans out
 // from a narrow portal. The smaller stages have no secondary aisle row.
 static const uint DudleyStage=64, JerichoStage=65, GoldStage=66, SilverStage=67, Haze=68;
+static const uint Booker=69, Goldberg=70, Graves=71;
+float stopZ(uint flags) { return ((flags>>7)&15u)==10u ? -654.f : -218.f; }
+static const float endSalvo = 11.2f;
+float curtainPower(float t) {
+    return smoothstep(0,.17f,t)*(1-smoothstep(6.8f,7.45f,t));
+}
 uint venueIndex(uint flags) { return min((flags>>7)&15u,9u); }
 float3 anchor(uint flags,uint slot) {
     uint v=venueIndex(flags);
@@ -67,7 +73,7 @@ float3 blastBase(uint flags, uint n) {
     if ((flags & RigMask) == DiamondStage) {
         // DDP stops at local Z -654 on Nitro or -218 on the other sets.
         // Flank his shoulders, with a third, deeper charge on the centreline.
-        return float3((float(n)-1.0f) * 226.0f, 0, (flat ? -654.0f : -218.0f) + (n == 1u ? 225.0f : 128.0f));
+        return float3((float(n)-1.0f) * 226.0f, 0, stopZ(flags) + (n == 1u ? 225.0f : 128.0f));
     }
     return anchor(flags,0);
 }
@@ -75,6 +81,8 @@ float3 blastBase(uint flags, uint n) {
 float3 nozzle(uint flags, uint n) {
     uint rig = flags & RigMask;
     float signX = ((n & 1u) == 0u) ? -1.0f : 1.0f;
+    if (rig==Booker) return float3((n<2?118:232)*signX,0,stopZ(flags)+(n<2?67:152));
+    if (rig==Goldberg) return float3((n<2?102:168)*signX,0,stopZ(flags)+(n<2?-35:52));
     if (rig == KaneRing) {
         return float3(270.0f * signX, 240.0f, (n < 2u ? 270.0f : -270.0f));
     }

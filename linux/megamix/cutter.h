@@ -1,7 +1,7 @@
 #pragma once
 #include "revenge_files.h"
 
-// Private DDP motion pairs. Live commands keep their US Rev 1 combat rules.
+// Private WCW motion pairs. Live commands keep their US Rev 1 combat rules.
 // Adjacent track numbers matter: the host also starts the second actor by
 // adding one to a resolved lead file, without consulting the master again.
 namespace megamix::cutter {
@@ -16,6 +16,7 @@ struct Move {
     Role actor, other;
     unsigned release=0; // time of release on throws
     unsigned contact=0; // running grapples have a separate acquisition track
+    unsigned owner=0; // page index of the moveset that supplies this pair
 };
 inline constexpr Move moves[]{
     {116,{lead,112,1,0x60}, {fall,64,38,0,40,54},36}, // Diamond Cutter
@@ -36,6 +37,9 @@ inline constexpr Move moves[]{
     {302,{0x1881,11,1,0},    {0x1882,11,3,0}},
     {337,{0x1836,28,2,0},    {}},
     {354,{0x1d98,81,1,0},    {}},
+    // Hart's running tracks share the keys of 12AA/12AC. The Rev 1
+    // equivalents 33FD/33FE supply facing, exit state and recovery.
+    {171,{0x1c1b,96,20,0},   {0x1c1c,96,22,0,78,93},0,1,3},
 };
 constexpr unsigned count=std::size(moves)*2;
 constexpr unsigned index(unsigned id) { return uint16_t(id)-action; }
@@ -71,6 +75,7 @@ inline constexpr Route routes[]{
     {136,0x105e,0x3d52,13}, {137,0x1060,0x3d58,14},
     {138,0x105e,0x3d52,13}, {139,0x105e,0x3d52,13},
     {180,0x14d2,0x3bf2,15}, {208,0x1e5a,0x3bd8,16}, {231,0x3d68,0x4376,17},
+    {104,0xe06,0x412c,18},
 };
 static_assert([] {
     for (auto a:routes) {
@@ -84,13 +89,13 @@ static_assert([] {
 struct Pair {
     std::array<std::array<uint8_t,16>,count> effects{};
     template<class Motions>
-    void load(revenge::Bytes rom, revenge::Bytes commands, const Motions& motions) {
+    void load(revenge::Bytes rom, revenge::Bytes commands, const Motions& motions, unsigned owner=0) {
         using namespace revenge;
         auto records=file(rom,0x20f);
         if (records.size()!=4017*36) throw std::runtime_error("Invalid Revenge action records");
         for (unsigned i=0;i<count;++i) {
             const unsigned id=action+i;
-            if (!track(id)) continue;
+            if (!track(id) || move(id).owner!=owner) continue;
             const auto& spec=role(id);
             const auto& data=motions.at(spec.file);
             if (u16(commands,2*(move(id).sourceIndex+(i&1)))+0x110b!=spec.file ||
@@ -101,6 +106,7 @@ struct Pair {
             // records. Their parent moves contain the original effects.
             unsigned ref=spec.file;
             if (ref==0x1c19 || ref==0x1c1a) ref=lead+(i&1);
+            if (ref==0x1c1b || ref==0x1c1c) ref=(i&1)?0x12ac:0x12aa;
             if (ref==0x1c25 || ref==0x1c26) ref=0x159c+(i&1);
             if (ref==0x1965 || ref==0x1967) ref=(i&1)?0x14ac:0x14aa;
             if (ref==0x1966 || ref==0x1968) ref=(i&1)?0x193a:0x1936;
@@ -119,7 +125,7 @@ struct Pair {
                 else if (code==0x1c) code=0x1b;
                 else if (code==0x1a || code==0x19) --code;
                 // Running Cutter skips the ten-tick standing setup.
-                if (move(id).sourceIndex==171 && time>10) time-=10;
+                if (move(id).actor.file==0x1c19 && time>10) time-=10;
                 add(time,code);
             }
             if (spec.impact && (spec.exit==38 || spec.exit==28) && move(id).release)

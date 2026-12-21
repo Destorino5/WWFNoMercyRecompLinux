@@ -15,7 +15,7 @@ void osRecvMesg_recomp(uint8_t*,recomp_context*) { std::abort(); }
 #include <fstream>
 #include <iostream>
 
-namespace megamix { bool usesDdpMoves(unsigned player) { return player==0 || player==3; } }
+namespace megamix { unsigned pageSlot=0; unsigned importMoves(unsigned){return pageSlot;} bool usesDdpMoves(unsigned player) { return player==0 || player==3; } }
 
 int main(int argc,char** argv) {
     assert(argc==2);
@@ -28,6 +28,7 @@ int main(int argc,char** argv) {
     unsigned delivered=0, keys=0;
     for (auto route:cutter::routes) for (unsigned slot=0;slot<4;++slot) {
         const auto& move=cutter::moves[route.pair];
+        pageSlot=move.owner;
         const unsigned first=cutter::action+2*route.pair;
         const bool imported=usesDdpMoves(slot);
         recomp_context ctx{};
@@ -68,7 +69,9 @@ int main(int argc,char** argv) {
             ctx.r4=id;
             func_80011D30(rdram,&ctx);
             assert(uint32_t(ctx.r2)==0x80000000+cutter::eventAddress(id));
-            if (route.command==104) {
+            if (route.command==104 && move.owner==3) {
+                assert(MEM_BU(0,ctx.r2)==(side?78:34));
+            } else if (route.command==104) {
                 assert(MEM_BU(0,ctx.r2)==(side?30:8));
                 if (!side) assert(MEM_BU(2,ctx.r2)==25 && MEM_BU(4,ctx.r2)==83);
             }

@@ -50,7 +50,7 @@ bool prepare(uint8_t* ram) {
         const auto n=std::min(pageSize,count-p*pageSize);
         for (unsigned i=0;i<n;i++) {
             const unsigned index=p*pageSize+i, entry=profiles+stride*index;
-            put<uint16_t>(ram,row+4*i,firstId+index);
+            put<uint16_t>(ram,row+4*i,menuId(index));
             put<uint16_t>(ram,row+4*i+2,firstIndex+index);
             // Seed only the unsupported body parameters and command defaults.
             // The source records and every existing attire stay untouched.
@@ -58,13 +58,13 @@ bool prepare(uint8_t* ram) {
             for (unsigned j=0;j<profileBytes;j++)
                 put<uint8_t>(ram,entry+j,read<uint8_t>(ram,seed+j));
             std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+commandBytes,commandBytes);
-            name(ram,entry,21,displayName(firstId+index,false));
-            name(ram,entry+21,11,displayName(firstId+index,true));
+            name(ram,entry,21,displayName(menuId(index),false));
+            name(ram,entry+21,11,displayName(menuId(index),true));
             name(ram,entry+32,17,"");
-            // NW2E 0x39B34 and 0x39B3C, 6'5" and 235 lb. No Mercy stores
-            // pounds over 100 and inches over five feet.
-            put<uint16_t>(ram,entry+0x48,135);
-            put<uint8_t>(ram,entry+0x4a,17);
+            // No Mercy stores pounds over 100 and inches over five feet.
+            const auto& who=imports[edition(menuId(index))];
+            put<uint16_t>(ram,entry+0x48,who.pounds-100);
+            put<uint8_t>(ram,entry+0x4a,who.inches-60);
         }
         put<uint16_t>(ram,row+36,n);
         name(ram,row+38,18,"WCW 1998 "+std::to_string(p+1));
@@ -74,7 +74,10 @@ bool prepare(uint8_t* ram) {
 }
 std::string displayName(unsigned id, bool abbreviated) {
     if (!imported(id)) return {};
-    if constexpr (count==1) return abbreviated ? "DDP" : "DIAMOND DALLAS PAGE";
+    if constexpr (count!=reserved) {
+        const auto& who=imports[edition(id)];
+        return abbreviated ? who.shortName : who.name;
+    }
     // Both the 11-byte short name and the nine-byte match field need
     // space for the terminator. Share the art, never the identity.
     const unsigned number = id - firstId + 1;
@@ -151,17 +154,17 @@ extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
 }
 extern "C" uint32_t nm_roster_index(uint32_t id) {
     if (guests && pyroGuest(id)) return guestIndex+(id&15);
-    return enabled && imported(id) ? firstIndex+(count==1 ? 0 : id-firstId) : 0;
+    return enabled && imported(id) ? firstIndex+(count==reserved ? id-firstId : edition(id)) : 0;
 }
 extern "C" uint32_t nm_roster_id(uint32_t index) {
     if (guests && index-guestIndex<8 && pyroGuest(0xe00+index-guestIndex)) return 0xe00+index-guestIndex;
-    return enabled && index-firstIndex<reserved ? firstId+(count==1 ? 0 : index-firstIndex) : 0;
+    return enabled && index-firstIndex<count ? menuId(index-firstIndex) : 0;
 }
 extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
     if (guests && pyroGuest(nm_roster_id(index)))
         return 0x80000000u+profiles+(index-firstIndex)*stride+(moves?commands:0);
     if (!nm_roster_id(index) || !prepare(r)) return 0;
-    return 0x80000000u + profiles + (nm_roster_id(index)-firstId)*stride + (moves?commands:0);
+    return 0x80000000u + profiles + (index-firstIndex)*stride + (moves?commands:0);
 }
 extern "C" uint32_t nm_roster_position(uint32_t id) {
     if (pyroGuest(id) || !nm_roster_index(id)) return 0;

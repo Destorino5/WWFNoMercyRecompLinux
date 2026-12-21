@@ -233,12 +233,126 @@ Fragment flareVertex(uint v, uint part, uint flags, Fragment o) {
     return o;
 }
 
+// Both grave banks live in stage space. Integrate only the interval
+// between the entry and exit of each ellipsoid. The spill at floor
+// level is cooler and denser than the vapour above the charges.
+float3 bankCentre(uint flags, float side) {
+    if ((flags&RigMask)==Graves) return float3(324*side,47,-236);
+    return float3(0,122,stopZ(flags)+20);
+}
+float4 stageBank(Fragment i) {
+    uint flags=(uint)cb.upRig.w;
+    float t=cb.rightTime.w;
+    bool chill=(flags&RigMask)==Graves;
+    float3 eye=cb.blast.yzw-bankCentre(flags,i.params.y);
+    float3 ray=normalize(i.volume-eye);
+    float3 span=chill ? float3(259,99,292):float3(350,286,223);
+    float3 d=ray/span, q=eye/span;
+    float a=dot(d,d), b=dot(d,q);
+    float disc=b*b-a*(dot(q,q)-1);
+    if (disc<=0) discard;
+    float start=max(0,(-b-sqrt(disc))/a), end=(-b+sqrt(disc))/a;
+    if (start>=end) discard;
+    int steps=chill?11:20;
+    float stepSize=(end-start)/steps;
+    float alpha=0;
+    float3 colour=0;
+    float heat=curtainPower(t);
+    float flash=blastPower(t-endSalvo,false);
+    [loop] for (int j=0;j<steps;j++) {
+        float3 p=eye+ray*(start+(j+.5f)*stepSize);
+        float h=p.y+(chill?47:122);
+        if (h<0) continue;
+        float3 uv=p/span;
+        float edge=saturate(1.8f*(1-dot(uv,uv)))*smoothstep(0,14,h);
+        float3 coord=p*float3(.011,.018,.009);
+        coord.x+=i.params.y*23;
+        coord+=t*(chill?float3(.21,-.13,.11):float3(.19,-.79,.28));
+        float n=field3(coord)*.7f+field3(coord*2.38f-.32f*t)*.3f;
+        float depth=chill ? .0145f*exp(-h*.013f) :
+            (.0027f+.0075f*smoothstep(0,3.4f,t))*(1-.67f*smoothstep(7,8.6f,t))*(1-smoothstep(11,14,t));
+        float tau=stepSize*edge*depth*smoothstep(.19,.74,n);
+        float3 lit=chill ? lerp(float3(.12,.20,.28),float3(.66,.71,.84),n) :
+            lerp(float3(.25,.18,.36),float3(.77,.75,.94),n)+
+            (heat*.55f+flash*1.2f)*float3(.8,.76,1)*saturate(1-abs(p.x)*.003f);
+        float scatter=(1-alpha)*(1-exp(-tau));
+        colour+=lit*scatter;
+        alpha+=scatter;
+    }
+    return float4(colour,alpha);
+}
+
+Fragment sparks(uint v,uint id,uint flags,Fragment o) {
+    float t=cb.rightTime.w;
+    float2 uv=float2((v==1u||v>=4u)?1:-1,(v==2u||v==3u||v==5u)?1:0);
+    float3 right=normalize(cb.rightTime.xyz),up=normalize(cb.upRig.xyz);
+    if ((flags&RigMask)==Graves || id==0) {
+        float side=id==0?-1:1;
+        o.volume=right*uv.x*595+up*(uv.y*2-1)*422;
+        o.clip=mul(cb.viewProjection,float4(bankCentre(flags,side)+o.volume,1));
+        o.clip.z=o.clip.w*.5f;
+        o.params=float4(11,side,0,0);
+        return o;
+    }
+    float a=hash(float2(id,29)), b=hash(float2(37,id));
+    float c=hash(float2(id,17));
+    float3 pos;
+    if (id<202) {
+        // Separate wisps, born at the lips as the shoulders rise.
+        float birth=8.62f+.57f*a;
+        float age=t-birth;
+        if (age<0 || age>1.55f) return o;
+        float dist=124*(1-exp(-2.5f*age));
+        // 1D14 rolls the chin up over the first 38 ticks. Sample the
+        // mouth at emission, then let the parcel rise independently.
+        float lift=smoothstep(8.64f,9.16f,birth);
+        float radius=4.6f+age*(22+29*c);
+        pos=float3((b-.5f)*.43f*dist,lerp(151,166,lift)+
+                   (.056f+.49f*lift+.29f*(c-.5f))*dist+24*age*age,
+                   stopZ(flags)-lerp(21,14,lift)-dist);
+        uv.y=uv.y*2-1;
+        pos+=radius*(uv.x*right+uv.y*up);
+        o.params=float4(12,.24f*(1-smoothstep(.4f,1.55f,age)),a,0);
+    } else {
+        // Four inward-facing gerbs. Each hot particle traces a short
+        // ballistic segment, then coasts under gravity and air drag.
+        uint n=id%4;
+        float signX=(n&1u)?1:-1;
+        bool finale=id>=2002;
+        float life=.57f+.56f*b;
+        float born=finale?endSalvo+a*.08f:floor(t-a)+a;
+        float age=t-born;
+        if (born<0 || (!finale && born>7.25f) || age<0 || age>life) return o;
+        float along=max(0,age-(.004f+.019f*c)*(1-uv.y));
+        float3 start=nozzle(flags,n);
+        float3 velocity=float3(-signX*(189+290*a),443+446*b,164*(c-.5f));
+        if (finale) {
+            start=float3(179*signX,0,stopZ(flags)+132);
+            velocity=float3(signX*(390*a-153),661+562*b,317*(c-.5f));
+        }
+        float drag=exp(-along*1.21f);
+        pos=start+velocity*((1-drag)/1.21f);
+        pos.y-=428*along*along;
+        if (pos.y<0) return o;
+        float3 dv=velocity*drag-float3(0,856*along,0);
+        float2 proj=float2(dot(right,dv),dot(up,dv));
+        proj/=max(.01f,length(proj));
+        pos+=(proj.x*up-proj.y*right)*uv.x*(.59f+1.22f*c);
+        o.params=float4(13,(1-smoothstep(.29f,life,age))*(.4f+b),c,age);
+    }
+    o.clip=mul(cb.viewProjection,float4(pos,1));
+    o.clip.z=o.clip.w*.5f;
+    o.uv=uv;
+    return o;
+}
+
 Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
+    if (rig==Graves || rig==Goldberg) return sparks(v,instance,flags,o);
     if (rig==DudleyStage && cb.blast.x>=0) {
         if (instance<128u) return flareVertex(v,instance,flags,o);
         instance-=128u;
@@ -396,6 +510,17 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 
 float4 PSMain(Fragment i) : SV_TARGET {
     // Additive light keeps the stage visible behind the red halo.
+    if (i.params.x==11) return stageBank(i);
+    if (i.params.x==12) {
+        float rim=saturate(1-dot(i.uv,i.uv));
+        float d=i.params.y*rim*rim*churn(i.uv*1.47f+i.params.z*24);
+        return float4(float3(.92,.96,1.04)*d,d);
+    }
+    if (i.params.x==13) {
+        float core=exp(-4*i.uv.x*i.uv.x);
+        float3 light=lerp(float3(1.13,.97,1.42),float3(1,.41,.1),smoothstep(.35,.87,i.params.w));
+        return float4(light*core*i.params.y*(.37+.98*i.uv.y),0);
+    }
     if (i.params.x==8) {
         float r2=dot(i.uv,i.uv);
         float halo=.58f*exp(-5*r2)+1.6f*exp(-54*r2);

@@ -82,7 +82,7 @@ int main() {
     assert(read<uint16_t>(row)==firstId && read<uint16_t>(row+2)==firstIndex);
     assert(read<uint16_t>(row+36)==std::min(count,pageSize) && read<uint8_t>(row+38)=='W');
     assert(!nm_roster_cell(r,stockPages+pageCount,0));
-    for (unsigned i=count%pageSize;i<9;i++) assert(nm_roster_cell(r,stockPages+pageCount-1,i)==0x800459a0);
+    for (unsigned i=(count-1)%pageSize+1;i<9;i++) assert(nm_roster_cell(r,stockPages+pageCount-1,i)==0x800459a0);
     assert(nm_roster_cell(r,12,~0u)==0x800459a0);
     for (unsigned i=0;i<0x66;i++) {
         assert(!nm_roster_id(i) && !nm_roster_record(r,i,0) && !nm_roster_record(r,i,1));
@@ -90,12 +90,12 @@ int main() {
     assert(nm_roster_position(firstId)==0xc00);
     assert(resolve(participant(Wrestler::Ddp))==Wrestler::Ddp);
     assert(resolve(participant(Wrestler::Rock))==Wrestler::Rock);
-    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+reserved));
+    assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+reserved+8));
     for (unsigned i=0;i<65;i++) assert(nm_roster_random(r,i)==i);
     assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
     unsigned end=0;
     for (unsigned i=0;i<count;i++) {
-        unsigned page=12+i/9, cell=i%9, id=firstId+i, index=firstIndex+i;
+        unsigned page=12+i/9, cell=i%9, id=menuId(i), index=firstIndex+i;
         auto entry=nm_roster_cell(r,page,cell);
         assert(read<uint16_t>(entry)==id && read<uint16_t>(entry+2)==index);
         assert(nm_roster_index(id)==index && nm_roster_id(index)==id);
@@ -104,11 +104,21 @@ int main() {
         assert(record>=end && moves>=record+78 && moves+216<=0x807d0000);
         end=moves+216;
         auto shortName=displayName(id,true);
-        assert(shortName==(count==1 ? "DDP" : "DDP "+std::to_string(101+i).substr(1)));
+        assert(shortName==(count!=reserved ? imports[i].shortName : "DDP "+std::to_string(101+i).substr(1)));
         for (unsigned c=0;c<=shortName.size();++c)
             assert(read<uint8_t>(record+21+c)==shortName[c]);
     }
     assert(!nm_roster_id(firstIndex+reserved) && !nm_roster_record(r,firstIndex+reserved,0));
+    if constexpr(count!=reserved) {
+        for (unsigned i=1;i<reserved;++i) {
+            assert(nm_roster_index(firstId+i)==firstIndex);
+            assert(resolve(firstId+i)==Wrestler::Ddp);
+        }
+        for (unsigned i=0;i<count;++i) {
+            auto id=menuId(i);
+            assert(edition(id)==i && participant(resolve(id))==id);
+        }
+    }
     auto bio=nm_roster_record(r,firstIndex,0), moves=nm_roster_record(r,firstIndex,1);
     assert(bio>=0x807c0000 && moves>=bio+78 && moves+216<=0x807d0000);
     assert(read<uint8_t>(bio)=='D' && read<uint16_t>(bio+72)==135);
@@ -192,13 +202,13 @@ int main() {
     assert(nm_roster_file(r,0x80001000,portraitFile,0x80002000));
     assert(read<uint32_t>(0x2000)==0x54455800 && read<uint16_t>(0x200a)==16);
     assert(read<uint16_t>(0x202e)==0);
-    if constexpr (count==1) {
+    if constexpr (count!=reserved) {
         for (unsigned n=1;n<reserved;n++) {
             assert(nm_roster_index(firstId+n)==firstIndex);
             assert(nm_roster_position(firstId+n)==0xc00);
-            assert(nm_roster_id(firstIndex+n)==firstId);
-            assert(nm_roster_record(r,firstIndex+n,0)==bio);
-            assert(nm_roster_record(r,firstIndex+n,1)==moves);
+            assert(resolve(firstId+n)==Wrestler::Ddp);
+            assert(nm_roster_record(r,nm_roster_index(firstId+n),0)==bio);
+            assert(nm_roster_record(r,nm_roster_index(firstId+n),1)==moves);
         }
     }
     std::puts("Roster pages, names, actors, command owners and portrait passed.");

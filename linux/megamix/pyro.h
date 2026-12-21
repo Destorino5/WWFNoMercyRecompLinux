@@ -19,6 +19,12 @@ inline constexpr uint32_t kCanopy = 0x50590006u;
 inline constexpr uint32_t kDudleys = 0x50590007u, kJericho = 0x50590008u;
 inline constexpr uint32_t kOriginal2 = 0x50590009u, kOriginal7 = 0x5059000au;
 inline constexpr uint32_t kHaze = 0x5059000bu, kDudleySky = 0x5059000cu;
+inline constexpr uint32_t kBooker = 0x5059000du, kGoldberg = 0x5059000eu, kGraves = 0x5059000fu;
+inline std::atomic<unsigned> cemetery{0};
+inline void graveMist(bool on) {
+    if (on) cemetery.fetch_add(1,std::memory_order_relaxed);
+    else cemetery.store(0,std::memory_order_relaxed);
+}
 constexpr uint32_t stagePreset(unsigned profile) {
     constexpr uint32_t patterns[]{0,kKane,kTazz,kDudleys,kJericho,kOriginal2,kOriginal7,0};
     return patterns[(profile>>4)&7];
@@ -28,7 +34,7 @@ struct Effect {
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 12> effects{{
+inline constexpr std::array<Effect, 15> effects{{
     {kKane, "Kane | fire columns", true},
     {kTazz, "Tazz | smoke bank", false},
     {kTazzExplosion, "Tazz | stage explosion", false},
@@ -40,7 +46,10 @@ inline constexpr std::array<Effect, 12> effects{{
     {kOriginal2, "Original 2 | gold fan", false},
     {kOriginal7, "Original 7 | silver fan", false},
     {kHaze, "Tazz | walkout haze", false},
-    {kDudleySky, "Dudley Boyz | red flare into staggered charges", false}
+    {kDudleySky, "Dudley Boyz | red flare into staggered charges", false},
+    {kBooker, "Booker T | fire salute", false},
+    {kGoldberg, "Goldberg | spark curtain", false},
+    {kGraves, "Halloween Havoc | grave fog", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -81,7 +90,11 @@ struct Cue {
     bool flat = false;
     bool steady = false;
     unsigned venue = 0, groups = 0;
+    unsigned graveTick=0;
     constexpr unsigned rig() const {
+        if (id==kBooker) return 69u;
+        if (id==kGoldberg) return 70u;
+        if (id==kGraves) return 71u;
         if (id==kDudleys || id==kDudleySky) return 64u;
         if (id==kJericho) return 65u;
         if (id==kOriginal2) return 66u;
@@ -122,7 +135,7 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
     const Effect *effect = lookup(id);
     uint64_t next = 0;
     if (enabled && effect && (!ringSpace || effect->ring)) {
-        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, (id==kTazz || id==kWater || id==kCanopy) ? lastFountain : 0.f);
+        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, (id==kTazz || id==kWater || id==kCanopy || id==kGoldberg) ? lastFountain : 0.f);
         // The brothers use the second clock for the incoming flare. The
         // native group clock stays inactive until the first real dispatch.
         const uint16_t blast = id == kTazzExplosion ? encode(seconds) :
@@ -144,6 +157,8 @@ inline Cue readCue() {
     result.groups = (v>>44)&7u;
     result.steady = steadyHouse.load(std::memory_order_relaxed);
     result.litWalk = walkLight.load(std::memory_order_relaxed);
+    result.graveTick=cemetery.load(std::memory_order_relaxed);
+    if (result.graveTick && !result.id) result.id=kGraves;
     return result;
 }
 

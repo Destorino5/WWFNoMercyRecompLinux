@@ -6,6 +6,7 @@
 #include "megamix/pyro.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
+#include "megamix/page_moves.h"
 #include "megamix/revenge_music.h"
 #include "megamix/stage_movie.h"
 #include <bit>
@@ -19,7 +20,8 @@ namespace {
 using namespace megamix;
 using namespace megamix::revenge;
 using Data = std::vector<uint8_t>;
-unsigned visible = 1;
+unsigned visible = 1, selected = 0, firstType = 0;
+std::array<unsigned,4> models{};
 
 void check(bool condition, const char* what) {
     if (!condition) throw std::runtime_error(what);
@@ -154,7 +156,7 @@ void checkPresets(Bytes rom) {
     check(assigned==26,"Incomplete entrance checklist");
 }
 
-void moves(Bytes rom, Data& ram) {
+void moves(Bytes rom, Bytes donor, Data& ram) {
     const auto anim = nativeFile(rom, 0x1f0);
     const auto damage = nativeFile(rom, 0x1f1);
     check(anim.size() == 33640 && damage.size() == anim.size(), "Bad master table size");
@@ -179,6 +181,50 @@ void moves(Bytes rom, Data& ram) {
         check(nm_ddp_move(ram.data(), 0, binding.command, 123) == 123, "Accepted wrong table");
         bad ^= 1;
     }
+    unsigned matches=0, equalKeys=0;
+    for (selected=1;selected<std::size(roster::imports);++selected) {
+        auto& def=roster::imports[selected];
+        check(!ddpMotion(def.stage).empty() && !ddpMotion(def.salute).empty(),"Missing entrance");
+        const auto moveFile=file(donor,def.moves);
+        for (auto& row:pageRules) {
+            const unsigned master=row.master[selected-1];
+            check(permitted(rom,row.command,master),"Incompatible WCW command");
+            check(nm_ddp_move(ram.data(),0,row.command,0)==master,"Missing WCW action");
+            check(nm_ddp_move(ram.data(),1,row.command,123)==123,"Player leak");
+            const auto offset=u16(moveFile,2*row.field);
+            if (offset) {
+                const auto keys=ddpMotion(0x110b+offset);
+                const bool running=row.command==104 || row.command==105;
+                const auto host=nativeFile(rom,0x3322+u16(anim,2*master)+running);
+                check(keys.size()>=102 && host.size()>=102,"Invalid move stream");
+                equalKeys+=std::equal(keys.begin()+4,keys.end(),host.begin()+4,host.end());
+            }
+            ++matches;
+        }
+        if (selected==2 || selected==4 || selected==7) {
+            const auto field=selected==2 ? 0x173c : selected==4 ? 0x179e : 0x1771;
+            const unsigned whip=nm_ddp_move(ram.data(),0,94,0);
+            for (unsigned side=0;side<2;++side) {
+                const auto src=ddpMotion(field+side);
+                const auto host=nativeFile(rom,0x3322+u16(anim,2*(whip+2))+side);
+                check(src.size()==host.size() && std::equal(src.begin()+4,src.end(),host.begin()+4),
+                      "WCW whip continuation mismatch");
+            }
+        }
+        const auto run=nm_ddp_move(ram.data(),0,104,0);
+        const auto action=nm_finisher_action(0,104,run);
+        if (selected==3) {
+            check(cutter::track(action) && cutter::source(action)==0x1c1b,"Hart run");
+            for (unsigned side=0;side<2;++side) {
+                const auto src=ddpMotion(0x1c1b+side);
+                const auto host=nativeFile(rom,0x33fd+side);
+                check(src.size()==host.size() && std::equal(src.begin()+4,src.end(),host.begin()+4),
+                      "Running neckbreaker keys");
+            }
+        } else check(action==run,"Inferred grapple got someone else's move");
+    }
+    selected=0;
+    std::printf("Checked %u WCW page commands against the cartridge categories, %u matching lead key streams\n",matches,equalKeys);
     // An Irish whip wind-up can be shared by several unrelated moves.
     // Require both post-wind-up actors to match as well.
     const unsigned whip = nm_ddp_move(ram.data(), 0, 94, 0);
@@ -201,11 +247,13 @@ void moves(Bytes rom, Data& ram) {
         }
     }
     for (auto route:cutter::routes) {
+        selected=cutter::moves[route.pair].owner;
         check(0x3322+u16(anim,2*route.master)==route.native,"Unexpected native chain");
         const auto privateId=nm_finisher_action(0,route.command,route.master);
         check(privateId==cutter::action+2*route.pair,"Unreachable motion pair");
         check(nm_finisher_action(0x448,route.command,route.master)==route.master,"Owner leak");
     }
+    selected=0;
     for (auto binding:ddpBindings) if (binding.equivalent) {
         auto id=nm_finisher_action(0,binding.command,binding.masterIndex);
         check(cutter::track(id) && cutter::source(id)==binding.sourceFile,"Variant lacks donor motion");
@@ -387,6 +435,25 @@ void graphics(Data& ram) {
       }
     }
     megamix::layers::entrance=false;
+    // Decode the actual uploaded material banks. Compare at the same RAM
+    // address so rebasing a texture pointer cannot register as new gear.
+    visible=15;
+    for (unsigned i=0;i<std::size(roster::imports);++i) {
+        for (unsigned slot=0;slot<4;++slot) models[slot]=(i+slot)%std::size(roster::imports);
+        std::array<Data,4> outfits;
+        for (firstType=0;firstType<4;++firstType) {
+            std::fill(ram.begin()+0x790000,ram.begin()+0x798600,0);
+            nm_ddp_draw_begin(ram.data(), firstType&1);
+            outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798600);
+            for (unsigned j=0;j<firstType;++j)
+                check(outfits[j]!=outfits[firstType],"Duplicate outfit on first WCW page");
+            nm_ddp_draw_end(ram.data());
+            check(std::equal(ram.begin(),ram.begin()+0x760000,before.begin()),"WCW scene nodes changed");
+        }
+    }
+    models={};
+    firstType=0;
+    std::puts("Checked four different material sets per wrestler in mixed four-player draws");
     // A Championship close-up with the face behind the chest in the
     // sorted list. Both meshes still issue their own matrix loads.
     visible=1;
@@ -414,8 +481,10 @@ void graphics(Data& ram) {
 }
 
 namespace megamix {
+unsigned importModel(const uint8_t*,unsigned i){return models.at(i);}
+unsigned importMoves(unsigned){return selected;}
 bool usesDdpMoves(unsigned p) { return p == 0; }
-unsigned ddpAttire(const uint8_t*, unsigned p) { return p; }
+unsigned ddpAttire(const uint8_t*, unsigned p) { return (p+firstType)%4; }
 bool drawDdp(unsigned p) { return (visible & (1u<<p)) != 0; }
 }
 
@@ -440,7 +509,7 @@ int main(int argc, char** argv) try {
     check(ddpMoveset().size() == 1526 && ddpParameters().size() == 64 &&
           ddpDamage().size() == 6696 && ddpMotion(0).empty(), "Invalid profile");
     Data ram(0x800000);
-    moves(nm, ram);
+    moves(nm, donor, ram);
     finisher(donor,ram);
     graphics(ram);
     std::puts("DDP tests passed");

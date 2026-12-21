@@ -9,6 +9,7 @@ extern unsigned nm_venue_open(uint8_t*, unsigned, unsigned);
 extern unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
 extern int nm_venue_turn(uint8_t*, unsigned, unsigned);
 extern int nm_venue_moved(unsigned);
+extern unsigned nm_venue_preview(uint8_t*);
 extern unsigned nm_venue_label(uint8_t*, unsigned);
 extern unsigned nm_venue_confirm(const uint8_t*, unsigned);
 extern void nm_prompt_arena(uint8_t*, uint32_t);
@@ -132,7 +133,7 @@ def patch(directory):
     # The participant frames use the general cache, while the grid owns a
     # separate pool. Admit only the added portrait to the general cache.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
-         "ctx->r2 = ctx->r16 < 0X4C03 || ctx->r16 == 0x7100 || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137);")
+         "ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x7108) || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137) || (ctx->r16 >= 0x7140 && ctx->r16 <= 0x7147);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.
@@ -207,7 +208,7 @@ def patch(directory):
     edit(56,"124874","ctx->r5 = MEM_HU(ctx->r5, -0X7FBC);",
          "ctx->r5 = ctx->r16 == 11 ? nm_venue_label(rdram,arenaRow) : MEM_HU(ctx->r5, -0X7FBC);")
     edit(56,"12478C","ctx->r5 = MEM_HU(ctx->r2, 0X0);",
-         "ctx->r5 = ctx->r21 == 66 ? 0x70c2 + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
+         "ctx->r5 = ctx->r21 == 66 ? nm_venue_preview(rdram) + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
     edit(53,"116200","ctx->r18 = MEM_W(ctx->r18, -0X6804);",
          "ctx->r18 = S32(nm_venue_vs(rdram, MEM_W(ctx->r18, -0X6804)));")
 

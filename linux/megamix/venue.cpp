@@ -37,7 +37,11 @@ void fill(uint8_t* r,unsigned p) {
         put(r,p+0x4a,(read<uint16_t>(r,p+0x4a)&~0xf) | unsigned(hidden));
     }
 }
-bool extra(unsigned id) { return id-eventBase<reserved; }
+constexpr unsigned havocEvent=eventBase+reserved;
+bool extra(unsigned id) { return id-eventBase<reserved || (count==2 && id==havocEvent); }
+unsigned menuRow(unsigned id) {
+    return count==reserved ? id-eventBase : unsigned(id==havocEvent);
+}
 }
 void reset() { list={}; }
 Venue selected(unsigned stock) {
@@ -58,7 +62,7 @@ unsigned open(uint8_t* ram,unsigned cursor,unsigned unlocked) {
     list.moved=false;
     list.wcw=extra(list.confirmed);
     if (list.wcw) {
-        const unsigned index=list.confirmed-eventBase;
+        const unsigned index=menuRow(list.confirmed);
         list.first=std::clamp(list.first,index>=capacity ? index+1-capacity : 0,index);
         list.wcwRow=index-list.first;
     } else list.stockRow=std::min(cursor,unlocked-1);
@@ -108,14 +112,18 @@ extern "C" unsigned nm_venue_label(uint8_t* r,unsigned item) {
     if constexpr (count==1) return label;
     const unsigned offset=item-rows(r);
     if (!list.wcw || offset>=itemSize*capacity || offset%itemSize) return label;
+    if constexpr (count==2) return offset==itemSize ? havocLabel : label;
     return numbered+list.first+offset/itemSize;
+}
+extern "C" unsigned nm_venue_preview(uint8_t* r) {
+    return count==2 && list.wcw && read<uint16_t>(r,page+4)==1 ? havocPreview : preview;
 }
 extern "C" unsigned nm_venue_confirm(const uint8_t* r,unsigned id) {
     // The menu item type has only four bits. Resolve through the viewport
     // before writing a layout byte, keeping the full ID on the event.
     if (list.stockCount && list.wcw && id==eventBase) {
         list.wcwRow=std::min<unsigned>(read<uint16_t>(r,page+4),std::min(capacity,count)-1);
-        list.confirmed=eventBase+list.first+list.wcwRow;
+        list.confirmed=count==2 && list.wcwRow==1 ? havocEvent : eventBase+list.first+list.wcwRow;
         return 0;
     }
     list.confirmed=0;
@@ -126,7 +134,7 @@ extern "C" unsigned nm_event_venue(unsigned cursor) {
 }
 extern "C" unsigned nm_event_layout(unsigned id) {
     // Older PPV cards may still refer to any of the 20 temporary Nitros.
-    list.confirmed=extra(id) ? (count==1 ? eventBase : id) : 0;
+    list.confirmed=extra(id) ? (count!=reserved && id!=havocEvent ? eventBase : id) : 0;
     return list.confirmed ? 0 : id;
 }
 extern "C" int nm_event_extra(unsigned id) { return extra(id); }
@@ -134,7 +142,7 @@ extern "C" uint32_t nm_event_name(uint8_t* r,unsigned id) {
     if (!extra(id)) return 0;
     const uint32_t address=0x807a2040+24*(id-eventBase);
     char title[17]{};
-    if constexpr (count==1) std::snprintf(title,sizeof(title),"WCW MONDAY NITRO");
+    if constexpr (count!=reserved) std::snprintf(title,sizeof(title),"%s",id==havocEvent?"HALLOWEEN HAVOC":"WCW MONDAY NITRO");
     else std::snprintf(title,sizeof(title),"WCW NITRO %02u",id-eventBase+1);
     for (unsigned i=0;i<sizeof(title);++i)
         r[((address & 0x7fffff)+i)^3]=title[i];
@@ -167,7 +175,7 @@ extern "C" uint32_t nm_venue_vs(uint8_t* r, uint32_t original) {
         read<uint16_t>(r,original+12)!=0x4671) return original;
     constexpr unsigned group=0x807a2000;
     std::memcpy(r+0x7a2000,r+0x149658,48);
-    put(r,group+12,badge);
+    put(r,group+12,megamix::isHavoc() ? havocBadge : badge);
     put(r,group+18,56);
     put(r,group+20,56);
     return group;

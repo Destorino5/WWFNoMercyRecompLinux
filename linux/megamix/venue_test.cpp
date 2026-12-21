@@ -6,6 +6,7 @@
 #include <cstdio>
 
 extern "C" unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
+extern "C" unsigned nm_venue_preview(uint8_t*);
 extern "C" unsigned nm_venue_confirm(const uint8_t*,unsigned);
 extern "C" int nm_venue_turn(uint8_t*,unsigned,unsigned);
 extern "C" int nm_venue_moved(unsigned);
@@ -17,7 +18,8 @@ extern "C" unsigned nm_event_layout(unsigned);
 extern "C" uint32_t nm_event_name(uint8_t*,unsigned);
 extern "C" uint32_t nm_venue_vs(uint8_t*, uint32_t);
 
-static bool active;
+static bool active, october;
+bool megamix::isHavoc(){return october;}
 bool megamix::isNitro() { return active; }
 static uint8_t ram[0x800000];
 static constexpr unsigned page=0x80158978, rows=0x801c0000;
@@ -50,13 +52,21 @@ int main() {
         assert(nm_venue_turn(ram,page+4,1)<0 && nm_venue_turn(ram,page,3)<0);
         assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page) && !nm_venue_moved(page));
         assert(nm_venue_decoration(ram,0,&rect)==venue::brand+1);
-        if constexpr (venue::count==1) {
+        if constexpr (venue::count==2) {
             assert(!nm_venue_decoration(ram,1,&rect));
             assert(nm_venue_label(ram,rows)==venue::label);
             assert(!(get(tag(0)-22)&15));
-            for (unsigned i=1;i<10;i++) assert(get(tag(i)-22)&15);
+            assert(nm_venue_label(ram,rows+0x88)==venue::havocLabel);
+            assert(!(get(tag(1)-22)&15));
+            for (unsigned i=2;i<10;i++) assert(get(tag(i)-22)&15);
             put(page+4,0);
-            assert(!nm_venue_scroll(ram,page,1) && !nm_venue_scroll(ram,page,9));
+            assert(nm_venue_scroll(ram,page,1)==1 && nm_venue_scroll(ram,page,9)==1);
+            put(page+4,1);
+            assert(nm_venue_preview(ram)==venue::havocPreview);
+            assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==31);
+            assert(venue::selected(0)==Venue::Havoc);
+            put(page+4,0);
+            assert(nm_venue_preview(ram)==venue::preview);
             assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==11);
             assert(nm_venue_turn(ram,page,2)==int(n-1));
             for (unsigned i=0;i<10;i++) assert(bool(get(tag(i)-22)&15)==(i>=n));
@@ -64,7 +74,8 @@ int main() {
                 assert(nm_event_layout(id)==0 && venue::selected(0)==Venue::Nitro);
                 assert(get(nm_event_name(ram,id)+14)==0x524f);
             }
-            assert(nm_event_layout(31)==31 && !nm_event_extra(31));
+            assert(nm_event_layout(31)==0 && nm_event_extra(31) && venue::selected(0)==Venue::Havoc);
+            assert(nm_event_layout(32)==32 && !nm_event_extra(32));
             continue;
         }
         assert(nm_venue_decoration(ram,1,&rect)==venue::track);
@@ -118,6 +129,8 @@ int main() {
     active=true;
     const unsigned copy=nm_venue_vs(ram,group);
     assert(copy!=group && get(copy+12)==venue::badge && get(group+12)==0x4671);
+    october=true;
+    assert(nm_venue_vs(ram,group)==copy && get(copy+12)==venue::havocBadge && get(group+12)==0x4671);
     assert(nm_venue_vs(ram,group+48)==group+48);
     std::puts("Arena unlock combinations, scrolling, layout, re-entry and VS isolation passed.");
 }

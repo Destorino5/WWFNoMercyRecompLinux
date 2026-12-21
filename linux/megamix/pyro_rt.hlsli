@@ -6,7 +6,7 @@
 float3 pyroLight(float3 hitPos, float3 normal) {
     uint flags = (uint)gParams.glowPadding0;
     uint rig = flags & RigMask;
-    if (!rig || rig==Haze) return 0;
+    if (!rig || rig==Haze || rig==Graves) return 0;
     bool extended = (flags & Extended) != 0;
     float t = gParams.glowPadding1;
     // Follow the two entrance cameras in their own scene coordinates.
@@ -60,7 +60,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     // The native blast envelope starts at zero. Keep the flare lit on
     // that first sample too so there is no dark frame at the handoff.
     bool flare=rig==DudleyStage && blastAge>=0 && blastAge<=1 && t<=0;
-    bool jets = flare || (!diamond && rig!=TazzStage && t>=0 && t<(rack?2.95f:1.52f));
+    bool jets = flare || (!diamond && rig!=TazzStage && t>=0 && t<(rig==Goldberg ? endSalvo+1.2f : rack?2.95f:1.52f));
     float flash = (diamond || rig == TazzStage) ? blastPower(blastAge, extended) : 0.0f;
     if (!jets && flash < 0.002f) return 0;
     // Limit the multi-charge rigs to the nearest lit pair per surface.
@@ -88,6 +88,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
         float age=t;
         if (rack && !flare) age=socketAge(flags,n,t,blast);
         float power=flare ? 1 : blast ? (rack?blastPower(age,extended):flash) : hotColumn(rig,age,n,extended);
+        if (rig==Goldberg) power=curtainPower(t)*(.6f+.11f*sin(87*t+n))+blastPower(t-endSalvo,false);
         if (power <= 0.002f) continue;
         float range = diamond ? 455.0f : blast ? 810.0f : (rig == KaneRing ? 565.0f : 525.0f);
         float3 src = rack ? anchor(flags,n) : nozzle(flags, n);
@@ -119,6 +120,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
         if (blast) color = lerp(float3(1.0f, 0.25f, 0.025f), float3(1.0f, 0.84f, 0.51f), flash);
         if (rack) color=tint(rig)*0.68f;
         if (flare) color=float3(.91f,.024f,.01f);
+        if (rig==Goldberg) color=float3(.8f,.82f,1);
         if (diamond) color = float3(0.48f,0.49f,0.50f);
         sum += color * ((blast ? 6.5f : 2.4f) * power * dot(normal, dir) * atten * atten);
     }

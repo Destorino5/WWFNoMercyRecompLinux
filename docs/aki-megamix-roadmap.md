@@ -23,7 +23,8 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 5](megamix-test-5.md) | Import the paired Revenge Diamond Cutter as an independent action with No Mercy combat rules. Add in-game button prompts for Steam Controller and Xbox. | Compare attack and fall, contact frame, impact, reversals, recovery and transition to a pin against the donor. Check controller diagrams and prompts after remapping, reconnecting and changing player slots. Exercise Steam Input's Gamepad layout and direct Xbox input. When Steam exposes an Xbox-style pad, provide a manual device-family choice. |
 | [Test 6](megamix-test-6.md) | Replace the six creator stage patterns at their existing IDs. Add silent volumetric smoke for Tazz, temporary ORIGINAL test CAWs, more Revenge motion pairs, The Rock’s revised rope contact and mapped Arena controls. | Check every roster assignment and the three generic themes, creator persistence, skips, DDP in both positions, recovery and reversals. Compare RT off and Steady at 60/120. |
 | [Test 6.1](megamix-test-6.1.md) | Add the red sky shot to Buh Buh Ray and D-Von. | Check the raised and flat landings, the first sound, skipping, the second entrant and an unchanged ORIGINAL3. Defer The Rock's brief foot clip during the climb to polish. |
-| [Test 7 onward, proposed](#revenge-import-plan) | One Superstar Select page and one new WCW arena per round while new venues remain. | Check both Jerichos together first. Complete the page and arena checks before starting another batch. |
+| [Test 7](megamix-test-7.md) | Complete the first WCW grid and add Halloween Havoc. Give Goldberg and Booker T their signature entrances. | Check the two Jerichos, the two Benoits, all four Types, the stage route and move differences. |
+| [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 
@@ -31,11 +32,11 @@ After the initial prompt tests, verify Nintendo and PlayStation layouts on real 
 
 ## Revenge import plan
 
-**Proposal for discussion.** Test 6.1 adds the Dudley opener only. Agree the page and arena before starting the next build. Keep each batch playable through the regular menus. Finish its playtest and resolve any missing content or identity mix-ups before expanding again.
+The owner will flag iconic entrances at the start of each page. Use the agreed footage or in-game cue for those. Keep the ordinary entrances faithful to the cartridge motions. Keep each batch playable through the regular menus. Finish its playtest and resolve any missing content or identity mix-ups before expanding again.
 
 ### First page and arena
 
-Keep DDP in his existing **WCW 1998 1** slot. Bring over the seven others on his Revenge page. Use the ninth place for the WCW edition of Chris Jericho so we can test him against his WWF counterpart immediately. Moving Jericho forward from the cruiserweight group is the proposed exception to the source grouping. Keep a single WCW Jericho entry.
+Keep DDP in his existing **WCW 1998 1** slot. Bring over the seven others on his Revenge page. Use the ninth place for the WCW edition of Chris Jericho so we can test him against his WWF counterpart immediately. Moving Jericho forward from the cruiserweight group is the agreed exception to the source grouping. Keep a single WCW Jericho entry.
 
 | Left | Centre | Right |
 | --- | --- | --- |
@@ -47,7 +48,7 @@ Start with **Halloween Havoc**. Its distinctive set makes it easy to spot any Ni
 
 ### Batch order
 
-The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 63 records in total. This includes entries that need checking for completeness. The outfit table at `0x37310` has four distinct records for every name in the proposed first grid. Some differences are colours. Wrath's row points to the same default choice four times. Investigate that entry before offering it as a complete import.
+The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 63 records in total. This includes entries that need checking for completeness. The outfit table at `0x37310` has four distinct records for every name in the first grid. Some differences are colours. Wrath's row points to the same default choice four times. Import Wrath when his page comes up, including his unfinished content. Keep all four Types identical. Record any other unfinished data for review.
 
 | Round | Selection page | Arena work |
 | --- | --- | --- |
@@ -58,7 +59,7 @@ The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 
 | 5 | nWo Hollywood | Starrcade |
 | 6–9 | One page each for the Wolfpac, Raven's Flock and each of the two fictional groups | All six Revenge venues should now exist. Pick one per round for a deeper collision, camera, stage or lighting pass. |
 
-Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.
+Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and other incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.
 
 ### What counts as a finished page
 
@@ -68,12 +69,17 @@ Preserve the smaller groups and their empty cells. Keep branded stables separate
 4. **Full moveset.** Audit each context for both performers, including normals, specials, ground, corners, Irish whip, counters, ropes, tags, taunts and submissions. Reuse a native action after checking the reaction and event timing too. Import distinct motion pairs, transitions, sound and release markers. Keep No Mercy's match rules. Check weight, abilities, CPU choices and damage separately. Revisit DDP's nine populated default commands in the [move audit](../linux/megamix/revenge.md#what-the-move-count-means) before treating him as the template.
 5. **Running and held inputs.** Read each front and rear running pair independently, including fields 171–174. An opponent running back from the ropes has a separate move. Use an assigned pair when valid. Fill an empty direction with a period-appropriate choice that fits the wrestler's style. For held A+B, use a heavy strike already in that wrestler's set. List each inferred choice by input so it can be reviewed or swapped.
 6. **Entrance and media.** Give everyone a named **WCW 1998** entry in Entrances. Verify matching by year, manual music and video overrides, persistence, victory, run-ins, and fallback to one of the two Revenge tracks plus the correct WCW or nWo badge. Keep Z viewing, screen placement and screenless arenas. Use the donor's entrance motion and taunts. Build the approach, walk, ring entry, pose and handoff around those cues. Ignore randomly assigned Revenge smoke and pyro. Keep separately approved effects such as DDP's three white charges.
-7. **Entrance review.** Play a full first pass in game. Record shared or ambiguous actions. For instance, Piper and Finlay both point to motion `1D13`. Ask for feedback on the entrance beats that feel wrong. Use a targeted 1998 Nitro clip for a missing signature, uncertain staging, prop, manager, effect or timing. Confirm which version to follow before changing the choreography.
+7. **Entrance review.** Play a full first pass in game. Record shared or ambiguous actions. Piper, Hart and Benoit share the stage motion `1D13`. Finlay uses `1D30`. Ask for feedback on the entrance beats that feel wrong. Use a targeted 1998 Nitro clip for a missing signature, uncertain staging, prop, manager, effect or timing. Confirm which version to follow before changing the choreography.
 8. **Mode parity.** Repeat the same tests as DDP wherever the game offers a normal selector. Cover singles, tags, multi-person matches, Royal Rumble, PPV, tournaments and Championship. Include Random, back, reselection, both player orders, CPU, skip, replay, results, winner music, rematch and reload. Preserve scripted opponents and venues. Recheck Chapter 2 dialogue, run-in nameplates and stock and CAW saves.
 
 ### What counts as a finished arena
 
 Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrapping, preview and native matchup graphics. Verify the ring, apron, posts, floor, crowd, rails, steps, lighting, distant set, close-up walkout and playable 3D stage. Check going up to the stage and returning. Match the actual floor height, blast sockets and screen locations. Try a singles match, tag, Rumble, saved PPV and a return to Nitro and RAW. Preserve every selector Nitro supports and every scripted restriction.
+
+### Presentation follow-ups
+
+- Goldberg's optional security walk needs an uninterrupted route from the corridor to the stage, independent escort actors and clean skip handling. Protect both manager and opposing player slots. Check the corridor transition alongside the stage and ring work.
+- Keep The Rock's rope contact issue on the polish list. Check the first eight WCW portrait cutouts against supplied period photos when available.
 
 ### What comes with each test
 
