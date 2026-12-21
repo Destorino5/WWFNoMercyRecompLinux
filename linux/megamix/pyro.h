@@ -18,7 +18,7 @@ inline constexpr uint32_t kWater = 0x50590005u;
 inline constexpr uint32_t kCanopy = 0x50590006u;
 inline constexpr uint32_t kDudleys = 0x50590007u, kJericho = 0x50590008u;
 inline constexpr uint32_t kOriginal2 = 0x50590009u, kOriginal7 = 0x5059000au;
-inline constexpr uint32_t kHaze = 0x5059000bu;
+inline constexpr uint32_t kHaze = 0x5059000bu, kDudleySky = 0x5059000cu;
 constexpr uint32_t stagePreset(unsigned profile) {
     constexpr uint32_t patterns[]{0,kKane,kTazz,kDudleys,kJericho,kOriginal2,kOriginal7,0};
     return patterns[(profile>>4)&7];
@@ -28,7 +28,7 @@ struct Effect {
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 11> effects{{
+inline constexpr std::array<Effect, 12> effects{{
     {kKane, "Kane | fire columns", true},
     {kTazz, "Tazz | smoke bank", false},
     {kTazzExplosion, "Tazz | stage explosion", false},
@@ -39,7 +39,8 @@ inline constexpr std::array<Effect, 11> effects{{
     {kJericho, "Jericho | white broadside", false},
     {kOriginal2, "Original 2 | gold fan", false},
     {kOriginal7, "Original 7 | silver fan", false},
-    {kHaze, "Tazz | walkout haze", false}
+    {kHaze, "Tazz | walkout haze", false},
+    {kDudleySky, "Dudley Boyz | red flare into staggered charges", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -81,7 +82,7 @@ struct Cue {
     bool steady = false;
     unsigned venue = 0, groups = 0;
     constexpr unsigned rig() const {
-        if (id==kDudleys) return 64u;
+        if (id==kDudleys || id==kDudleySky) return 64u;
         if (id==kJericho) return 65u;
         if (id==kOriginal2) return 66u;
         if (id==kOriginal7) return 67u;
@@ -122,9 +123,12 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
     uint64_t next = 0;
     if (enabled && effect && (!ringSpace || effect->ring)) {
         const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, (id==kTazz || id==kWater || id==kCanopy) ? lastFountain : 0.f);
-        const uint16_t blast = id == kTazzExplosion ? encode(seconds) : id == kTazz ? encode(explosionSeconds) : inactive;
+        // The brothers use the second clock for the incoming flare. The
+        // native group clock stays inactive until the first real dispatch.
+        const uint16_t blast = id == kTazzExplosion ? encode(seconds) :
+            (id == kTazz || id == kDudleySky) ? encode(explosionSeconds) : inactive;
         if (jets != inactive || blast != inactive) {
-            if (jets == inactive) id = kTazzExplosion;
+            if (jets == inactive && id == kTazz) id = kTazzExplosion;
             next = (uint64_t(ringSpace) << 63) | (uint64_t(id | (flat ? flatBit : 0u) | ((venue&15)<<8) | ((groups&7)<<12)) << 32) | (uint64_t(blast) << 16) | jets;
         }
     }

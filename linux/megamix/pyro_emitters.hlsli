@@ -27,6 +27,12 @@ float3 anchor(uint flags,uint slot) {
     float x=v==1 ? 190:v==6 ? 200:v==7 ? 180:160;
     return float3(j<3 ? -x:x,0,s.w+(j%3u)*(v==0 || v==7 ? 100:150));
 }
+// The cable crosses the aisle from the rafters. Its lower end is the
+// exact centre charge, including raised RAW and SmackDown stages.
+static const float3 flarePath = float3(-750,900,-480);
+float3 flareAt(uint flags, float flight) {
+    return anchor(flags,0) + (1-saturate(flight))*flarePath;
+}
 bool battery(uint rig) { return rig>=DudleyStage && rig<=SilverStage; }
 // Return a negative age for every socket which isn't installed or hasn't
 // received its native group command. Three Dudley volleys overlap.

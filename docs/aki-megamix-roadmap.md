@@ -22,11 +22,62 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [4.6.1](megamix-test-4.6.1.md) | Use the tall entry for Kane. Refine Triple H, Stephanie and The Rock on the existing sets. Give Revenge wrestlers a stable random music fallback. | Check the guardrails and boots on RAW and Nitro, both water shots and the manager action. Repeat an unassigned entrance, then try a custom song. |
 | [Test 5](megamix-test-5.md) | Import the paired Revenge Diamond Cutter as an independent action with No Mercy combat rules. Add in-game button prompts for Steam Controller and Xbox. | Compare attack and fall, contact frame, impact, reversals, recovery and transition to a pin against the donor. Check controller diagrams and prompts after remapping, reconnecting and changing player slots. Exercise Steam Input's Gamepad layout and direct Xbox input. When Steam exposes an Xbox-style pad, provide a manual device-family choice. |
 | [Test 6](megamix-test-6.md) | Replace the six creator stage patterns at their existing IDs. Add silent volumetric smoke for Tazz, temporary ORIGINAL test CAWs, more Revenge motion pairs, The Rock’s revised rope contact and mapped Arena controls. | Check every roster assignment and the three generic themes, creator persistence, skips, DDP in both positions, recovery and reversals. Compare RT off and Steady at 60/120. |
-| Test 7 onward | Expand the playable Revenge roster in batches. Start with a second edition of a WWF wrestler and check independent media. | Preserve WCW 1998 1, allow more numbered stables and reserve separate nWo and Raven groups. Verify Chris Jericho (WCW 1998) and Chris Jericho (WWF 2000) together before scaling up. |
+| [Test 6.1](megamix-test-6.1.md) | Add the red sky shot to Buh Buh Ray and D-Von. | Check the raised and flat landings, the first sound, skipping, the second entrant and an unchanged ORIGINAL3. Defer The Rock's brief foot clip during the climb to polish. |
+| [Test 7 onward, proposed](#revenge-import-plan) | One Superstar Select page and one new WCW arena per round while new venues remain. | Check both Jerichos together first. Complete the page and arena checks before starting another batch. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 
 **Test 5 feedback.** The playtest confirmed the chest repair and the distinct front Diamond Cutter. Keep the diamond pose in regression checks. Test 6 follows up on The Rock's position and extends controller prompts to the added Arena category label. Keep the remaining host-only controls, abilities, damage, AI and match-specific rules in the move audit before broad roster expansion.
+
+## Revenge import plan
+
+**Proposal for discussion.** Test 6.1 adds the Dudley opener only. Agree the page and arena before starting the next build. Keep each batch playable through the regular menus. Finish its playtest and resolve any missing content or identity mix-ups before expanding again.
+
+### First page and arena
+
+Keep DDP in his existing **WCW 1998 1** slot. Bring over the seven others on his Revenge page. Use the ninth place for the WCW edition of Chris Jericho so we can test him against his WWF counterpart immediately. Moving Jericho forward from the cruiserweight group is the proposed exception to the source grouping. Keep a single WCW Jericho entry.
+
+| Left | Centre | Right |
+| --- | --- | --- |
+| Diamond Dallas Page | Roddy Piper | Goldberg |
+| Bret Hart | Chris Benoit | Rick Steiner |
+| Fit Finlay | Booker T | Chris Jericho |
+
+Start with **Halloween Havoc**. Its distinctive set makes it easy to spot any Nitro geometry or signage left behind after switching venues. Use the version on the Revenge cartridge. Test DDP vs Goldberg there and on Nitro, then play both editions of Jericho on RAW and Havoc. Test WCW Jericho against Tazz too. Both carry local ID `0x0303` in their own games. Match identity must include the source game.
+
+### Batch order
+
+The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 63 records in total. This includes entries that need checking for completeness. The outfit table at `0x37310` has four distinct records for every name in the proposed first grid. Some differences are colours. Wrath's row points to the same default choice four times. Investigate that entry before offering it as a complete import.
+
+| Round | Selection page | Arena work |
+| --- | --- | --- |
+| 1 | WCW 1998 1 with DDP and eight additions | Halloween Havoc |
+| 2 | WCW 1998 2, Saturn through Kanyon | Souled Out |
+| 3 | WCW 1998 3, Nagata through Stevie Ray | SuperBrawl VIII |
+| 4 | WCW 1998 4, remaining cruiserweight group | Bash at the Beach |
+| 5 | nWo Hollywood | Starrcade |
+| 6–9 | One page each for the Wolfpac, Raven's Flock and each of the two fictional groups | All six Revenge venues should now exist. Pick one per round for a deeper collision, camera, stage or lighting pass. |
+
+Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.
+
+### What counts as a finished page
+
+1. **Identity and saves.** Give each edition permanent wrestler, motion and media keys. Preserve DDP, Nitro, old numbered test saves and the existing WCW Jericho media key. The 4.4 stress records resolve to DDP and Nitro today. Reserve those numbers or migrate by save version before issuing new IDs. Load a real four-person match with different models and moves. The capacity test shared assets.
+2. **Model and all four Types.** Read the donor's face, gear, colours, accessories, proportions, stance and skeleton. Verify all four at select, on the VS screen, during a taunt and in a hold. Keep authentic palette changes. Investigate gaps and duplicate records individually. Stop for a decision if the source cannot supply a finished result.
+3. **Portrait.** Start with a period WCW headshot. Match DDP's eye line, head size, cutout, background, contrast and final downsampling. Compare the whole page beside a stock grid. Ask for a reference if the era, likeness or mask is uncertain. Use supplied or approved art for fictional wrestlers.
+4. **Full moveset.** Audit each context for both performers, including normals, specials, ground, corners, Irish whip, counters, ropes, tags, taunts and submissions. Reuse a native action after checking the reaction and event timing too. Import distinct motion pairs, transitions, sound and release markers. Keep No Mercy's match rules. Check weight, abilities, CPU choices and damage separately. Revisit DDP's nine populated default commands in the [move audit](../linux/megamix/revenge.md#what-the-move-count-means) before treating him as the template.
+5. **Running and held inputs.** Read each front and rear running pair independently, including fields 171–174. An opponent running back from the ropes has a separate move. Use an assigned pair when valid. Fill an empty direction with a period-appropriate choice that fits the wrestler's style. For held A+B, use a heavy strike already in that wrestler's set. List each inferred choice by input so it can be reviewed or swapped.
+6. **Entrance and media.** Give everyone a named **WCW 1998** entry in Entrances. Verify matching by year, manual music and video overrides, persistence, victory, run-ins, and fallback to one of the two Revenge tracks plus the correct WCW or nWo badge. Keep Z viewing, screen placement and screenless arenas. Use the donor's entrance motion and taunts. Build the approach, walk, ring entry, pose and handoff around those cues. Ignore randomly assigned Revenge smoke and pyro. Keep separately approved effects such as DDP's three white charges.
+7. **Entrance review.** Play a full first pass in game. Record shared or ambiguous actions. For instance, Piper and Finlay both point to motion `1D13`. Ask for feedback on the entrance beats that feel wrong. Use a targeted 1998 Nitro clip for a missing signature, uncertain staging, prop, manager, effect or timing. Confirm which version to follow before changing the choreography.
+8. **Mode parity.** Repeat the same tests as DDP wherever the game offers a normal selector. Cover singles, tags, multi-person matches, Royal Rumble, PPV, tournaments and Championship. Include Random, back, reselection, both player orders, CPU, skip, replay, results, winner music, rematch and reload. Preserve scripted opponents and venues. Recheck Chapter 2 dialogue, run-in nameplates and stock and CAW saves.
+
+### What counts as a finished arena
+
+Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrapping, preview and native matchup graphics. Verify the ring, apron, posts, floor, crowd, rails, steps, lighting, distant set, close-up walkout and playable 3D stage. Check going up to the stage and returning. Match the actual floor height, blast sockets and screen locations. Try a singles match, tag, Rumble, saved PPV and a return to Nitro and RAW. Preserve every selector Nitro supports and every scripted restriction.
+
+### What comes with each test
+
+Supply a roster grid, four-Type comparison, list of inferred moves and entrance choices, one short test per character, one arena checklist and a list of known differences. Run selection and command checks across the page before handing it over. Compare 30 Original, 60 Smooth and 60 with 2× interpolation, first with RT off and then Steady. Keep cosmetic follow-ups separate from broken identities, missing moves, bad saves or a mode that cannot finish.
 
 ## Follow-up to Test 4, before Test 5
 

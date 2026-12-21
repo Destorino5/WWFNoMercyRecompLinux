@@ -125,6 +125,7 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
     else if (effect.id==kDiamond) count=3*112;
     else if (effect.id==kHaze) count=1;
     else if (effect.id==kTazz || effect.id==kTazzExplosion) count=effect.explosionSeconds>=0 ? 113 : 1;
+    else if (effect.id==kDudleySky) count=128+(effect.groups ? 12*112 : 0);
     else if (effect.id==kDudleys || effect.id==kJericho || effect.id==kOriginal2 || effect.id==kOriginal7)
         count=12*112;
     else if (effect.id==kKane && !effect.ring && effect.venue==6) count=8*80;

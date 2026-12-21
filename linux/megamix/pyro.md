@@ -41,6 +41,9 @@ second in all presentation modes.
 | `0x50590009` | ORIGINAL2 gold fan | Music 34 hex, tick 180 |
 | `0x5059000A` | ORIGINAL7 silver fan | Music 39 hex, tick 300 |
 | `0x5059000B` | Walkout haze | Close-up following Tazz's blast |
+| `0x5059000C` | Dudley brothers' descending red flare | Phase 3 ticks 60–90. The last embers overlap the first charge. |
+
+[Test 6.1](../../docs/megamix-test-6.1.md) adds the flare when D-Von or Buh Buh Ray has the Dudley stage pattern. The second clock tracks the descent. Both the visible flare and its moving RT light follow the same path to socket 0. The first clock stays inactive until the game issues group 0. Groups 0, 1 and 2 keep their original timing, positions and audio. Paul Bearer and created wrestlers keep the regular three groups. A skip clears both clocks.
 
 Rev 1 resolves music and video selections into a live pattern at 80133C2C. The renderer replaces the stage sprites for the six recognised patterns. The existing creator options, IDs, save format and original game sounds remain in use. Jericho's video selects the white burst ahead of the music check. The optional stock comparison uses the original effects. DDP and Kane's post gesture retain their independent choreography.
 

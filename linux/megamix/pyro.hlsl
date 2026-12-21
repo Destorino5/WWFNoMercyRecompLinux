@@ -192,12 +192,57 @@ float4 mist(Fragment i) {
     return float4(color,1-trans);
 }
 
+// A hot head, a tapered exhaust and four successive cohorts of sparks.
+// Reconstruct each birth in world space so the trail survives a moving
+// camera and the embers keep falling as the centre charge goes off.
+Fragment flareVertex(uint v, uint part, uint flags, Fragment o) {
+    float t=cb.blast.x;
+    float2 uv=float2((v==1u||v>=4u)?1:-1,(v==2u||v==3u||v==5u)?1:0);
+    float3 right=normalize(cb.rightTime.xyz), up=normalize(cb.upRig.xyz);
+    float3 p=flareAt(flags,t);
+    float3 side=normalize(cross(flarePath,cb.blast.yzw-p));
+    if (part==0) {
+        uv.y=uv.y*2-1;
+        p+=95*(right*uv.x+up*uv.y);
+        o.params=float4(8,1-smoothstep(1,1.07f,t),0,0);
+    } else if (part==1) {
+        float lag=min(.2f,t)*uv.y;
+        p=flareAt(flags,t-lag)+side*uv.x*(8+lag*89);
+        o.params=float4(9,1-smoothstep(1,1.04f,t),0,0);
+    } else {
+        float seed=(part-2+hash(float2(part,9)))/126;
+        float cycle=floor(4*t-seed);
+        float born=.25f*(cycle+seed);
+        if (born<0 || born>1) return o;
+        float age=t-born;
+        float2 key=float2(part,cycle+1);
+        float a=hash(key), b=hash(key+31), c=hash(key+17);
+        float life=.15f+.1f*c;
+        if (age>=life) return o;
+        float phi=6.283185f*a;
+        float3 velocity=flarePath*(.13f+.32f*b)+float3(cos(phi),0,sin(phi))*(95+200*c);
+        float dt=max(0,age-(1-uv.y)*.038f);
+        p=flareAt(flags,born)+velocity*dt;
+        p.y-=475*dt*dt;
+        p+=side*uv.x*(1.5f+2.1f*b);
+        o.params=float4(10,1-smoothstep(.12f,1,age/life),b,0);
+    }
+    o.clip=mul(cb.viewProjection,float4(p,1));
+    o.clip.z=.5f*o.clip.w;
+    o.uv=uv;
+    return o;
+}
+
 Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
     o.clip = float4(-2.0f, -2.0f, 0.5f, 1.0f);
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
+    if (rig==DudleyStage && cb.blast.x>=0) {
+        if (instance<128u) return flareVertex(v,instance,flags,o);
+        instance-=128u;
+    }
     if (rig==WaterStage || rig==WaterApron) return sprayVertex(v,instance,rig==WaterApron,o);
     bool fog=rig==TazzStage || rig==Haze;
     if (fog && instance==0) {
@@ -350,6 +395,22 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 }
 
 float4 PSMain(Fragment i) : SV_TARGET {
+    // Additive light keeps the stage visible behind the red halo.
+    if (i.params.x==8) {
+        float r2=dot(i.uv,i.uv);
+        float halo=.58f*exp(-5*r2)+1.6f*exp(-54*r2);
+        return float4((float3(1,.008f,.003f)*halo+1.48f*exp(-250*r2))*i.params.y,0);
+    }
+    if (i.params.x==9) {
+        float x2=i.uv.x*i.uv.x;
+        float fade=(1-i.uv.y)*i.params.y;
+        return float4((float3(1,.035f,.008f)*exp(-3*x2)+
+            float3(1.6f,1.35f,.85f)*exp(-11*x2)*fade)*fade,0);
+    }
+    if (i.params.x==10) {
+        float d=(1-i.uv.x*i.uv.x)*i.params.y*(.3f+.7f*i.uv.y);
+        return float4(lerp(float3(1,.08f,.01f),float3(1.55f,1.19f,.8f),i.params.z*i.params.y)*d,0);
+    }
     if (i.params.x==7) return mist(i);
     if (i.params.x==6) {
         float rr=dot(i.uv,i.uv);

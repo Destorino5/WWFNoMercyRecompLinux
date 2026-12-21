@@ -52,6 +52,13 @@ int main() {
 
     profile(0x625);
     if (stockOnly()) {
+        profile(0x30);
+        tick(kDudleySky,3,76);
+        assert(!readCue().id);
+        tick(kDudleySky,3,90);
+        group(0);
+        assert(!readCue().id && !nm_cue_replaces_sprite(4));
+        profile(0x625);
         tick(kTazz, 3, 15);
         group(0);
         assert(!readCue().id && !nm_cue_replaces_sprite(7));
@@ -88,6 +95,44 @@ int main() {
     tick(0, 3, 15);
     group(0);
     assert(!readCue().id && !sounds);
+
+    // The flight may overlap the battery, but cannot trigger it. Check
+    // RAW, SmackDown and flat Nitro (which shares RAW's venue number).
+    profile(0x30);
+    for (unsigned set=0;set<3;set++) {
+        megamix::cue::clear();
+        for (unsigned t=0;t<=130;t++) {
+            megamix::cue::update(ram.data(),&ctx,kDudleySky,3,t,set==1,-1,set==2?2:0);
+            if (t<=90) assert(!nm_cue_replaces_sprite(4));
+            if (t==90 || t==110 || t==130) group((t-90)/20);
+            const Cue c=readCue();
+            if (t<60) { assert(!c.id); continue; }
+            assert(c.venue==(set==2?2u:0u) && c.flat==(set==1));
+            assert(c.id==(t<99?kDudleySky:kDudleys) && c.rig()==64);
+            if (t<99) assert(std::abs(c.explosionSeconds-float(t-60)/30.f)<.001f);
+            else assert(c.explosionSeconds<0);
+            if (t<90) assert(c.seconds<0 && !c.groups);
+            else {
+                assert(std::abs(c.seconds-float(t-90)/30.f)<.001f);
+                assert(c.groups==(t<110?1u:t<130?3u:7u) && nm_cue_replaces_sprite(4));
+            }
+        }
+    }
+    tick(kDudleySky,3,70);
+    tick(0,4,0);
+    group(0);
+    assert(!readCue().id && !sounds);
+    tick(0,3,80);
+    assert(!readCue().id);
+    tick(0,3,90);
+    group(0);
+    assert(readCue().id==kDudleys && readCue().explosionSeconds<0);
+    profile(0x40);
+    tick(kDudleySky,3,70);
+    assert(!readCue().id);
+    group(0);
+    assert(readCue().id==kJericho);
+    megamix::cue::clear();
 
     // Created wrestlers use the selected theme, including the special
     // Jericho video override. An ordinary theme has no pyro even on Kane.

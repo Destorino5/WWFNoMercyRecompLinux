@@ -19,11 +19,21 @@ struct Playback {
     int lastSound = -1;
     bool flat = false;
     unsigned venue = 0, groups = 0;
+    bool sky = false;
 
     float elapsed(int start) const {
         return start < 0 ? -1.f : float(tick - start) / 30.f;
     }
     void publish() const {
+        // Rev 1 starts the Dudley battery at 90. Lead that command by one
+        // second, then let the last sparks coast through the native blast.
+        // Only the real command can start the charge clock or play a sound.
+        constexpr int impact = 90, launch = impact - 30;
+        if (sky && tick >= launch && tick < impact + 9) {
+            const float flight = first < 0 ? std::min(1.f,elapsed(launch)) : 1.f+elapsed(first);
+            setCue(kDudleySky,true,elapsed(first),false,flight,flat,venue,groups);
+            return;
+        }
         setCue(effect, true, elapsed(first), phase == 7, elapsed(blast), flat, venue, groups);
     }
 } playback;
@@ -85,6 +95,9 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
         setCue(0,false,0);
         return;
     }
+    // ORIGINAL3 shares the stage script. Only the two roster entrances
+    // with that script still selected get the overhead flare.
+    const bool sky = phase==3 && effect==kDudleySky && preset==kDudleys;
     if (phase==3 && effect!=kDiamond && (preset || effect!=kWater)) effect=preset;
     layers::entrance.store(phase >= 3 && phase <= 7, std::memory_order_relaxed);
     if (effect == kKane && !pyro::stockOnly() && phase >= 3 && phase <= 7) {
@@ -123,6 +136,7 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
     if (phase != playback.phase || effect != playback.effect || int(tick) < playback.tick)
         playback = {effect, phase};
     playback.venue = venue;
+    playback.sky = sky;
     playback.flat = flat;
     playback.tick = int(tick);
     // NW2E 1D11: both hands cross the torso between samples 72 and

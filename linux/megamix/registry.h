@@ -4,7 +4,9 @@
 #include <string_view>
 
 namespace megamix {
-enum class Wrestler : uint32_t { Rock = 1, Kane = 4, Tazz = 0x0303, Ddp = 0x57520001 };
+enum class Wrestler : uint32_t {
+    Rock = 1, Kane = 4, Tazz = 0x0303, DVon = 0x0503, BuhBuhRay = 0x0504, Ddp = 0x57520001
+};
 enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001 };
 // US Rev 1 event numbers. Nitro shares a host event with RAW.
 constexpr bool flatAisle(unsigned event, bool nitro) {

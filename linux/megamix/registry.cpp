@@ -446,7 +446,9 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
         std::fprintf(stderr,"[megamix] Entrance P%u id=%08x phase=%u venue=%08x clip=%s\n",
                      player+1,unsigned(who),phase,isNitro()?unsigned(selected.venue):venue,clip);
     }
+    const bool dudley = who==Wrestler::DVon || who==Wrestler::BuhBuhRay;
     const uint32_t effect = kane ? pyro::kKane : tazz ? pyro::kTazz :
+                            dudley && phase==3 ? pyro::kDudleySky :
                             who==Wrestler::Ddp ? pyro::kDiamond :
                             id==0x101 ? pyro::kWater : 0;
     cue::update(ram,ctx,effect,phase,tick,flatAisle(venue,isNitro()),

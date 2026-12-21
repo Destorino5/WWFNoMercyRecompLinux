@@ -14,7 +14,7 @@ TEST_CASE("Pyro only accepts registered effects on supported rigs") {
         CHECK_EQ(readCue().id, effect.id);
         CHECK_EQ(readCue().rig(), effect.id==kKane ? 1u : effect.id==kDiamond ? 4u :
                  effect.id==kWater ? 5u : effect.id==kCanopy ? 7u :
-                 effect.id==kDudleys ? 64u : effect.id==kJericho ? 65u :
+                 (effect.id==kDudleys || effect.id==kDudleySky) ? 64u : effect.id==kJericho ? 65u :
                  effect.id==kOriginal2 ? 66u : effect.id==kOriginal7 ? 67u :
                  effect.id==kHaze ? 68u : 2u);
         setCue(effect.id, false, 0.3f);
@@ -74,6 +74,32 @@ TEST_CASE("Tazz volleys, overlapping centre burst and its smoke tail use indepen
     CHECK_EQ(readCue().id, kTazz);
     CHECK_EQ(readCue().explosionSeconds, -1.f);
     setCue(0, false, 0);
+}
+
+TEST_CASE("The incoming flare can run alone and hand off at impact without resetting the battery") {
+    Frame f;
+    setCue(kDudleySky,true,-1.f,false,.90f,true);
+    f.begin(1,42,1.f,readCue());
+    setCue(kDudleySky,true,-1.f,false,.94f,true);
+    f.begin(2,43,.5f,readCue());
+    CHECK_EQ(f.draw.id,kDudleySky);
+    CHECK_NEAR(f.draw.explosionSeconds,.92,.00013);
+    CHECK_EQ(f.draw.seconds,-1.f);
+    CHECK_EQ(f.draw.groups,0u);
+    CHECK(f.draw.flat);
+    setCue(kDudleySky,true,0.f,false,1.f,true,0,1);
+    f.begin(3,44,1.f,readCue());
+    CHECK_EQ(f.draw.seconds,0.f);
+    CHECK_EQ(f.draw.explosionSeconds,1.f);
+    CHECK_EQ(f.draw.groups,1u);
+    setCue(kDudleySky,true,.26f,false,1.26f,true,0,1);
+    f.begin(4,45,1.f,readCue());
+    setCue(kDudleys,true,.30f,false,-1.f,true,0,1);
+    f.begin(5,46,.5f,readCue());
+    CHECK_NEAR(f.draw.seconds,.28,.00013);
+    CHECK_EQ(f.draw.explosionSeconds,-1.f);
+    CHECK_EQ(f.draw.shaderRig()>>11,1u);
+    setCue(0,false,0);
 }
 
 TEST_CASE("A burst starting behind the last volley is interpolated only after ignition") {
