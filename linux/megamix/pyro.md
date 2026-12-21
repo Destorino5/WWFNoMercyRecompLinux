@@ -4,8 +4,9 @@ Run `./NoMercyRecompiled --megamix raw` for Tazz followed by Kane.
 Kane's stage fire follows at about 12 seconds in each venue. Tazz walks
 out after the central burst on the same timing as Nitro. Press N64 Z
 to watch the entrance video. The stage and music keep running behind it.
-Nitro's emitters follow its flat deck. Other wrestlers and custom entrance
-patterns keep their own stage effects.
+Nitro's emitters follow its flat deck. The stage renderer follows the live
+creator pattern, including on saved CAWs. [Test 6](../../docs/megamix-test-6.md)
+lists the factory assignments and three temporary test wrestlers.
 
 The first Kane group 0 dispatch starts the red house lighting.
 The same cue drives the native colour channels across the subsequent
@@ -32,30 +33,27 @@ second in all presentation modes.
 | Host ID | Effect | Game cue |
 | --- | --- | --- |
 | `0x50590001` | Kane, four flame columns | Profile `0x514`, phase 3 group 0 at tick 90. The extra ring burst follows the hand drop in phase 7 at tick 228. |
-| `0x50590002` | Tazz, four repeating amber fountains | Profile `0x625`, phase 3 group 0 every 28 ticks from 15 through 295. |
+| `0x50590002` | Tazz, silent stage smoke | Profile `0x625`, phase 3 group 0 every 28 ticks from 15 through 295. |
 | `0x50590003` | Tazz, centre explosion, expanding fire, sparks and smoke | Group 1 at tick 315. The prior short intro ended at 110 and skipped this command. |
 | `0x50590004` | DDP, three white blasts and trailing smoke | Phase 5, frame 74 of Revenge motion `1D11`. One `0x410` explosion sound covers all three charges. |
+| `0x50590007` | Dudley Boyz and ORIGINAL3 | Groups 0, 1 and 2 at 90, 110 and 130 ticks |
+| `0x50590008` | Jericho white burst | Video 16 hex, tick 150 |
+| `0x50590009` | ORIGINAL2 gold fan | Music 34 hex, tick 180 |
+| `0x5059000A` | ORIGINAL7 silver fan | Music 39 hex, tick 300 |
+| `0x5059000B` | Walkout haze | Close-up following Tazz's blast |
 
-The stage jets use the original arena positions at X ±160 and ±260,
-Y 160 (0 on Nitro), Z 2350. The blast is at X 0 on that same line. The separate
-close-up in phase 5 uses a different coordinate system. DDP's charges stand on that local set, 226 units either side of the centreline and behind his shoulders. The middle charge sits farther back. All three clear on the cut to the aisle. The post jets use X and Z ±270
-at Y 240.
+Rev 1 resolves music and video selections into a live pattern at 80133C2C. The renderer replaces the stage sprites for the six recognised patterns. The existing creator options, IDs, save format and original game sounds remain in use. Jericho's video selects the white burst ahead of the music check. The optional stock comparison uses the original effects. DDP and Kane's post gesture retain their independent choreography.
 
-`cue_patch.py` intercepts only the matching sprite submissions for types
-3, 7 and 11 while their replacements are active. The original script
-and flashes still run, including the existing Kane and Tazz explosion
-sounds. Type 7 had no sound. The new cue plays the game's existing
-`0x411` sound once per group of four, and Kane's extra salute reuses
-`0x40D`. The stage hook and the renderer leave ROM effect records,
-creator presets and saves unchanged. These are 32-bit host IDs.
-An in-game creator picker would need a save extension for them.
+The group and venue travel with the effect clocks. `pyro_emitters.hlsli` defines stage and aisle positions for each host set. On RAW the stage columns are at X ±160 and ±260, Y 160 and Z 2350. The blast is centred. On Nitro the sources sit on the flat deck. The close-up uses local coordinates. DDP's white charges and the post jets remain separate.
+
+Tazz's first group starts a slowly growing bank. The subsequent pulses keep the existing timeline without restarting the clock or playing 0411. The native 0410 blast fires once. A bounded 16-sample ray march integrates animated 3D density along the view through the bank. A pressure front displaces the centre, raises a turbulent rim and leaves a second plume. The walkout shot has its own fading local volume. This is procedural smoke with an analytical impulse. It does not simulate collisions with stage geometry.
 
 ## Rendering and lighting
 
 1. `pyro.h` validates effects and clocks. One atomic word carries the ID, ring and flat-deck flags, jet age and blast age to RT64. A clock can be inactive while the other one is still running. Each frame latches one snapshot and interpolates each age independently on the same rig. Skips clear both clocks.
 2. `rt64_rsp.cpp.patch` preserves the supplied camera during a cue even at 30 Original with RT and interpolation off. `pyro_renderer.h` uses the same modified view, projection and viewport as RT64. RAW draws in layers with no useful depth buffer. Ring flames wait for 16 canvas triangles followed by the eight-triangle skirt, before the ropes, actors and HUD. No Mercy groups those triangles in eight pairs. Nitro uses four groups of four. Both shapes must match in full to keep the flames off crowd and barricade passes.
-3. `pyro.hlsl` draws 320 procedural instances in one pass. Tazz's final blast adds 112 instances to that same draw. DDP uses three 112-instance groups in a single draw, with a matching white light at each source. Alternating spark and smoke groups let earlier particles finish as later volleys fire. The shader evaluates motion from elapsed time, so frame interpolation and pauses do not run a second simulation.
-4. `pyro_emitters.hlsli` defines locations and heat for both the visible effects and `pyro_rt.hlsli`. The latter traces to active hot sources through the existing Vulkan scene, testing cutouts, distance and surface orientation. The four venue glow slots stay available. Only the last volley can overlap the fifth light. The raster path needs no ray queries. Smoke is translucent raster geometry.
+3. `pyro.hlsl` submits one volume for Tazz and adds 112 particles for the explosion. DDP uses three 112-instance groups in a single draw. Only active sockets emit on the larger stage rigs. The shader uses elapsed time, so interpolation and pauses do not run a second simulation.
+4. `pyro_rt.hlsli` uses the same anchors. It restricts the new multi-charge rigs to the nearest two active sources per hit. Tazz's pre-blast smoke and walkout haze cast no pyro light. The raster path works without ray queries.
 5. The RAW preset lights the stage and ring separately. Its outside darkening also affected a section of the aisle, especially visible during Kane's red entrance. During phases 6 and 7, `pyro_WcwRtTraceCS.hlsl.patch` bridges those light pools in a narrow band centred on the walk. Darkness fades back in at the edges of the aisle. The effect ends at entrance teardown and leaves the match preset intact.
 
 ## Water and overhead lights
@@ -74,7 +72,7 @@ ropes. These effects do not change hit detection or consume equipment.
 
 ## Checks
 
-- At 30 Original, interpolation Off and RT Off, count Tazz's eleven four-jet volleys, then look for the distinct centre blast and listen for the game explosion. Check that the blast stays attached during the camera movement and clears on the walkout.
+- At 30 Original with interpolation and RT off, watch the smoke fill the stage. Listen for a single blast, check the cleared centre and follow the residual haze into the walkout.
 - Check Kane's stage burst and ring finale separately. Look for four post jets on the downward hand motion, one ignition sound, and clear foreground ropes and actors.
 - Repeat at 60 Smooth with 2× interpolation and RT on Steady. Check for a double flash, missing subframes, clipping or light persisting through a cut. Compare the middle of Kane's walk with the top of the ramp and with RT off. Check both widescreen and 4:3.
 - Skip before a volley, during the explosion, on the walk and at the post burst. No particles, sounds or aisle lighting should restart on the next entrance or in the match. Check that the lighting resets between entrants on Nitro.

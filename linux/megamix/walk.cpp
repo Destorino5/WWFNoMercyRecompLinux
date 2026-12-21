@@ -325,15 +325,20 @@ void corner(uint8_t* r, unsigned o, unsigned f, bool salute) {
     // 43CF raises the second boot on frames 19..26. The earlier forward
     // surge put its shin across the rope before the sole was high enough.
     // Hold back until the ankle clears 175, then take the weight on it.
+    // World-space samples of both boot meshes place their lower edges
+    // 79..82 units above the origin on the salute. They sit deeper than
+    // a walking boot. Lift with the planted foot, then transfer the load.
     const float up=ease((f-20.f)/25.f), down=ease((f-175.f)/25.f);
-    const float x=-154-14*up+12*down+5*(ease((f-7.f)/8.f)-ease((f-16.f)/5.f));
-    const float z=167+31*ease((f-17.f)/11.f)-15*ease((f-28.f)/16.f)+
-                  3*ease((f-120.f)/48.f)-24*down;
-    const float y=90+6*(ease((f-10.f)/10.f)-ease((f-28.f)/12.f))-3*(up-down);
+    // His weight shifts to the foot on side 0 as he breathes in.
+    const float lean=ease((f-85.f)/56.f)-ease((f-162.f)/22.f);
+    const float x=-154-7*up+5*down+3*lean+5*(ease((f-7.f)/8.f)-ease((f-16.f)/5.f));
+    const float z=167+20*ease((f-19.f)/12.f)-9*ease((f-31.f)/13.f)+
+                  2*ease((f-120.f)/48.f)-19*down;
+    const float y=90+9*ease((f-10.f)/12.f)-4*up-5*down;
     place(r,o,x,y,z,1536,rockCorner,f);
     // Keep the near post out of the silhouette during the climb.
     const float rise=ease(f/43.f), drift=ease(f/180.f), drop=ease((f-165.f)/34.f);
-    shot(r,-710+48*drift,238+34*drop,72+187*drift,191+64*(rise-drop),205,-199);
+    shot(r,-710+48*drift,238+34*drop,72+187*drift,191+71*(rise-drop),205,-199);
 }
 
 struct Mark { float x,z,yaw; };
@@ -441,8 +446,27 @@ void ropeContact(uint8_t* r, const recomp_context* ctx, int f) {
 // passes it through the shins. Rebuild from rest before bending, so
 // repeated draws cannot accumulate displacement. Sides 0 and 3 share
 // the near left post. Each has seven stations of three four-vertex rings.
-void cornerContact(uint8_t* r,const recomp_context* ctx,unsigned frame) {
+void bendCorner(uint8_t* r,unsigned side,unsigned ptr,unsigned frame) {
     const float t=float(frame);
+    const float weight = side ? ease((t-9)/12)-ease((t-182)/18)
+                              : ease((t-15)/11)-ease((t-177)/16);
+    if (weight<=0) return;
+    // Project contact back to the nearest free station. Both end
+    // anchors stay fixed and the tension tapers towards the far post.
+    for (unsigned station=1;station<=5;++station) {
+        const float load=weight*(side ? station : 6-station)/5.f;
+        // Match the boot as the raised shoulder shifts his weight.
+        const float sag=side ? 3*(1-ease((t-84)/32)) : 3;
+        const unsigned start=ptr-0x80000000u+station*12*16;
+        for (unsigned v=0;v<4;++v) {
+            const auto middle=start+(4+v)*16+2, top=start+(8+v)*16+4;
+            write16(r,middle,half(r,middle)-std::lround(sag*load));
+            write16(r,top,half(r,top)+std::lround((side?31:27)*load));
+        }
+    }
+}
+
+void cornerContact(uint8_t* r,const recomp_context* ctx,unsigned frame) {
     for (unsigned side : {0u,3u}) {
         const unsigned ptr=word(r,0x8400c+220*side);
         if ((ptr&7) || ptr<0x80000400 || ptr>0x80800000-84*16) continue;
@@ -450,20 +474,7 @@ void cornerContact(uint8_t* r,const recomp_context* ctx,unsigned frame) {
         args.r4=ptr;
         args.r5=side;
         func_80021B10(r,&args);
-        const float weight = side ? ease((t-9)/12)-ease((t-182)/18)
-                                  : ease((t-15)/11)-ease((t-177)/16);
-        if (weight<=0) continue;
-        // Project contact back to the nearest free station. Both end
-        // anchors stay fixed and the tension tapers towards the far post.
-        for (unsigned station=1;station<=5;++station) {
-            const float load=weight*(side ? station : 6-station)/5.f;
-            const unsigned start=ptr-0x80000000u+station*12*16;
-            for (unsigned v=0;v<4;++v) {
-                const auto middle=start+(4+v)*16+2, top=start+(8+v)*16+4;
-                write16(r,middle,half(r,middle)-std::lround(3*load));
-                write16(r,top,half(r,top)+std::lround((side?37:29)*load));
-            }
-        }
+        bendCorner(r,side,ptr,frame);
     }
 }
 
@@ -482,6 +493,17 @@ void diamondFinale(uint8_t* r, unsigned tick) {
              217 + 50*raising - 49*lowered, -28);
     }
 }
+}
+
+// The native physics pass can rebuild the mesh a second time before
+// submission. Apply contact to that fresh mesh as well, never to an
+// already deformed copy. Do not change the simulation spring state.
+extern "C" void nm_walk_rope_built(uint8_t* r,unsigned side) {
+    const auto& e=entrance;
+    if (!e.active || e.phase!=7 || !e.champ() || (side!=0 && side!=3)) return;
+    const unsigned ptr=word(r,0x8400c+220*side);
+    if (!(ptr&7) && ptr>=0x80000400 && ptr<=0x80800000-84*16)
+        bendCorner(r,side,ptr,e.tick ? e.tick-1 : 0);
 }
 
 // 801075DC and 80107964 anchor three native screen layers to the old
@@ -849,15 +871,21 @@ extern "C" void nm_motion_descriptor(uint8_t* r, const recomp_context* ctx) {
     unsigned at=uint32_t(ctx->r4)-0x80000000u;
     if (data.empty() || at<0x400 || at>0x800000-27 || at%4) return;
     write32(r,at,4*(be16(data,0)&1023));
-    const bool victim=id!=megamix::cutter::action;
-    const uint8_t impact=40;
+    const auto& role=megamix::cutter::role(id);
+    const auto& move=megamix::cutter::move(id);
     for (unsigned i=4;i<27;++i) r[(at+i)^3]=0;
     auto put=[&](unsigned i,uint8_t v) { r[(at+i)^3]=v; };
-    put(4,be16(data,2)); put(7,megamix::cutter::exitState(id));
-    put(15,255); put(17,255); put(20,victim?54:255);
-    put(23,megamix::cutter::status(id));
-    if (victim) { put(10,impact); put(21,impact); }
-    else { put(25,4); put(26,36); }
+    put(4,role.ticks); put(6,role.flags&15); put(7,role.exit);
+    put(15,255); put(17,255); put(20,role.recovery);
+    put(23,role.flags>>4);
+    if (id&1) {
+        put(10,role.impact); put(21,role.impact);
+        if (role.flags==0x91) put(25,5);
+    } else if (move.release) {
+        if (role.flags&0x60) put(25,4);
+        put(26,move.release);
+    }
+    if (role.flags&1) put(16,1);
 }
 
 namespace {

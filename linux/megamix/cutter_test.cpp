@@ -25,41 +25,63 @@ int main(int argc,char** argv) {
     assert(megamix::loadRevengeDdp(image));
     uint8_t* rdram=memory.data();
     using namespace megamix;
-    for (unsigned slot=0;slot<4;++slot) for (unsigned command:{70u,72u,94u}) {
-        const bool imported=usesDdpMoves(slot) && command!=94;
+    unsigned delivered=0, keys=0;
+    for (auto route:cutter::routes) for (unsigned slot=0;slot<4;++slot) {
+        const auto& move=cutter::moves[route.pair];
+        const unsigned first=cutter::action+2*route.pair;
+        const bool imported=usesDdpMoves(slot);
         recomp_context ctx{};
         const gpr actor=int32_t(0x80159990+slot*0x358);
         MEM_W(0x2e4,actor)=int32_t(0x80334000);
-        MEM_H(0x8fa70+slot*0x448+command*2,0xffffffff80000000ull)=cutter::category;
-        MEM_H(0x15a700+cutter::category*2,0xffffffff80000000ull)=0x37d6-0x3322;
+        MEM_H(0x8fa70+slot*0x448+route.command*2,0xffffffff80000000ull)=route.master;
+        MEM_H(0x15a700+route.master*2,0xffffffff80000000ull)=route.native-0x3322;
         ctx.r29=int32_t(0x80333000);
-        ctx.r4=actor;ctx.r5=slot;ctx.r6=command;
+        ctx.r4=actor;ctx.r5=slot;ctx.r6=route.command;
         func_800EC698(rdram,&ctx);
-        assert(unsigned(MEM_H(0x30a,actor))==(imported?cutter::action:cutter::category));
-        for (unsigned side:{0u,1u}) {
-            ctx.r4=actor;ctx.r5=side;
+        assert(unsigned(MEM_H(0x30a,actor))==(imported?first:route.master));
+        assert(unsigned(MEM_H(0x308,actor))==route.command);
+        if (move.contact) {
+            for (unsigned offset:{0u,3u,4u}) {
+                ctx.r4=actor;ctx.r5=offset;
+                func_80130878(rdram,&ctx);
+                assert(ctx.r2==route.native+offset);
+            }
+        }
+        for (unsigned side=0;side<(move.other.file?2u:1u);++side) {
+            ctx.r4=actor;ctx.r5=side+move.contact;
             func_80130878(rdram,&ctx);
             unsigned id=ctx.r2;
-            assert(id==(imported?cutter::action:0x37d6)+side);
+            assert(id==(imported?first:route.native+move.contact)+side);
             if (!imported) continue;
+            ++delivered;
             ctx.r4=id;
             func_80011A54(rdram,&ctx);
             const auto src=ddpMotion(cutter::source(id));
             assert(ctx.r2==revenge::u16(src,2));
             ctx.r4=int32_t(0x80330000);ctx.r5=id;
             func_80011BD8(rdram,&ctx);
-            assert(MEM_BU(4,0xffffffff80330000ull)==(side?64:112));
-            assert(MEM_BU(7,0xffffffff80330000ull)==(side?38:1));
+            const auto& role=cutter::role(id);
+            assert(MEM_BU(4,0xffffffff80330000ull)==role.ticks);
+            assert(MEM_BU(7,0xffffffff80330000ull)==role.exit);
+            assert(MEM_BU(10,0xffffffff80330000ull)==role.impact);
+            assert(MEM_BU(20,0xffffffff80330000ull)==role.recovery);
             ctx.r4=id;
             func_80011D30(rdram,&ctx);
-            assert(uint32_t(ctx.r2)==0x807d0000+side*16);
-            assert(MEM_BU(0,ctx.r2)==(side?40:8));
+            assert(uint32_t(ctx.r2)==0x80000000+cutter::eventAddress(id));
+            if (route.command==104) {
+                assert(MEM_BU(0,ctx.r2)==(side?30:8));
+                if (!side) assert(MEM_BU(2,ctx.r2)==25 && MEM_BU(4,ctx.r2)==83);
+            }
+            if (route.command==105) assert(MEM_BU(0,ctx.r2)==(side?41:48));
+            if (route.command==70) assert(MEM_BU(0,ctx.r2)==(side?40:8));
+            for (unsigned i=0;i<14;i+=2) assert(MEM_BU(i,ctx.r2)<=role.ticks);
             // Pass every key through the real double-buffer reader. Neither
             // role may use another actor's queue or a guest cartridge offset.
             const unsigned actorSlot=(slot+side)%4;
             const gpr cache=0xffffffff80069f20ull+actorSlot*0xc0;
             for (unsigned j=0;j<2;++j) MEM_W(8+4*j,cache)=0x80300000+actorSlot*256+j*128;
             for (unsigned i=0;i<(src.size()-4)/98;++i) {
+                ++keys;
                 ctx.r4=actorSlot;ctx.r5=id;
                 MEM_B(2,cache)=i%2;MEM_H(6,cache)=i*2;
                 assert(nm_motion_frame(rdram,&ctx,!i));
@@ -68,5 +90,6 @@ int main(int argc,char** argv) {
             }
         }
     }
-    std::cout<<"Native dispatch, both roles, 90 pose keys and stock isolation passed\n";
+    std::cout<<std::size(cutter::routes)<<" command paths, "<<delivered
+             <<" resolved tracks, "<<keys<<" key reads and stock isolation passed\n";
 }

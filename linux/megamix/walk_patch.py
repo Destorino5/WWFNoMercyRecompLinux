@@ -9,7 +9,7 @@ HOOKS = {
         "80011A78": "if (nm_motion_header(ctx, 1)) return;",
         "80011AC0": "if (nm_motion_header(ctx, 2)) return;",
         "80011AE8": "if (nm_motion_status(rdram, ctx)) return;",
-        # The two donor animations have no stock action/sound records. A
+        # Private donor motions have no stock action/sound records. A
         # missing record is handled explicitly by the caller at 800138B8.
         "80011BD8": "if (nm_motion_private(ctx->r5)) { nm_motion_descriptor(rdram,ctx); return; }",
     },
@@ -21,6 +21,7 @@ HOOKS = {
         "80012A8C": "if (nm_motion_frame(rdram, ctx, 1)) return;",
         "80012B24": "if (nm_motion_frame(rdram, ctx, 0)) return;",
     },
+    10: {},
     37: {
         "800DA568": "nm_walk_draw(rdram);",
         "800DA710": "nm_walk_stop(rdram, ctx);",
@@ -55,6 +56,13 @@ def apply(directory):
                 raise ValueError(f"{path}: unexpected joint solver call")
             if before not in src:
                 src = src.replace(call, before)
+        if unit == 10:
+            call = "    func_80021B10(rdram, ctx);\n"
+            after = call + "    nm_walk_rope_built(rdram, (unsigned)ctx->r18-1u);\n"
+            if src.count(call)!=1:
+                raise ValueError("Unexpected native rope rebuild")
+            if after not in src:
+                src=src.replace(call,after)
         if unit == 37:
             # Camera solved, before 800DA5A4 visits the title nodes.
             call = "    func_800E2388(rdram, ctx);\n"

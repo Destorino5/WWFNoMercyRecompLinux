@@ -18,12 +18,13 @@ struct Playback {
     int blast = -1;
     int lastSound = -1;
     bool flat = false;
+    unsigned venue = 0, groups = 0;
 
     float elapsed(int start) const {
         return start < 0 ? -1.f : float(tick - start) / 30.f;
     }
     void publish() const {
-        setCue(effect, true, elapsed(first), phase == 7, elapsed(blast), flat);
+        setCue(effect, true, elapsed(first), phase == 7, elapsed(blast), flat, venue, groups);
     }
 } playback;
 
@@ -41,7 +42,7 @@ struct HouseLights {
 
 constexpr unsigned postDrop = 228; // hand drop in the 0x43e4 ring pose
 constexpr unsigned fireSound = 0x40d;
-constexpr unsigned jetSound = 0x411;
+
 
 void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
     if (playback.lastSound == playback.tick) return;
@@ -65,12 +66,30 @@ void clear() {
 }
 
 void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
-            unsigned phase, unsigned tick, bool flat, int poseFrame) {
+            unsigned phase, unsigned tick, bool flat, int poseFrame, unsigned venue) {
+    // The native 4B theme and 4C reel bytes resolve to a pattern before
+    // state 3. Follow that decision for every actor, including created
+    // wrestlers. Keep walkout choreography separate from stage effects.
+    uint32_t profile;
+    std::memcpy(&profile,ram+0x133c2c,sizeof(profile));
+    const auto preset=stagePreset(profile);
+    const bool stock=stockOnly();
+    if (!stock && phase==5 && playback.effect==kTazz && playback.blast>=0)
+        playback={kHaze,5};
+    if (!stock && phase==5 && playback.effect==kHaze && tick<120) {
+        setCue(kHaze,true,tick/30.f,false,-1,flat,venue);
+        return;
+    }
+    if (!stock && phase==4 && playback.effect==kTazz && playback.blast>=0) {
+        playback.phase=4;
+        setCue(0,false,0);
+        return;
+    }
+    if (phase==3 && effect!=kDiamond && (preset || effect!=kWater)) effect=preset;
     layers::entrance.store(phase >= 3 && phase <= 7, std::memory_order_relaxed);
     if (effect == kKane && !pyro::stockOnly() && phase >= 3 && phase <= 7) {
         if (phase == 3 && !tick) lights = {};
-        uint32_t profile;
-        std::memcpy(&profile, ram + 0x133c2c, sizeof(profile));
+
         lights.active = lights.ignited || (phase == 3 && (profile & 0x70) == 0x10);
         if (phase == 7) {
             // Match hotColumn in pyro_emitters.hlsli. Return to the
@@ -93,7 +112,7 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
         } else setCue(kCanopy,true,tick/30.f);
         return;
     }
-    const bool stage = phase == 3 && (effect == kTazz || effect == kKane);
+    const bool stage = phase == 3 && effect && effect==preset;
     const bool posts = phase == 7 && effect == kKane;
     const bool diamond = phase == 5 && effect == kDiamond && poseFrame >= 0;
     if (pyro::stockOnly() || !(stage || posts || diamond)) {
@@ -103,6 +122,7 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
     }
     if (phase != playback.phase || effect != playback.effect || int(tick) < playback.tick)
         playback = {effect, phase};
+    playback.venue = venue;
     playback.flat = flat;
     playback.tick = int(tick);
     // NW2E 1D11: both hands cross the torso between samples 72 and
@@ -128,19 +148,14 @@ extern "C" void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx) {
     std::memcpy(&profile, ram + 0x133c2c, sizeof(profile));
     const unsigned pattern = profile & 0x70;
     const unsigned group = unsigned(ctx->r4);
-    if (playback.effect == kTazz && pattern == 0x20) {
-        if (group == 0) {
-            // Type 7 has no sound in the original. Use the existing jet
-            // ignition once per four-emitter volley, never per particle.
-            if (playback.first < 0) playback.first = playback.tick;
-            play(ram, ctx, jetSound);
-        } else if (group == 1) {
-            playback.blast = playback.tick;
-        }
-    } else if (playback.effect == kKane && pattern == 0x10 && group == 0) {
-        lights.active = lights.ignited = true;
-        playback.first = playback.tick;
-    }
+    if (!pattern || stagePreset(pattern)!=playback.effect || group>2) return;
+    if (playback.effect==kTazz) {
+        if (group==1) playback.blast=playback.tick;
+        else if (group!=0) return;
+    } else if (group && playback.effect!=kDudleys) return;
+    if (group==0 && playback.first<0) playback.first=playback.tick;
+    playback.groups|=1u<<group;
+    if (playback.effect==kKane) lights.active=lights.ignited=true;
     playback.publish();
 }
 
@@ -171,6 +186,10 @@ extern "C" void nm_cue_house_lights(uint8_t* ram) {
 extern "C" int nm_cue_replaces_sprite(unsigned type) {
     if (playback.phase != 3) return 0;
     if (playback.effect == kKane) return type == 3 && playback.first >= 0;
+    if (playback.first>=0) {
+        if (playback.effect==kDudleys || playback.effect==kJericho) return type==4 || type==11;
+        if (playback.effect==kOriginal2 || playback.effect==kOriginal7) return type==4;
+    }
     if (playback.effect == kTazz)
         return (type == 7 && playback.first >= 0) || (type == 11 && playback.blast >= 0);
     return 0;

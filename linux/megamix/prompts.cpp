@@ -168,3 +168,35 @@ extern "C" void nm_prompt_sprite(uint8_t* r,unsigned file,uint32_t texture,unsig
         pos+=6;
     }
 }
+
+// The arena chooser is a single cached 128x32 CI4 label. Refresh just its
+// two end caps on submission, even if the cache survived a pad change.
+extern "C" void nm_prompt_arena(uint8_t* ram, uint32_t texture) {
+    using namespace megamix::prompts;
+    if (texture < 0x80000400 || texture > 0x80800000-2096 || (texture&3)) return;
+    const unsigned base=texture-0x80000000;
+    auto byte=[&](unsigned offset)->uint8_t& { return ram[(base+offset)^3]; };
+    if (byte(0)!='T' || byte(1)!='E' || byte(2)!='X' || byte(5)!=128 ||
+        byte(7)!=32 || byte(8)!=4 || byte(11)!=16) return;
+    for (unsigned side=0;side<2;++side) {
+        const auto key=current(8+side);
+        const auto tile=raster(key);
+        // The label has a greyscale palette with yellow at 2. Preserve
+        // it for the original C buttons and use light keys for gamepads.
+        for (int y=0;y<24;++y) for (int x=0;x<32;++x) {
+            unsigned color=0;
+            if (key.label.empty()) {
+                int dx=side ? 15-x : x-16, dy=y-11;
+                if (dx*dx+dy*dy<=121)
+                    color=dx>=-5 && dx<=4 && std::abs(dy)<=(dx+6)*2/3 ? 1 : 2;
+            } else {
+                const int u=x*20/32, v=y*14/24;
+                color=(tile[v*12+u/2]>>((u&1)?0:4))&15;
+                if (color>1) color=15;
+            }
+            unsigned at=48+(4+y)*64+(6+84*side+x)/2;
+            unsigned shift=(x&1)?0:4;
+            byte(at)=uint8_t((byte(at)&~(15u<<shift))|(color<<shift));
+        }
+    }
+}

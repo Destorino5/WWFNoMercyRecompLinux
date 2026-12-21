@@ -3,6 +3,7 @@
 #include "megamix/registry.h"
 #include "megamix/revenge.h"
 #include "megamix/cutter.h"
+#include "megamix/pyro.h"
 #include "megamix/revenge_files.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/revenge_music.h"
@@ -128,6 +129,31 @@ bool permitted(Bytes rom, unsigned command, unsigned masterIndex) {
     return false;
 }
 
+// Verify the player-facing checklist against all four factory outfits.
+// Jericho's reel overrides the music category in the entrance overlay.
+void checkPresets(Bytes rom) {
+    using namespace pyro;
+    auto music=[&](unsigned n){ return stagePreset(u32(rom,0x72a7c+n*12+8)); };
+    unsigned themes=0;
+    for (unsigned n=0;n<58;++n) themes+=music(n)!=0;
+    check(themes==6 && music(1)==kKane && music(33)==kTazz &&
+          music(24)==kDudleys && music(52)==kOriginal2 &&
+          music(53)==kDudleys && music(57)==kOriginal7, "Creator music assignments");
+    unsigned assigned=0;
+    for (unsigned n=1;n<=83;++n) for (unsigned type=0;type<4;++type) {
+        unsigned at=u32(rom,0x47d24+16*n+4*type)-0x80000000u+0xc00;
+        check(at<0x47d24 && u16(rom,at+2)==n && rom[at+4]<58,"Factory profile");
+        auto effect=rom[at+5]==22 ? kJericho : music(rom[at+4]);
+        auto id=u16(rom,at);
+        unsigned expected=id==4 ? kKane : id==0x301 ? kJericho : id==0x303 ? kTazz :
+            id==0x503 || id==0x504 ? kDudleys : id==0x606 ? kOriginal7 :
+            id==0x903 && type==1 ? kOriginal2 : id==0x903 && type==2 ? kDudleys : 0;
+        check(effect==expected,"Unexpected outfit preset");
+        assigned+=effect!=0;
+    }
+    check(assigned==26,"Incomplete entrance checklist");
+}
+
 void moves(Bytes rom, Data& ram) {
     const auto anim = nativeFile(rom, 0x1f0);
     const auto damage = nativeFile(rom, 0x1f1);
@@ -163,6 +189,26 @@ void moves(Bytes rom, Data& ram) {
         check(src.size() >= 102 && nm.size() >= 102 &&
               std::equal(src.begin()+4, src.end(), nm.begin()+4, nm.end()),
               "Press cutter continuation mismatch");
+    }
+    for (auto command:{128,129}) {
+        const unsigned corner=nm_ddp_move(ram.data(),0,command,0);
+        check(corner==0x104a,"Corner special category");
+        for (unsigned side=0;side<2;++side) {
+            const auto donor=ddpMotion(0x195b+side);
+            const auto host=nativeFile(rom,0x3322+u16(anim,2*corner)+side);
+            check(donor.size()>=102 && donor.size()==host.size() &&
+                  std::equal(donor.begin()+4,donor.end(),host.begin()+4),"Corner Cutter mismatch");
+        }
+    }
+    for (auto route:cutter::routes) {
+        check(0x3322+u16(anim,2*route.master)==route.native,"Unexpected native chain");
+        const auto privateId=nm_finisher_action(0,route.command,route.master);
+        check(privateId==cutter::action+2*route.pair,"Unreachable motion pair");
+        check(nm_finisher_action(0x448,route.command,route.master)==route.master,"Owner leak");
+    }
+    for (auto binding:ddpBindings) if (binding.equivalent) {
+        auto id=nm_finisher_action(0,binding.command,binding.masterIndex);
+        check(cutter::track(id) && cutter::source(id)==binding.sourceFile,"Variant lacks donor motion");
     }
     // The template's named special, punches, running attacks and taunts
     // must all be bound, even if a user only exercises a subset in play.
@@ -380,6 +426,7 @@ int main(int argc, char** argv) try {
     checkThemes(donor);
     check(u32(nm, 0x3b) == 0x4e573445 && nm[0x3f] == 1, "Expected No Mercy USA Rev 1");
     checkReels(nm);
+    checkPresets(nm);
     const auto wcw = reels::emblem(donor, reels::Brand::Wcw);
     const auto nwo = reels::emblem(donor, reels::Brand::Nwo);
     const auto wolfpac = reels::emblem(donor, reels::Brand::Wolfpac);

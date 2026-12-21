@@ -9,8 +9,8 @@ CARDS = {
     45: ("80106AB0", """    extern void nm_megamix_intro(uint8_t*);
     nm_megamix_intro(rdram);
     func_80106AB0(rdram, ctx);"""),
-    50: ("80111158", """    extern int nm_megamix_card(uint8_t*);
-    if (nm_megamix_card(rdram)) {
+    50: ("80111158", """    extern int nm_megamix_card(uint8_t*, const recomp_context*);
+    if (nm_megamix_card(rdram, ctx)) {
         func_80135EE8(rdram, ctx);
         MEM_B(S32(0x800BD5A0), 0) = 0;
         MEM_B(S32(0x800A10F1), 0) = 0;

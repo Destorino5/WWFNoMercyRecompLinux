@@ -70,7 +70,11 @@ The Rev 1 event index is 0 for RAW and 2 for SmackDown. These are the two sloped
 After sliding in, The Rock approaches the corner from inside the ring.
 Use the ankle offsets of 43CF, the full climb, salute and descent,
 with the rope planes at x=−230 and z=230. The two boots meet the
-middle ropes around y=175. Delay forward travel while the second boot rises. Rebuild the two corner rope meshes from their native positions and move the free stations with the climb. Keep both post anchors fixed. Restore the meshes on a skip as well as at the end of the descent. The camera stays to one side of the post.
+middle ropes around y=175. Test 6 measures the soles against the rope
+surface using transformed boot vertices. The settled root is at x=−161,
+y=95, z=178. The right strand unloads as his shoulder rises. Reapply the
+contact after the last native mesh rebuild at 8002309C. Delay forward
+travel while the second boot rises. Rebuild the two corner rope meshes from their native positions and move the free stations with the climb. Keep both post anchors fixed. Restore the meshes on a skip as well as at the end of the descent. The camera stays to one side of the post.
 
 Triple H and Stephanie walk down the centre of the aisle with a small
 lateral separation. The camera stays on the centreline until the

@@ -40,7 +40,17 @@ int main() {
     write<uint16_t>(0xa9582,2);
     assert(nm_roster_pages(r)==12 && !nm_roster_index(firstId));
     assert(nm_roster_random(r,65)==0);
+    pyroGuests(true);
+    for (unsigned id:{0xe02u,0xe03u,0xe07u}) {
+        unsigned index=nm_roster_index(id);
+        assert(index>=firstIndex+reserved && nm_roster_id(index)==id);
+        assert(nm_roster_record(r,index,0)>=0x807c0000);
+        assert(nm_roster_record(r,index,1)+216<=0x807d0000);
+        assert(!nm_roster_position(id));
+    }
+    assert(!nm_roster_index(0xa01) && !nm_roster_index(0xe04));
     begin();
+    assert(!nm_roster_index(0xe02));
     assert(nm_roster_pages(r)==12); // profile tables have not been loaded
     write<uint32_t>(0x47e90,0x80100000);
     write<uint32_t>(0x47e94,0x80200000);

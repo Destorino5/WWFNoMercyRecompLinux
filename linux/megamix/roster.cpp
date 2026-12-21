@@ -20,7 +20,9 @@ constexpr unsigned pageList=bank+0x700;
 static_assert(rowSize*pageCount <= pageList-bank && stride >= commands+commandBytes);
 static_assert(stockPages+pageCount<=32 && pageList+2*(stockPages+pageCount)<=profiles);
 static_assert(profiles+stride*count <= bank+0x10000);
-bool enabled = false, ready = false;
+bool enabled = false, ready = false, guests = false;
+constexpr unsigned guestIndex=firstIndex+reserved;
+static_assert(profiles+stride*(reserved+8) <= bank+0x10000);
 std::array<unsigned,4> previews{};
 
 template<class T> T read(const uint8_t* ram, unsigned off) {
@@ -81,7 +83,8 @@ std::string displayName(unsigned id, bool abbreviated) {
     s += char('0' + number%10);
     return s;
 }
-void begin() { enabled=true; ready=false; previews={}; }
+void pyroGuests(bool show) { guests=show; }
+void begin() { guests=false; enabled=true; ready=false; previews={}; }
 void update(uint8_t* ram) {
     const unsigned sc=read<uint16_t>(ram,0x457a4);
     previews={};
@@ -147,17 +150,21 @@ extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
     return cell < read<uint16_t>(r,row+36) ? 0x80000000u+row+cell*4 : 0x800459a0;
 }
 extern "C" uint32_t nm_roster_index(uint32_t id) {
+    if (guests && pyroGuest(id)) return guestIndex+(id&15);
     return enabled && imported(id) ? firstIndex+(count==1 ? 0 : id-firstId) : 0;
 }
 extern "C" uint32_t nm_roster_id(uint32_t index) {
+    if (guests && index-guestIndex<8 && pyroGuest(0xe00+index-guestIndex)) return 0xe00+index-guestIndex;
     return enabled && index-firstIndex<reserved ? firstId+(count==1 ? 0 : index-firstIndex) : 0;
 }
 extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
+    if (guests && pyroGuest(nm_roster_id(index)))
+        return 0x80000000u+profiles+(index-firstIndex)*stride+(moves?commands:0);
     if (!nm_roster_id(index) || !prepare(r)) return 0;
     return 0x80000000u + profiles + (nm_roster_id(index)-firstId)*stride + (moves?commands:0);
 }
 extern "C" uint32_t nm_roster_position(uint32_t id) {
-    if (!nm_roster_index(id)) return 0;
+    if (pyroGuest(id) || !nm_roster_index(id)) return 0;
     const auto i=nm_roster_index(id)-firstIndex;
     return ((stockPages+i/pageSize)<<8) | (i%pageSize);
 }

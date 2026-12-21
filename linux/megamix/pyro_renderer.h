@@ -35,7 +35,7 @@ inline bool isSource(const Projection &proj) {
     if (id == megamix::pyro::kCanopy) return false;
     // The seated crowd and the arena fascia can cover the upward
     // mist. Use the canvas pass for the apron just like the ring jets.
-    if (id == megamix::pyro::kDiamond ||
+    if (id == megamix::pyro::kDiamond || id == megamix::pyro::kHaze ||
         (id == megamix::pyro::kWater && !megamix::pyro::frame.draw.ring)) return proj.gameCallCount != 0;
     if (!megamix::pyro::frame.draw.ring) return proj.gameCallCount >= 64;
     return megamix::pyro::canvasPass(proj.gameCallCount, [&](unsigned i) {
@@ -52,7 +52,10 @@ inline void prepare(const hlslpp::float4x4 &view, const hlslpp::float4x4 &projec
     scene.cb.viewProjection = hlslpp::mul(view, projection);
     scene.cb.rightTime = hlslpp::float4(view[0][0], view[1][0], view[2][0], cue.seconds);
     scene.cb.upRig = hlslpp::float4(view[0][1], view[1][1], view[2][1], float(cue.shaderRig()));
-    scene.cb.blast = hlslpp::float4(cue.explosionSeconds, 0.f, 0.f, 0.f);
+    // The smoke integrator needs the real eye, including camera cuts
+    // and RT64's interpolated subframes.
+    const auto eye=hlslpp::inverse(view);
+    scene.cb.blast = hlslpp::float4(cue.explosionSeconds, eye[3][0],eye[3][1],eye[3][2]);
 }
 
 // Pipelines must outlive queued GPU work. A renderer may switch between MSAA
@@ -115,13 +118,16 @@ inline void draw(const void *renderer, RenderWorker *worker, RenderTarget *color
     cmd->setViewports(scene.viewport);
     cmd->setScissors(RenderRect(0, 0, int32_t(color->width), int32_t(color->height)));
     cmd->setVertexBuffers(0, nullptr, 0, nullptr);
-    // Four nozzles, 80 instances each. Tazz's last volley also has a
-    // separate central blast with 24 billows and 88 radial sparks.
-    // DDP uses just the three independent charges and no fountain pool.
     const auto &effect = megamix::pyro::frame.draw;
-    const unsigned count = effect.id == megamix::pyro::kWater ? 640 :
-                           effect.id == megamix::pyro::kDiamond ? 3*112 :
-                           effect.explosionSeconds >= 0 ? 432 : 320;
+    using namespace megamix::pyro;
+    unsigned count=320;
+    if (effect.id==kWater) count=640;
+    else if (effect.id==kDiamond) count=3*112;
+    else if (effect.id==kHaze) count=1;
+    else if (effect.id==kTazz || effect.id==kTazzExplosion) count=effect.explosionSeconds>=0 ? 113 : 1;
+    else if (effect.id==kDudleys || effect.id==kJericho || effect.id==kOriginal2 || effect.id==kOriginal7)
+        count=12*112;
+    else if (effect.id==kKane && !effect.ring && effect.venue==6) count=8*80;
     cmd->drawInstanced(6, count, 0, 0);
 }
 } // namespace RT64::PyroRenderer

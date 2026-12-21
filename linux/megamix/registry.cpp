@@ -168,6 +168,8 @@ bool parse(std::string_view arg, Card& out) {
     if (arg=="nitro") { out=nitro; return true; }
     auto fighter=[](std::string_view v) -> std::optional<Wrestler> {
         if (v=="rock") return Wrestler::Rock;
+        if (v=="original2" || v=="original3" || v=="original7")
+            return static_cast<Wrestler>(0xe00+v.back()-'0');
         if (v=="ddp") return Wrestler::Ddp;
         if (v=="kane") return Wrestler::Kane;
         if (v=="tazz") return Wrestler::Tazz;
@@ -284,7 +286,10 @@ extern "C" void nm_megamix_intro(uint8_t* ram) {
 // Use Exhibition's own match setup on the game thread. Only temporary
 // contestant records live in the guest. No new ID is narrowed to a CAW or
 // used as an index into the ROM's wrestler or arena tables.
-extern "C" int nm_megamix_card(uint8_t* ram) {
+extern "C" void func_8000B60C(uint8_t*,recomp_context*);
+extern "C" uint32_t nm_roster_index(uint32_t);
+extern "C" uint32_t nm_roster_record(uint8_t*,uint32_t,int);
+extern "C" int nm_megamix_card(uint8_t* ram,const recomp_context* ctx) {
     using namespace megamix;
     const unsigned screen=get<uint16_t>(ram,0x457a4);
     if (screen==0x19 || screen==0x2a) initSurvivorScreen(recomp::get_rom());
@@ -300,6 +305,7 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
         // Keep the card for a direct rematch. Disarm it on return to setup.
         if (active && get<uint16_t>(ram,0x457a4)<=7) {
             finishEntrance();
+            roster::pyroGuests(false);
             active=false;
         }
         return 0;
@@ -307,6 +313,44 @@ extern "C" int nm_megamix_card(uint8_t* ram) {
     if (get<uint16_t>(ram,0x457a4)!=0 || get<int32_t>(ram,0x457a0)!=0) return 0;
     matchRam=ram;
     active=launched=true;
+    if (roster::pyroGuest(unsigned(selected.first)) || roster::pyroGuest(unsigned(selected.second))) {
+        // The resident factory decoder drops its temporary clothing bank
+        // after startup. Read the blank CAW directly from the local image.
+        const auto rom=recomp::get_rom();
+        const auto kit=reels::localFile(rom,1);
+        const auto moves=reels::localFile(rom,0x28c);
+        const auto stats=reels::localFile(rom,0x28b);
+        if (kit.size()<257*38 || moves.size()!=184 || stats.size()!=32) {
+            std::fprintf(stderr,"[megamix] Could not load the default CAW\n");
+            active=privateExhibition=false;
+            return 0;
+        }
+        roster::pyroGuests(true);
+        for (unsigned id : {unsigned(selected.first),unsigned(selected.second)}) {
+            if (!roster::pyroGuest(id)) continue;
+            const auto index=nm_roster_index(id);
+            const auto profile=nm_roster_record(ram,index,0);
+            const unsigned p=profile-0x80000000;
+            const auto commands=nm_roster_record(ram,index,1)-0x80000000;
+            // Use spare space in this temporary record for the packed kit.
+            // The user's CAW banks are never a source or destination.
+            for (unsigned i=0;i<38;++i) put<uint8_t>(ram,p+300+i,kit[256*38+i]);
+            for (unsigned i=0;i<184;++i) put<uint8_t>(ram,commands+i,moves[i]);
+            for (unsigned i=0;i<32;++i) put<uint8_t>(ram,commands+184+i,stats[i]);
+            auto args=*ctx;
+            args.r4=int32_t(profile); args.r5=int32_t(profile+300);
+            func_8000B60C(ram,&args);
+            put<uint16_t>(ram,p+0x48,140);
+            put<uint8_t>(ram,p+0x4a,15);
+            put<uint8_t>(ram,p+0x4c,0);
+            const auto label="ORIGINAL "+std::to_string(id&15);
+            name(ram,p,label,21);
+            name(ram,p+21,"PYRO "+std::to_string(id&15),11);
+            put<uint8_t>(ram,p+0x4b,0x32+(id&15));
+            std::fprintf(stderr,"[megamix] Temporary CAW %s, theme %02x\n",
+                         label.c_str(),get<uint8_t>(ram,p+0x4b));
+        }
+    }
     if (isNitro()) initNitroLocal(recomp::get_rom());
     put<uint32_t>(ram,0xa957c,1);   // singles
     put<uint16_t>(ram,0x457a4,0x2a); // launch match
@@ -406,7 +450,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
                             who==Wrestler::Ddp ? pyro::kDiamond :
                             id==0x101 ? pyro::kWater : 0;
     cue::update(ram,ctx,effect,phase,tick,flatAisle(venue,isNitro()),
-                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram));
+                effect==pyro::kWater ? nm_walk_water_frame(ram) : nm_walk_diamond_frame(ram),venue);
 }
 
 // Only 8011E128, the run-in floor probe, uses this predicate. Keep the

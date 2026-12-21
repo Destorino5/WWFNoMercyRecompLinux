@@ -4,8 +4,8 @@
 namespace megamix::revenge {
 // A binding is for one editable command in the live match. Several commands
 // may use a single source motion. An exact binding preserves the leading
-// attacker's raw 98-byte pose stream. No Mercy still drives timing, damage,
-// reactions, counters, reversals, pins and submissions for that command.
+// attacker's raw 98-byte pose stream. No Mercy supplies combat rules, counters, pins
+// and submissions. See cutter.h for commands with private motion pairs.
 struct Binding {
     uint16_t command, sourceIndex, sourceFile, masterIndex, nativeFile;
     bool equivalent;
@@ -15,7 +15,9 @@ inline constexpr Binding ddpBindings[]{
     {  1,   0, 0x122e, 0x00fa, 0x3377, false}, // Overhand Punch
     {  2,   2, 0x1242, 0x00a0, 0x338d, true }, // Head Butt 02
     {  3,   4, 0x1250, 0x010e, 0x339f, false}, // Scoop Slam
+    {  4,   4, 0x1250, 0x010e, 0x339f, false}, // Scoop slam
     {  5,   6, 0x14d4, 0x40a6, 0x368d, false}, // Shoulder Thrusts
+    { 10,  16, 0x1350, 0x3fe8, 0x3483, true }, // Front grapple and reversal
     { 15,  26, 0x1366, 0x401a, 0x34c5, false}, // Jawbreaker
     { 20,  46, 0x1276, 0x40b0, 0x33bd, false}, // Snap Suplex
     { 25,  36, 0x14b4, 0x0168, 0x364b, false}, // Belly to Back Suplex
@@ -28,6 +30,7 @@ inline constexpr Binding ddpBindings[]{
     { 60,  66, 0x14a6, 0x0208, 0x363b, false}, // DDT 02
     { 70, 116, 0x156e, 0x0884, 0x37d6, true }, // 3/4 Turn Neckbreaker
     { 72, 116, 0x156e, 0x0884, 0x37d6, true }, // 3/4 Turn Neckbreaker
+    { 73, 122, 0x157e, 0x09f6, 0x382c, true }, // Rear weak grapple
     { 74, 126, 0x167a, 0x0a28, 0x384e, false}, // School Boy
     { 75, 124, 0x1648, 0x09ba, 0x383a, true }, // Abdominal Stretch
     { 76, 126, 0x167a, 0x0a28, 0x384e, false}, // School Boy
@@ -47,12 +50,19 @@ inline constexpr Binding ddpBindings[]{
     // Revenge continuation files 1763/1764 (No Mercy 3A83/3A84).
     { 94, 168, 0x1765, 0x0da2, 0x3a85, false}, // Press 3/4 Neck Breaker
     {104, 171, 0x1c19, 0x0e06, 0x412c, true }, // Running Neck Breaker
+    {105, 173, 0x1c25, 0x0e60, 0x417c, true }, // Running rear grapple
     {108, 175, 0x190d, 0x0eec, 0x3cd4, false}, // Shoulder Thrusts
     {113, 185, 0x1903, 0x0ece, 0x3cca, false}, // Knee Strikes
     {118, 195, 0x1935, 0x0f8c, 0x3cf0, true }, // Superplex
     {123, 205, 0x194b, 0x0f28, 0x3d0a, true }, // Double Underhook Suplex
     {128, 215, 0x195b, 0x104a, 0x3d2a, false}, // 3/4 Turn Neck Breaker
     {129, 215, 0x195b, 0x104a, 0x3d2a, false}, // 3/4 Turn Neck Breaker
+    {130, 217, 0x1965, 0x1054, 0x3d5a, true }, // Rear turnbuckle neckbreaker
+    {132, 221, 0x1965, 0x1054, 0x3d5a, true }, // Rear turnbuckle neckbreaker
+    {134, 225, 0x1965, 0x105e, 0x3d52, true }, // Rear turnbuckle neckbreaker
+    {136, 229, 0x1965, 0x105e, 0x3d52, true }, // Rear turnbuckle neckbreaker
+    {138, 225, 0x1965, 0x105e, 0x3d52, true }, // Rear turnbuckle neckbreaker
+    {139, 229, 0x1965, 0x105e, 0x3d52, true }, // Rear turnbuckle neckbreaker
     {141, 235, 0x1979, 0x1086, 0x3d6a, false}, // Rack Em Up
     {142, 237, 0x197d, 0x109a, 0x3d6c, false}, // Super Back Drop
     {145, 243, 0x1c5c, 0x10b8, 0x41bb, false}, // Club to Chest
@@ -67,13 +77,19 @@ inline constexpr Binding ddpBindings[]{
     {163, 271, 0x1c90, 0x11e4, 0x41f2, false}, // Double Suplex
     {164, 274, 0x1c96, 0x120c, 0x4204, false}, // Double Atomic Drop
     {165, 277, 0x1c9f, 0x1234, 0x420a, false}, // Double Powerbomb
+    {172, 297, 0x110e, 0x12b6, 0x3325, false}, // Elbow strike
     {173, 297, 0x110e, 0x12b6, 0x3325, false}, // Elbow Strike
     {174, 298, 0x1124, 0x132e, 0x333c, false}, // Front Kick 01
     {175, 299, 0x1127, 0x1356, 0x3340, false}, // Front Kick 05
+    {176, 299, 0x1127, 0x1356, 0x3340, false}, // Front kick
     {177, 301, 0x1124, 0x132e, 0x333c, false}, // Front Kick 01
+    {178, 299, 0x1127, 0x1356, 0x3340, false}, // Front kick
+    {179, 299, 0x1127, 0x1356, 0x3340, false}, // Front kick
+    {180, 302, 0x1881, 0x14d2, 0x3bf2, true }, // Strike counter
     {182, 304, 0x18ab, 0x15d6, 0x3c5e, false}, // counter
     {183, 306, 0x188f, 0x1536, 0x3c36, false}, // Elbow Crush Counter
     {184, 308, 0x1897, 0x1554, 0x3c3e, false}, // Manhattan Drop Counter
+    {185, 308, 0x1897, 0x1554, 0x3c3e, false}, // Manhattan drop counter
     {186, 310, 0x17b2, 0x19dc, 0x3ab6, false}, // Standing Clothesline 01
     {188, 313, 0x17ba, 0x1838, 0x3ac4, false}, // Punch 01
     {190, 335, 0x17b8, 0x19aa, 0x3ac1, false}, // Spinning Clothesline
@@ -83,6 +99,7 @@ inline constexpr Binding ddpBindings[]{
     {198, 316, 0x181f, 0x1c5c, 0x3b98, false}, // Shoulder Block
     {200, 319, 0x1805, 0x1b58, 0x3b7a, false}, // Elbow Attack 01
     {202, 322, 0x1822, 0x1aae, 0x3ba1, false}, // Back Elbow Smash 01
+    {204, 316, 0x181f, 0x1c5c, 0x3b98, false}, // Shoulder block
     {205, 335, 0x17b8, 0x19aa, 0x3ac1, false}, // Spinning Clothesline
     {207, 336, 0x184c, 0x1e32, 0x3bed, false}, // Boot to Face
     {208, 337, 0x1836, 0x1e5a, 0x3bd8, true }, // Roll
@@ -125,6 +142,7 @@ inline constexpr Binding ddpBindings[]{
     {271, 422, 0x1c4f, 0x31ec, 0x41b4, false}, // Dropping Elbow
     {279, 433, 0x1cc7, 0x328c, 0x422c, false}, // Doomsday Device
     {280, 434, 0x1cc7, 0x328c, 0x422c, false}, // Doomsday Device
+    {287,  86, 0x137e, 0x407e, 0x33dd, false}, // Piledriver
 };
 
 static_assert([] {

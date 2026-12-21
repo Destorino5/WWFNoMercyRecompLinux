@@ -28,6 +28,10 @@ constexpr unsigned participant(Wrestler w) {
 std::string displayName(unsigned id, bool abbreviated);
 void loadPortrait();
 void begin();
+// Temporary exhibition participants use the factory CAW profile and
+// command readers. They have no save slot, select page or random entry.
+constexpr bool pyroGuest(unsigned id) { return id==0xe02 || id==0xe03 || id==0xe07; }
+void pyroGuests(bool enabled);
 void update(uint8_t* ram);
 bool preview(unsigned actor);
 struct Actor {

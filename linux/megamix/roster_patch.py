@@ -11,6 +11,7 @@ extern int nm_venue_turn(uint8_t*, unsigned, unsigned);
 extern int nm_venue_moved(unsigned);
 extern unsigned nm_venue_label(uint8_t*, unsigned);
 extern unsigned nm_venue_confirm(const uint8_t*, unsigned);
+extern void nm_prompt_arena(uint8_t*, uint32_t);
 extern unsigned nm_venue_decoration(uint8_t*, unsigned, unsigned*);
 extern int nm_event_extra(unsigned);
 extern unsigned nm_event_venue(unsigned);
@@ -189,6 +190,7 @@ def patch(directory):
         ctx->r4 = ADD32(ctx->r29, 0x30);
         ctx->r5 = id;
         func_800E06D8(rdram, ctx);
+        if (decoration==0) nm_prompt_arena(rdram, (uint32_t)ctx->r2);
         ctx->r4 = ADD32(ctx->r29, 0x30);
         ctx->r5 = S32(rect);
         ctx->r6 = ctx->r2;

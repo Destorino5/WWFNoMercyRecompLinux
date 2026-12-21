@@ -520,8 +520,7 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
             if (motion) load(0x110b + motion);
         }
         for (auto id : {0x1d11, 0x1d36, 0x1d98}) load(id);
-        profile->cutter.load(rom,profile->moves,profile->motions.at(cutter::lead),
-                             profile->motions.at(cutter::fall));
+        profile->cutter.load(rom,profile->moves,profile->motions);
         for (const auto& b : ddpBindings) {
             const unsigned ft = 0x110b + u16(profile->moves, 2 * b.sourceIndex);
             if (ft != b.sourceFile || !profile->motions.contains(ft))
@@ -629,23 +628,33 @@ extern "C" void nm_ddp_draw_end(uint8_t* ram) {
 extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, unsigned original) {
     using namespace megamix;
     constexpr unsigned stride=0x448;
-    if (ddp && (command==70 || command==72) && original==cutter::category &&
-        tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride))
-        return cutter::action;
+    if (ddp && tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride)) {
+        for (auto route:cutter::routes)
+            if (command==route.command && original==route.master)
+                return cutter::action+2*route.pair;
+    }
     return original;
 }
 extern "C" uint32_t nm_finisher_track(unsigned action, unsigned side) {
     using namespace megamix;
-    if (action!=cutter::action) return 0;
-    if (ddp && side<=1) return action+side;
-    // Never let an extended action number address the stock master table.
+    if (cutter::index(action)>=cutter::count) return 0;
+    if (!ddp || (action&1)) return 0x2dde;
+    const auto start=cutter::move(action).contact;
+    // 80125D00 asks for the running wind-up. On contact 80129FE0
+    // chooses offset 1 (aligned) or 3 (opposite direction). Only the
+    // aligned pair is a Revenge move. Keep the original miss and turn.
+    if (start && (side==0 || side==3 || side==4)) {
+        for (auto route:cutter::routes)
+            if (route.pair==cutter::index(action)/2) return route.native+side;
+    }
+    if (side-start<2 && cutter::track(action+side-start)) return action+side-start;
     return 0x2dde;
 }
 extern "C" uint32_t nm_finisher_events(uint8_t* r,unsigned id) {
     using namespace megamix;
     if (!ddp || !cutter::track(id)) return 0;
     unsigned side=uint16_t(id)-cutter::action;
-    unsigned at=cutter::events+side*16;
+    unsigned at=cutter::eventAddress(id);
     const auto& data=ddp->cutter.effects[side];
     for (unsigned i=0;i<data.size();++i) r[(at+i)^3]=data[i];
     return 0x80000000u+at;

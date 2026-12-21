@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 namespace megamix::cue {
 void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
-            unsigned phase, unsigned tick, bool flat = false, int poseFrame = -1);
+            unsigned phase, unsigned tick, bool flat = false, int poseFrame = -1, unsigned venue = 0);
 void clear();
 }
 

@@ -6,7 +6,7 @@
 float3 pyroLight(float3 hitPos, float3 normal) {
     uint flags = (uint)gParams.glowPadding0;
     uint rig = flags & RigMask;
-    if (!rig) return 0;
+    if (!rig || rig==Haze) return 0;
     bool extended = (flags & Extended) != 0;
     float t = gParams.glowPadding1;
     // Follow the two entrance cameras in their own scene coordinates.
@@ -54,19 +54,39 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     }
     bool diamond = rig == DiamondStage;
     float blastAge = diamond ? t : gParams.glowPadding2;
-    bool jets = !diamond && t >= 0.0f && t < (rig == TazzStage ? 10.22f : 1.52f);
+    bool rack=battery(rig);
+    bool jets = !diamond && rig!=TazzStage && t>=0 && t<(rack?2.95f:1.52f);
     float flash = (diamond || rig == TazzStage) ? blastPower(blastAge, extended) : 0.0f;
     if (!jets && flash < 0.002f) return 0;
-    float3 sum = 0;
-    uint end = diamond ? 3u : (flash >= 0.002f ? 5u : 4u);
-    for (uint n = (jets || diamond) ? 0u : 4u; n < end; ++n) {
-        bool blast = diamond || n == 4u;
-        float power = blast ? flash : hotColumn(rig, t, n, extended);
+    // Limit the multi-charge rigs to the nearest lit pair per surface.
+    // Decorative particles never add shadow rays.
+    float3 sum=0;
+    uint end=rack ? 2u : diamond ? 3u : rig==TazzStage ? 5u : 4u;
+    uint2 closest=uint2(99,99);
+    if (rack) {
+        float2 best=1e8f;
+        for (uint i=0;i<12;i++) {
+            bool bomb;
+            float age=socketAge(flags,i,t,bomb);
+            if (age<=0 || age>=1.52f) continue;
+            float3 diff=anchor(flags,i)-hitPos;
+            float d=dot(diff,diff);
+            if (d<best.x) { best.y=best.x; closest.y=closest.x; best.x=d; closest.x=i; }
+            else if (d<best.y) { best.y=d; closest.y=i; }
+        }
+    }
+    for (uint idx = (jets || diamond) ? 0u : 4u; idx < end; ++idx) {
+        uint n=rack?closest[idx&1u]:idx;
+        if (n>=12) continue;
+        bool blast=diamond || rig==TazzStage;
+        float age=t;
+        if (rack) age=socketAge(flags,n,t,blast);
+        float power=blast ? (rack?blastPower(age,extended):flash) : hotColumn(rig,age,n,extended);
         if (power <= 0.002f) continue;
         float range = diamond ? 455.0f : blast ? 810.0f : (rig == KaneRing ? 565.0f : 525.0f);
-        float3 src = nozzle(flags, n);
+        float3 src = rack ? anchor(flags,n) : nozzle(flags, n);
         src.y += (rig == TazzStage ? 62.0f : 88.0f) + power * 56.0f;
-        if (blast) src = blastCenter(flags,n,blastAge);
+        if (blast && !rack) src = blastCenter(flags,n,blastAge);
         if (diamond) src.y *= 0.61f;
         float3 delta = src - hitPos;
         float dist2 = dot(delta, delta);
@@ -90,6 +110,7 @@ float3 pyroLight(float3 hitPos, float3 normal) {
         float atten = 1.0f - dist2 / (range * range);
         float3 color = rig == TazzStage ? float3(1.0f, 0.54f, 0.095f) : float3(1.0f, 0.157f, 0.027f);
         if (blast) color = lerp(float3(1.0f, 0.25f, 0.025f), float3(1.0f, 0.84f, 0.51f), flash);
+        if (rack) color=tint(rig)*0.68f;
         if (diamond) color = float3(0.48f,0.49f,0.50f);
         sum += color * ((blast ? 6.5f : 2.4f) * power * dot(normal, dir) * atten * atten);
     }

@@ -14,6 +14,7 @@ struct PyroCB {
 struct Fragment {
     float4 clip : SV_Position;
     float2 uv : TEXCOORD0;
+    float3 volume : TEXCOORD2;
     nointerpolation float4 params : TEXCOORD1;
 };
 
@@ -109,6 +110,88 @@ Fragment sprayVertex(uint v, uint instance, bool apron, Fragment o) {
     return o;
 }
 
+// One bounded, world-space cloud. Integrate transmittance through it, so a
+// blade of light, an approaching camera and a cut see the same density.
+float field3(float3 p) {
+    float3 g=floor(p), f=frac(p);
+    f=f*f*(3-2*f);
+    float k=dot(g,float3(1,59,113));
+    float4 cell=k+float4(0,1,59,60);
+    float4 a=frac(cell*.1031f), b=frac((cell+113)*.1031f);
+    a*=a+33.33f; b*=b+33.33f;
+    float4 v=lerp(frac(a*(a+a)),frac(b*(b+b)),f.z);
+    float2 rows=lerp(v.xz,v.yw,f.x);
+    return lerp(rows.x,rows.y,f.y);
+}
+
+float3 fogSource(uint flags) {
+    if ((flags&RigMask)==Haze) return float3(0,135,-110);
+    return anchor(flags,0)+float3(0,163,0);
+}
+
+float4 mist(Fragment i) {
+    uint flags=(uint)cb.upRig.w;
+    bool local=(flags&RigMask)==Haze;
+    float age=local ? cb.rightTime.w+1.12f : max(0,cb.blast.x);
+    float t=local ? age+10 : cb.rightTime.w;
+    float fill=smoothstep(0,7.6f,t);
+    float tail=local ? 1-smoothstep(0,3.9f,cb.rightTime.w):1;
+    float3 eye=cb.blast.yzw-fogSource(flags);
+    float3 ray=normalize(i.volume-eye);
+    float3 extent=local ? float3(472,211,260) : float3(610,315,325);
+    float3 d=ray/extent, q=eye/extent;
+    float a=dot(d,d), b=dot(d,q);
+    float disc=b*b-a*(dot(q,q)-1);
+    if (disc<=0 || tail<=0 || fill<=0) discard;
+    float near=max(0,(-b-sqrt(disc))/a), far=(-b+sqrt(disc))/a;
+    if (near>=far) discard;
+    float shock=1-exp(-5.8f*age);
+    float flash=exp(-3.9f*age)*smoothstep(0,.05f,age);
+    float3 color=0;
+    float trans=1;
+    const int steps=16;
+    float stepSize=(far-near)/steps;
+    [loop] for (int j=0;j<steps;++j) {
+        float3 p=eye+ray*(near+(j+.5f)*stepSize);
+        float floorH=p.y+(local?135:163);
+        if (floorH<=0) continue;
+        float3 uv=p/extent;
+        float edge=saturate((1-dot(uv,uv))*1.7f)*smoothstep(0,46,floorH);
+        // Twin low jets drift into one another. After ignition the
+        // pressure front sweeps the old bank out into a turbulent rim.
+        float3 delta=p+float3(0,85,0);
+        float r=length(delta);
+        float wave=r-409*shock;
+        float rim=shock*exp(-wave*wave*.00008f-1.17f*age);
+        float clear=shock*(1-smoothstep(-102,12,wave));
+        float3 flow=p-delta/max(r,1)*(125*clear+63*rim);
+        flow.y-=36*t;
+        flow.x+=23*sin(p.z*.017f+t*.82f);
+        float billow=field3(flow/139);
+        float curl=field3(flow.zxy/53+billow*1.8f+.24f*t);
+        float n=.58f*billow+.29f*curl+.13f*field3(flow.yzx/21+curl);
+        float dx=(abs(p.x)-185)/(85+166*fill);
+        float dy=(floorH-54-82*fill)/(68+155*fill);
+        float bg=exp(-dx*dx*.56f-dy*dy)*(.04f+.96f*smoothstep(.29f,.74f,n));
+        float bank=bg*(1-.97f*clear+rim)*fill;
+        bank*=smoothstep(.09f,.52f,n+.28f*(1-dot(uv,uv)));
+        // Separate, hotter plume rises out of the hole left by the shock.
+        float3 hot=delta-float3(0,121*age,0);
+        float plume=exp(-dot(hot,hot)/(2200+36000*shock))*smoothstep(.04f,.38f,age);
+        float ash=plume*(.12f+n)*exp(-.43f*age);
+        float tau=stepSize*edge*tail*(bank*.011f+ash*.014f);
+        float alpha=1-exp(-tau);
+        float3 warm=lerp(float3(.175,.106,.058),float3(.81,.56,.25),n);
+        float3 lit=lerp(warm,float3(.62,.56,.52),saturate(ash+shock*.4f));
+        lit*=.67f+.36f*saturate(floorH/243)+.31f*rim;
+        lit+=float3(2.1,1.22,.45)*flash*exp(-r*.0027f);
+        color+=trans*alpha*lit;
+        trans*=1-alpha;
+        if (trans<.018f) break;
+    }
+    return float4(color,1-trans);
+}
+
 Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     Fragment o = (Fragment)0;
     // Cull inactive quads before rasterisation.
@@ -116,16 +199,30 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     uint flags = (uint)cb.upRig.w;
     uint rig = flags & RigMask;
     if (rig==WaterStage || rig==WaterApron) return sprayVertex(v,instance,rig==WaterApron,o);
-    bool diamond = rig == DiamondStage;
-    bool blast = diamond || instance >= 320u;
-    uint n = diamond ? instance / 112u : instance % 4u;
-    uint part = diamond ? instance % 112u : blast ? instance - 320u : instance / 4u;
-    bool extended = (flags & Extended) != 0;
-    bool fountain = rig == TazzStage && !blast;
-    float t = blast && !diamond ? cb.blast.x : cb.rightTime.w;
-    if (t < 0.0f) return o;
-    float jet = blast ? blastPower(t, extended) : hotColumn(rig, t, n, extended);
-    float3 base = blast ? blastBase(flags, n) : nozzle(flags, n);
+    bool fog=rig==TazzStage || rig==Haze;
+    if (fog && instance==0) {
+        if (cb.rightTime.w<0) return o;
+        float2 corner=float2((v==1u||v>=4u)?1:-1,(v==2u||v==3u||v==5u)?1:-1);
+        float3 centre=fogSource(flags);
+        float3 right=normalize(cb.rightTime.xyz), up=normalize(cb.upRig.xyz);
+        o.volume=right*corner.x*882+up*corner.y*737;
+        o.clip=mul(cb.viewProjection,float4(centre+o.volume,1));
+        o.clip.z=.5f*o.clip.w;
+        o.params.x=7;
+        return o;
+    }
+    bool diamond=rig==DiamondStage, rack=battery(rig);
+    uint width=venueIndex(flags)==6 && rig==KaneStage ? 8u:4u;
+    uint n=(rack || diamond) ? instance/112u : fog ? 0u : instance%width;
+    uint part=(rack || diamond) ? instance%112u : fog ? instance-1u : instance/width;
+    bool extended=(flags&Extended)!=0;
+    bool blast=diamond || fog;
+    float t=fog ? cb.blast.x : cb.rightTime.w;
+    if (rack) t=socketAge(flags,n,t,blast);
+    if (t<0) return o;
+    bool fountain=rack && !blast;
+    float jet=blast ? blastPower(t,extended) : hotColumn(rig,t,n,extended);
+    float3 base=rack ? anchor(flags,n) : blast ? blastBase(flags,n) : nozzle(flags,n);
     float3 right = normalize(cb.rightTime.xyz);
     float3 up = normalize(cb.upRig.xyz);
     float3 sky = float3(0,1,0);
@@ -137,6 +234,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     float side = ((n & 1u) == 0) ? -1.0f : 1.0f;
     float3 p = base;
     float scale = rig == KaneRing ? 0.87f : (!blast && n >= 2u ? 1.12f : 1.0f);
+    if (rack) scale=blast ? .73f : (rig==SilverStage ? 1.12f : .92f);
     if (blast && part < 24u) {
         // One sharp flash then rolling fire inside a shell of rising ash.
         // Offset each lobe in three dimensions about the original centre.
@@ -145,7 +243,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
         float2 local = float2(uv.x, 2.0f * uv.y - 1.0f);
         float3 quad = right * local.x + up * local.y;
         float spread = 1.0f - exp(-6.3f * t);
-        p = blastCenter(flags,n,t);
+        p = rack ? base+sky*(35+83*spread+42*t) : blastCenter(flags,n,t);
         if (part < 12u) {
             float life = (extended ? 3.1f : 2.45f) + 0.7f * c;
             if (t >= life) return o;
@@ -173,8 +271,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     }
     else if (!blast && part < 8u) {
         // Rising, cooling smoke puffs expand as their upward velocity decays.
-        float age = fountain ? volley(t, part % 3u, 3u) - 0.2f * b :
-            t - (float(part) + b * 0.4f) * (extended ? 0.15f : 0.101f);
+        float age = t - (float(part) + b * 0.4f) * (extended ? 0.15f : 0.101f);
         float life = 2.05f + 0.52f * a;
         if (age <= 0 || age >= life) return o;
         float rise = 1.0f - exp(-1.12f * age);
@@ -209,7 +306,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
         // Velocity-aligned streaks with distinct launch time, lateral drag,
         // gravity and cooling. The amber fountain has a much wider fan.
         float birth = a * (blast ? 0.12f : fountain ? (extended ? 0.5f : 0.33f) : (extended ? 1.2f : 0.78f));
-        float age = (fountain ? volley(t, part % 2u, 2u) : t) - birth;
+        float age = t - birth;
         float life = (blast ? 1.17f : fountain ? 0.94f : 0.74f) + 0.38f * b;
         if (age < 0.0f || age >= life) return o;
         float along = age + (uv.y - 1.0f) * (rig == TazzStage ? 0.058f : 0.027f);
@@ -237,6 +334,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
     }
     // The local lens is much closer than the wide arena camera.
     // Preserve the distinct centres and let the smoke drift outwards.
+    if (rack && blast) p=base+(p-base)*scale;
     if (diamond) {
         float spread = 1.0f - exp(-1.9f*t);
         p = base + (p-base) * 0.61f;
@@ -252,6 +350,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
 }
 
 float4 PSMain(Fragment i) : SV_TARGET {
+    if (i.params.x==7) return mist(i);
     if (i.params.x==6) {
         float rr=dot(i.uv,i.uv);
         if (rr>=1) discard;
@@ -269,13 +368,15 @@ float4 PSMain(Fragment i) : SV_TARGET {
     }
     bool diamond = ((uint)cb.upRig.w & RigMask) == DiamondStage;
     float t = !diamond && i.params.x >= 4 ? cb.blast.x : cb.rightTime.w;
-    bool gold = ((uint)cb.upRig.w & RigMask) == TazzStage;
+    uint rig=(uint)cb.upRig.w & RigMask;
+    if (battery(rig)) t=cb.rightTime.w;
+    bool gold=rig==TazzStage || battery(rig);
     float x = i.uv.x;
     float y = i.uv.y;
     float2 d = float2(x, y * 2.0f - 1.0f);
     float energy = i.params.y;
     float s = i.params.z * 71.4f;
-    float3 warm = gold ? float3(1.0f, 0.59f, 0.084f) : float3(1.0f, 0.136f, 0.018f);
+    float3 warm=tint(rig);
     if (diamond) warm = float3(0.95f,0.97f,1.0f);
     if (i.params.x == 4) {
         float rr = dot(d,d);
@@ -286,7 +387,7 @@ float4 PSMain(Fragment i) : SV_TARGET {
         float edge = 1.0f - smoothstep(0.54f, 1.0f, rr);
         float3 color = lerp(float3(0.97f, 0.092f, 0.003f), warm, smoothstep(0.2f, 0.78f, heat));
         color = lerp(color, float3(1.1f, 1.0f, 0.79f), smoothstep(0.37f, 0.82f, heat * energy));
-        if (diamond) color = lerp(float3(0.66f,0.69f,0.75f),float3(1.13f,1.12f,1.1f),heat);
+        if (diamond || rig==JerichoStage) color = lerp(float3(0.66f,0.69f,0.75f),float3(1.13f,1.12f,1.1f),heat);
         float alpha = heat * edge * energy * i.params.w;
         return float4(color * (1.46f * alpha), alpha);
     }

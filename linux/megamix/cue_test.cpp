@@ -65,7 +65,7 @@ int main() {
         if (t < 300 && t % 28 == 15) {
             group(0);
             group(0);
-            assert(sounds == 1 + t / 28 && last == 0x411);
+            assert(!sounds);
         }
         if (t == 315) group(1);
         const Cue c = readCue();
@@ -77,14 +77,36 @@ int main() {
         if (t >= 315) assert(std::abs(c.explosionSeconds - float(t-315)/30.f) < .001f);
         else assert(c.explosionSeconds < 0);
     }
-    assert(sounds == 11); // native explosion sound remains game-owned
+    assert(!sounds); // native explosion sound remains game-owned
     tick(kTazz, 4, 0);
     assert(!readCue().id && !nm_cue_replaces_sprite(11));
+    tick(kTazz, 5, 0);
+    assert(readCue().id==kHaze);
+    tick(kTazz, 5, 120);
+    assert(!readCue().id);
+    profile(0);
     tick(0, 3, 15);
     group(0);
-    assert(!readCue().id && sounds == 11);
+    assert(!readCue().id && !sounds);
 
-    // A custom entrance pattern keeps its own sprites. A skipped stock
+    // Created wrestlers use the selected theme, including the special
+    // Jericho video override. An ordinary theme has no pyro even on Kane.
+    for (unsigned i=1;i<=6;++i) {
+        profile(i*16);
+        megamix::cue::update(ram.data(), &ctx, 0, 3, 0, true, -1, 6);
+        assert(!readCue().id);
+        group(0);
+        assert(readCue().id==stagePreset(i*16) && readCue().venue==6);
+        if (i==3) {
+            group(1); group(2);
+            assert(readCue().groups==7 && nm_cue_replaces_sprite(11));
+        }
+        assert(nm_cue_replaces_sprite(4)==(i>=3));
+        megamix::cue::clear();
+    }
+    assert(!sounds);
+    profile(0);
+    // A skipped stock
     // dispatch never fires just because its nominal tick was reached.
     tick(kKane, 3, 90);
     group(0);
@@ -102,7 +124,7 @@ int main() {
     assert(!readCue().id);
     group(0);
     assert(readCue().id == kKane && nm_cue_replaces_sprite(3));
-    assert(!nm_cue_replaces_sprite(7) && sounds == 11);
+    assert(!nm_cue_replaces_sprite(7) && !sounds);
     const std::array<uint16_t,3> red{95,31,31};
     assert(levels()==red);
     tick(kKane, 4, 0);
@@ -114,9 +136,9 @@ int main() {
     assert(!readCue().id);
     tick(kKane, 7, 228);
     tick(kKane, 7, 228);
-    assert(readCue().ring && sounds == 12 && last == 0x40d);
+    assert(readCue().ring && sounds == 1 && last == 0x40d);
     tick(kKane, 7, 229);
-    assert(readCue().ring && readCue().seconds > 0 && sounds == 12);
+    assert(readCue().ring && readCue().seconds > 0 && sounds == 1);
     const unsigned end=228+(extended()?46:32);
     tick(kKane,7,end);
     assert(levels()==red);
@@ -140,16 +162,18 @@ int main() {
     tick(kKane,4,0);  // skipped before dispatch
     ram[0x1056d6]=54;
     assert(levels()[0]==54);
+    profile(0);
     tick(0,3,0);
     assert(levels()[0]==54);
     // A flat venue keeps the original command and sound clock.
+    profile(0x514);
     tick(kKane,3,90,true);
     group(0);
     assert(readCue().id == kKane && readCue().flat);
     profile(0x625);
     tick(kTazz,3,15,true);
     group(0);
-    assert(readCue().id == kTazz && readCue().flat && last == 0x411);
+    assert(readCue().id == kTazz && readCue().flat && last == 0x40d);
     for (bool flat : {false,true}) {
         const unsigned before=sounds;
         const unsigned start=flat ? 200 : 55;

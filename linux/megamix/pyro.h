@@ -16,18 +16,30 @@ inline constexpr uint32_t kTazzExplosion = 0x50590003u;
 inline constexpr uint32_t kDiamond = 0x50590004u;
 inline constexpr uint32_t kWater = 0x50590005u;
 inline constexpr uint32_t kCanopy = 0x50590006u;
+inline constexpr uint32_t kDudleys = 0x50590007u, kJericho = 0x50590008u;
+inline constexpr uint32_t kOriginal2 = 0x50590009u, kOriginal7 = 0x5059000au;
+inline constexpr uint32_t kHaze = 0x5059000bu;
+constexpr uint32_t stagePreset(unsigned profile) {
+    constexpr uint32_t patterns[]{0,kKane,kTazz,kDudleys,kJericho,kOriginal2,kOriginal7,0};
+    return patterns[(profile>>4)&7];
+}
 struct Effect {
     uint32_t id;
     const char *name;
     bool ring;
 };
-inline constexpr std::array<Effect, 6> effects{{
+inline constexpr std::array<Effect, 11> effects{{
     {kKane, "Kane | fire columns", true},
-    {kTazz, "Tazz | amber fountains", false},
+    {kTazz, "Tazz | smoke bank", false},
     {kTazzExplosion, "Tazz | stage explosion", false},
     {kDiamond, "DDP | three white charges", false},
     {kWater, "Triple H | water and spotlights", true},
-    {kCanopy, "DDP | house spotlights", false}
+    {kCanopy, "DDP | house spotlights", false},
+    {kDudleys, "Dudley Boyz / Original 3 | staggered charges", false},
+    {kJericho, "Jericho | white broadside", false},
+    {kOriginal2, "Original 2 | gold fan", false},
+    {kOriginal7, "Original 7 | silver fan", false},
+    {kHaze, "Tazz | walkout haze", false}
 }};
 inline constexpr const Effect *lookup(uint32_t id) {
     for (const auto &effect : effects) {
@@ -67,14 +79,20 @@ struct Cue {
     bool litWalk = false;
     bool flat = false;
     bool steady = false;
+    unsigned venue = 0, groups = 0;
     constexpr unsigned rig() const {
+        if (id==kDudleys) return 64u;
+        if (id==kJericho) return 65u;
+        if (id==kOriginal2) return 66u;
+        if (id==kOriginal7) return 67u;
+        if (id==kHaze) return 68u;
         if (id==kWater) return ring ? 6u : 5u;
         if (id==kCanopy) return 7u;
         if (id==kDiamond && !ring) return 4u;
         return id == kKane ? (ring ? 3u : 1u) : ((id == kTazz || id == kTazzExplosion) && !ring ? 2u : 0u);
     }
     unsigned shaderRig() const {
-        return rig() | (id && extended() ? 8u : 0u) | (litWalk ? 16u : 0u) | (flat ? 32u : 0u);
+        return rig() | (id && extended() ? 8u : 0u) | (litWalk ? 16u : 0u) | (flat ? 32u : 0u) | (venue<<7) | (groups<<11);
     }
 };
 
@@ -96,9 +114,10 @@ inline float decode(uint16_t clock) {
 // Bit 15 is outside the assigned PY ordinals. Latch the deck and clocks
 // together so a late render worker cannot read the following arena.
 inline constexpr uint32_t flatBit = 0x8000;
-static_assert([]{for (auto e : effects) if (e.id & flatBit) return false; return true;}());
+static_assert([]{for (auto e : effects) if (e.id & 0xff00u) return false; return true;}());
 inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = false,
-                   float explosionSeconds = -1.f, bool flat = false) {
+                   float explosionSeconds = -1.f, bool flat = false,
+                   unsigned venue = 0, unsigned groups = 0) {
     const Effect *effect = lookup(id);
     uint64_t next = 0;
     if (enabled && effect && (!ringSpace || effect->ring)) {
@@ -106,7 +125,7 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
         const uint16_t blast = id == kTazzExplosion ? encode(seconds) : id == kTazz ? encode(explosionSeconds) : inactive;
         if (jets != inactive || blast != inactive) {
             if (jets == inactive) id = kTazzExplosion;
-            next = (uint64_t(ringSpace) << 63) | (uint64_t(id | (flat ? flatBit : 0u)) << 32) | (uint64_t(blast) << 16) | jets;
+            next = (uint64_t(ringSpace) << 63) | (uint64_t(id | (flat ? flatBit : 0u) | ((venue&15)<<8) | ((groups&7)<<12)) << 32) | (uint64_t(blast) << 16) | jets;
         }
     }
     published.store(next, std::memory_order_relaxed);
@@ -115,8 +134,10 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
 inline Cue readCue() {
     const uint64_t v = published.load(std::memory_order_relaxed);
     Cue result{};
-    if (v) result = {uint32_t(v >> 32) & (0x7fffffffu ^ flatBit), decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
+    if (v) result = {uint32_t(v >> 32) & 0x7fff00ffu, decode(uint16_t(v)), bool(v >> 63), decode(uint16_t(v >> 16))};
     result.flat = (uint32_t(v >> 32) & flatBit) != 0;
+    result.venue = (v>>40)&15u;
+    result.groups = (v>>44)&7u;
     result.steady = steadyHouse.load(std::memory_order_relaxed);
     result.litWalk = walkLight.load(std::memory_order_relaxed);
     return result;
@@ -153,7 +174,7 @@ struct Frame {
             chosen = UINT64_MAX;
         }
         draw = current;
-        if (last.rig() == current.rig() && last.flat == current.flat) {
+        if (last.rig() == current.rig() && last.flat == current.flat && last.venue==current.venue) {
             auto blend = [weight](float from, float to) {
                 const float delta = to - from;
                 return from >= 0 && delta > 0 && delta < 0.12f

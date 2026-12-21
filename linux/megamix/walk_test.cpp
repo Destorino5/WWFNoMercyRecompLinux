@@ -1,3 +1,4 @@
+#include "cutter.h"
 // Standalone state-machine tests. No game, cartridge data or video device needed.
 #include <array>
 #include <cassert>
@@ -428,10 +429,12 @@ int main() {
         if (phase==7 && anim()==0x43cf) {
             const auto x=position(actor+0x254), z=position(actor+0x25c);
             assert(x>=149 && x<=170 && z>=155 && z<=205);
-            if (tick>80 && tick<110) {
-                assert(x==168 && z==183);
-                assert((readWord(0x361000+(5*12+8)*16+4)>>16)==37);
-                assert((readWord(0x360000+(12+8)*16+4)>>16)==29);
+            if (tick>80 && tick<85) {
+                assert(x==161 && z==178 && position(actor+0x258)==95);
+                std::memset(ram.data()+0x361000,0,84*16);
+                nm_walk_rope_built(ram.data(),3);
+                assert((readWord(0x361000+(5*12+8)*16+4)>>16)==31);
+                assert((readWord(0x360000+(12+8)*16+4)>>16)==27);
                 assert(readWord(0x361000+8*16+4)==0);
                 planted=true;
             }
@@ -526,5 +529,5 @@ int main() {
         set(slot+0xc0*side+4,id<<16);
         assert(nm_motion_status(ram.data(),&ctx) && ctx.r2==(side?0:6));
     }
-    assert(!nm_motion_private(0x6e0f) && !nm_motion_private(0x6e12));
+    assert(!nm_motion_private(0x6e0f) && !nm_motion_private(0x6e10+megamix::cutter::count));
 }

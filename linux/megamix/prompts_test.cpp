@@ -83,6 +83,26 @@ int main(int argc,char** argv) {
     assert(cycle(0)=="Prompts  Steam");
     refresh();
     assert(render(6)==raster({"Y",14,true}));
+    // Both category prompts are baked into the same cached menu texture.
+    constexpr uint32_t tile=0x200000;
+    auto cap=[&](int start) {
+        std::vector<uint8_t> result;
+        for(unsigned y=0;y<32;++y) for(unsigned x=0;x<16;++x)
+            result.push_back(ram[(tile+48+y*64+start+x)^3]);
+        return result;
+    };
+    uint8_t tex[]={'T','E','X',0,0,128,0,32,4,2,0,16};
+    for(unsigned i=0;i<sizeof(tex);++i) ram[(tile+i)^3]=tex[i];
+    mapping[0][unsigned(GameInput::C_LEFT)][0]=InputField::controller_analog(SDL_CONTROLLER_AXIS_RIGHTX,false);
+    mapping[0][unsigned(GameInput::C_RIGHT)][0]=InputField::controller_digital(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    refresh();
+    nm_prompt_arena(ram.data(),0x80200000);
+    auto left=cap(3),right=cap(45),centre=cap(24);
+    assert(left!=right && centre==std::vector<uint8_t>(512));
+    std::swap(mapping[0][unsigned(GameInput::C_LEFT)],mapping[0][unsigned(GameInput::C_RIGHT)]);
+    refresh();
+    nm_prompt_arena(ram.data(),0x80200000);
+    assert(cap(3)==right && cap(45)==left && cap(24)==centre);
     auto second=SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(ports[1].controller));
     selected(second);
     assert(render(6)==raster({"LT"}));
@@ -95,6 +115,8 @@ int main(int argc,char** argv) {
     assert(cycle(0)=="Prompts  Xbox" && cycle(0)=="Prompts  N64");
     refresh();
     assert(render(6)==Image{});
+    nm_prompt_arena(ram.data(),0x80200000);
+    assert(cap(3)!=right && cap(45)!=left && cap(24)==centre);
     ram=original;
     nm_prompt_sprite(ram.data(),0x45ad,src,176);
     assert(ram==original);

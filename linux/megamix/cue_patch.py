@@ -1,4 +1,4 @@
-"""Observe the Rev 1 entrance ignition and filter its three sprite draws."""
+"""Observe the Rev 1 entrance ignition and filter superseded stage submissions."""
 from pathlib import Path
 import sys
 
@@ -7,7 +7,10 @@ def patch(folder: Path) -> None:
     changes = {}
     for unit, calls in (
         (47, (("8010BAC8", "8011DC30", 0),)),
-        (49, (("8011C4CC", "8011C274", 3),
+        (49, (("8011C420", "8011C274", 4),
+              ("8011C628", "8011B6A8", 4),
+              ("8011C858", "8011B6A8", 7),
+              ("8011C4CC", "8011C274", 3),
               ("8011C810", "8011C274", 7),
               ("8011CB08", "8011C274", 11))),
     ):
