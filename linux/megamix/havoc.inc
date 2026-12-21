@@ -2,50 +2,67 @@
 // distant list and the 73-object close list. The stage archive is a set
 // of vertex and triangle banks with local index resets, not a display list.
 constexpr uint16_t hall=0x7150, mausoleum=0x7170, graveyard=0x7190;
-constexpr uint16_t haunt=0x71b0, shroud=0x71d0;
+constexpr uint16_t haunt=0x71b0, shroud=0x71d0, canvasFrame=0x71d2;
 constexpr uint16_t art(unsigned id) { return haunt+id-0x39a; }
 std::array<Part,13> distantHavoc{};
 std::array<Part,73> closeHavoc{};
-constexpr Part havocMat[]={{vfile(0x2f6),art(0x3ac)}};
+constexpr Part havocMat[]={{canvasFrame,art(0x3ac)}};
 constexpr Part havocOutside[]={{ringside,art(0x39a)},{ringside+1,art(0x39a)}};
 
-// Revenge gives this canvas a second decal draw. Rev 1 has a single
-// canvas slot. Merge both CI4 layers at the original 220/560 width,
-// retaining the skirt draw count that the corner lighting pass needs.
+// Use a separate decal as in Revenge. The second (unused) face of
+// the first apron pair gives it a native arena draw without increasing
+// the eight-entry batch or perturbing the corner lighting table.
 void havocCanvas(Files& target) {
     const auto& emblem=file(target,art(0x3aa)+1);
-    auto& canvas=file(target,art(0x3ac)+1);
-    const auto gray=file(target,art(0x3ac));
-    auto& pal=file(target,art(0x3ac));
-    pal=file(target,art(0x3aa));
-    if (canvas.size()!=2056 || emblem.size()!=2056 || canvas[0]!=63 || emblem[0]!=63)
+    if (emblem.size()!=2056 || emblem[0]!=63 || emblem[1]!=63)
         throw std::runtime_error("Havoc canvas layout");
-    // Reuse four unused or near-duplicate ink colours for the canvas.
-    constexpr unsigned ink[]={4,5,8,15}, levels[]={1,2,5,7};
-    constexpr unsigned shade[]={4,4,5,4,4,8,8,15,15,0};
-    for (unsigned i=0;i<4;++i) {
-        pal[2*ink[i]]=gray[2*levels[i]];
-        pal[2*ink[i]+1]=gray[2*levels[i]+1];
+    // Share the exact boundary. Some camera passes draw the apron
+    // group before the mat with depth disabled, so omit the central
+    // two triangles instead of stacking transparent coplanar surfaces.
+    Blob weave={9,0,0,0,0,0,0,0};
+    constexpr int pos[]={-280,-110,110,280},uv[]={0,19,44,63};
+    for (int row=0;row<4;row++) for (int col=0;col<4;col++)
+        vertex(weave,pos[col],90,-pos[row],uv[col],uv[row],255);
+    for (int row=0;row<3;row++) for (int col=0;col<3;col++) {
+        if (row==1 && col==1) continue;
+        for (int i:{0,1,5,5,4,0}) weave.push_back(row*4+col+i);
+        weave[2]+=2;
     }
-    for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
-        unsigned g=ci4(canvas,x,y);
-        if (g>=std::size(shade)) throw std::runtime_error("Havoc canvas index");
-        unsigned c=shade[g];
-        if (x>=19 && x<45 && y>=19 && y<45) {
-            // Keep fine strokes by choosing the most frequent covered
-            // ink within each footprint. Paper uses the mat underneath.
-            unsigned votes[16]={}, hits=0, best=0;
-            for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
-                unsigned v=ci4(emblem,(3*(x-19)+i)*64/78,(3*(y-19)+j)*64/78);
-                if (!v) continue;
-                if (v==8) v=7;
-                if (v==11) v=10;
-                ++hits;
-                if (++votes[v]>votes[best]) best=v;
-            }
-            if (hits>=4) c=best;
+    file(target,canvasFrame)=std::move(weave);
+    Blob print={9,0,2,0,0,0,0,0};
+    vertex(print,-110,90, 110, 0, 0,255);
+    vertex(print, 110,90, 110,63, 0,255);
+    vertex(print, 110,90,-110,63,63,255);
+    vertex(print,-110,90,-110, 0,63,255);
+    print.insert(print.end(),{0,1,2,2,3,0});
+    file(target,vfile(0x2f7))=std::move(print);
+}
+
+// The stage sign is transparent. Give the four corners their own
+// opaque vinyl surround, with a rolled edge and a highlight on top.
+// Never change the shared sign on the set or in the preview.
+void havocPads(Files& target) {
+    auto& ink=file(target,shroud);
+    auto& padFace=file(target,shroud+1);
+    ink=file(target,art(0x39e));
+    const auto& sign=file(target,art(0x39f));
+    if (sign[0]!=63 || sign[1]!=31) throw std::runtime_error("Havoc pad dimensions");
+    padFace=sign;
+    constexpr unsigned swatch[]={15,11,6,4,0};
+    constexpr unsigned vinyl[]={0x0845,0x1087,0x18cb,0x210d,0x39d3};
+    for (int i=0;i<5;i++) {
+        ink[2*swatch[i]]=vinyl[i]>>8;
+        ink[2*swatch[i]+1]=uint8_t(vinyl[i]);
+    }
+    for (int y=0;y<32;y++) for (int x=0;x<64;x++) {
+        int edge=std::min({x,63-x,y,31-y});
+        int shade=y<4 ? 4 : y<11 ? 3 : y<27 ? 2 : 1;
+        int c=swatch[edge<2 ? edge : shade];
+        if (x>=4 && x<60 && y>=3 && y<29) {
+            int k=ci4(sign,(x-4)*64/56,(y-3)*32/26);
+            if (k!=15) c=k==4?5:k==6?7:k==11?12:k;
         }
-        setCi4(canvas,x,y,c);
+        setCi4(padFace,x,y,c);
     }
 }
 void loadHavoc(Files& target,Bytes rom) {
@@ -72,14 +89,12 @@ void loadHavoc(Files& target,Bytes rom) {
     distantHavoc[10]={aisle,art(0x3a4)};
     distantHavoc[11]={wings,art(0x3a4)};
     distantHavoc[12]={0x581,rail};
-    file(target,shroud)=file(target,art(0x39e));
-    file(target,shroud+1)=file(target,art(0x39f));
+    havocPads(target);
     // Replace the preview, PPV badge, ringside and close-up in one
     // transaction. Every texture cache key is disjoint from Nitro's.
-    file(target,havocLabel)=donor(0x92);
     const auto bank=donor(0x46), tiles=donor(0x47);
     const auto mark=member(tiles,22,23);
-    if (mark.size()!=2096 || u32(mark,4)!=0x00400040 || file(target,havocLabel).size()!=2096)
+    if (mark.size()!=2096 || u32(mark,4)!=0x00400040)
         throw std::runtime_error("Unexpected Havoc emblem");
     file(target,havocBadge)={mark.begin(),mark.end()};
     for (unsigned n=0;n<22;n+=2) {

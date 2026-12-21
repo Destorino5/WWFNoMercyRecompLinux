@@ -10,6 +10,9 @@ static const uint DudleyStage=64, JerichoStage=65, GoldStage=66, SilverStage=67,
 static const uint Booker=69, Goldberg=70, Graves=71;
 float stopZ(uint flags) { return ((flags>>7)&15u)==10u ? -654.f : -218.f; }
 static const float endSalvo = 11.2f;
+static const float armSalvo = 382.0f/30.0f;
+static const float returnSalvo = 401.0f/30.0f;
+static const float bookerHold = 2.0f;
 float curtainPower(float t) {
     return smoothstep(0,.17f,t)*(1-smoothstep(6.8f,7.45f,t));
 }
@@ -89,10 +92,17 @@ float3 nozzle(uint flags, uint n) {
     return anchor(flags,n+1);
 }
 
+// Both the particles and the RT lights follow the four floor tubes.
+float3 saluteTube(uint flags, uint n, bool fan) {
+    float side=(n&1u)?1:-1;
+    bool inner=fan && n<2;
+    return float3((inner?104:179)*side,0,stopZ(flags)+(inner?69:132));
+}
 float hotColumn(uint rig, float t, uint n, bool extended) {
     if (rig==TazzStage) return 0;
     float decay=extended ? 1.52f:1.04f;
-    float jet=smoothstep(0.0f,0.08f,t)*(1.0f-smoothstep(0.43f,decay,t));
+    float hold=rig==Booker ? bookerHold : 0;
+    float jet=smoothstep(0.0f,0.08f,t)*(1.0f-smoothstep(0.43f+hold,decay+hold,t));
     float phase = 1.71f * n;
     float jitter = 0.91f + 0.065f * sin(t * 31.0f + phase) + 0.025f * sin(t * 53.0f + phase);
     return jet * jitter;
@@ -102,6 +112,10 @@ float blastPower(float age, bool extended) {
     if (age < 0.0f) return 0.0f;
     float tail = 1.0f - smoothstep(0.13f, extended ? 1.45f : 1.0f, age);
     return smoothstep(0.0f, 0.035f, age) * (0.65f * tail + 0.35f * exp(-8.0f * age));
+}
+
+float saluteLight(float t) {
+    return blastPower(t-endSalvo,false)+blastPower(t-armSalvo,false)+blastPower(t-returnSalvo,false);
 }
 
 float3 blastCenter(uint flags, uint n, float age) {

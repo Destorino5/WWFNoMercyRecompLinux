@@ -253,6 +253,13 @@ int main() {
             assert(readCue().seconds==9.f && sounds==before+1);
             draw(336); draw(336);
             assert(sounds==before+2 && last==0x410 && readCue().id==id);
+            draw(382); draw(382); draw(401); draw(401); draw(423);
+            assert(sounds==before+4 && last==0x410 && readCue().id==id);
+            draw(424);
+            assert(!readCue().id);
+        } else {
+            draw(119);
+            assert(sounds==before+1 && readCue().id==id && readCue().seconds>3.f);
         }
         tick(id,6,0);
         assert(!readCue().id);

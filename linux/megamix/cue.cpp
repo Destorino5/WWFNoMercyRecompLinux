@@ -112,10 +112,11 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
             play(ram,ctx,fireSound);
             playback.lastSound=at;
         }
-        // Match endSalvo in pyro_emitters.hlsli at 30 game ticks/s.
-        if (show && effect==kGoldberg && poseFrame==336 && playback.lastSound<336) {
+        // Match the three salvos in pyro_emitters.hlsli at 30 game ticks/s.
+        if (show && effect==kGoldberg && (poseFrame==336 || poseFrame==382 || poseFrame==401) &&
+            playback.lastSound<poseFrame) {
             play(ram,ctx,0x410);
-            playback.lastSound=336;
+            playback.lastSound=poseFrame;
         }
         setCue(effect,show,float(poseFrame-at)/30.f,false,-1,flat,venue);
         return;

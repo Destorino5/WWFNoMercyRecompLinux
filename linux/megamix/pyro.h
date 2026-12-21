@@ -118,9 +118,15 @@ inline constexpr float lifetime = 4.9f;
 inline constexpr float lastFountain = 10.f * 28.f / 30.f;
 inline constexpr uint16_t inactive = 0xffff;
 static_assert((lastFountain + lifetime) * 4000.0f < inactive - 1);
-inline uint16_t encode(float time, float lastIgnition = 0.f) {
-    const float end = lastIgnition + (extended() ? lifetime : 4.2f);
+// The curtain and 1D14 run on one continuous motion clock. The
+// final sparks must survive even with the shorter general pyro tail.
+inline constexpr float goldDuration = (238+186)/30.f;
+static_assert(goldDuration*4000.f < inactive-1);
+inline uint16_t clockSample(float time, float end) {
     return time >= 0 && time < end ? uint16_t(time * 4000.f + 0.5f) : inactive;
+}
+inline uint16_t encode(float time, float lastIgnition = 0.f) {
+    return clockSample(time,lastIgnition + (extended() ? lifetime : 4.2f));
 }
 inline float decode(uint16_t clock) {
     return clock == inactive ? -1.f : float(clock) * 0.00025f;
@@ -135,7 +141,10 @@ inline void setCue(uint32_t id, bool enabled, float seconds, bool ringSpace = fa
     const Effect *effect = lookup(id);
     uint64_t next = 0;
     if (enabled && effect && (!ringSpace || effect->ring)) {
-        const uint16_t jets = id == kTazzExplosion ? inactive : encode(seconds, (id==kTazz || id==kWater || id==kCanopy || id==kGoldberg) ? lastFountain : 0.f);
+        const bool staged = id==kTazz || id==kWater || id==kCanopy;
+        const uint16_t jets = id==kTazzExplosion ? inactive :
+            id==kGoldberg ? clockSample(seconds,goldDuration) :
+            encode(seconds,staged ? lastFountain : 0.f);
         // The brothers use the second clock for the incoming flare. The
         // native group clock stays inactive until the first real dispatch.
         const uint16_t blast = id == kTazzExplosion ? encode(seconds) :

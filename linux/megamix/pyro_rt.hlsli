@@ -60,13 +60,17 @@ float3 pyroLight(float3 hitPos, float3 normal) {
     // The native blast envelope starts at zero. Keep the flare lit on
     // that first sample too so there is no dark frame at the handoff.
     bool flare=rig==DudleyStage && blastAge>=0 && blastAge<=1 && t<=0;
-    bool jets = flare || (!diamond && rig!=TazzStage && t>=0 && t<(rig==Goldberg ? endSalvo+1.2f : rack?2.95f:1.52f));
+    float jetEnd=rig==Goldberg ? returnSalvo+1.f : rig==Booker ? 1.52f+bookerHold :
+        rack ? 2.95f : 1.52f;
+    bool jets = flare || (!diamond && rig!=TazzStage && t>=0 && t<jetEnd);
     float flash = (diamond || rig == TazzStage) ? blastPower(blastAge, extended) : 0.0f;
     if (!jets && flash < 0.002f) return 0;
     // Limit the multi-charge rigs to the nearest lit pair per surface.
     // Decorative particles never add shadow rays.
     float3 sum=0;
     uint end=flare ? 1u : rack ? 2u : diamond ? 3u : rig==TazzStage ? 5u : 4u;
+    // The first salute uses just the outside pair.
+    if (rig==Goldberg && t>=endSalvo && t<armSalvo) end=2u;
     uint2 closest=uint2(99,99);
     if (flare) closest.x=0;
     else if (rack) {
@@ -88,10 +92,11 @@ float3 pyroLight(float3 hitPos, float3 normal) {
         float age=t;
         if (rack && !flare) age=socketAge(flags,n,t,blast);
         float power=flare ? 1 : blast ? (rack?blastPower(age,extended):flash) : hotColumn(rig,age,n,extended);
-        if (rig==Goldberg) power=curtainPower(t)*(.6f+.11f*sin(87*t+n))+blastPower(t-endSalvo,false);
+        if (rig==Goldberg) power=curtainPower(t)*(.6f+.11f*sin(87*t+n))+saluteLight(t);
         if (power <= 0.002f) continue;
         float range = diamond ? 455.0f : blast ? 810.0f : (rig == KaneRing ? 565.0f : 525.0f);
         float3 src = rack ? anchor(flags,n) : nozzle(flags, n);
+        if (rig==Goldberg && t>=endSalvo) src=saluteTube(flags,n,t>=armSalvo);
         src.y += (rig == TazzStage ? 62.0f : 88.0f) + power * 56.0f;
         if (blast && !rack) src = blastCenter(flags,n,blastAge);
         if (diamond) src.y *= 0.61f;

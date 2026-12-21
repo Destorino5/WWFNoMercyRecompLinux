@@ -258,7 +258,7 @@ float4 stageBank(Fragment i) {
     float alpha=0;
     float3 colour=0;
     float heat=curtainPower(t);
-    float flash=blastPower(t-endSalvo,false);
+    float flash=saluteLight(t);
     [loop] for (int j=0;j<steps;j++) {
         float3 p=eye+ray*(start+(j+.5f)*stepSize);
         float h=p.y+(chill?47:122);
@@ -318,17 +318,26 @@ Fragment sparks(uint v,uint id,uint flags,Fragment o) {
         // ballistic segment, then coasts under gravity and air drag.
         uint n=id%4;
         float signX=(n&1u)?1:-1;
-        bool finale=id>=2002;
+        // Reuse the spent curtain particles for a wider, sustained fan
+        // on the last arm sweep. Keep the earlier punch at 336.
+        bool arms=t>=armSalvo && id<2002;
+        bool follow=arms && id>=1302;
+        bool finale=arms || id>=2002;
         float life=.57f+.56f*b;
-        float born=finale?endSalvo+a*.08f:floor(t-a)+a;
+        float born=finale ? endSalvo+a*.08f : floor(t-a)+a;
+        if (arms) {
+            born=(follow ? returnSalvo : armSalvo)+hash(float2(id,109))*(follow ? .19f : .42f);
+            if (follow) life=.48f+.07f*b;
+        }
         float age=t-born;
         if (born<0 || (!finale && born>7.25f) || age<0 || age>life) return o;
         float along=max(0,age-(.004f+.019f*c)*(1-uv.y));
         float3 start=nozzle(flags,n);
         float3 velocity=float3(-signX*(189+290*a),443+446*b,164*(c-.5f));
         if (finale) {
-            start=float3(179*signX,0,stopZ(flags)+132);
-            velocity=float3(signX*(390*a-153),661+562*b,317*(c-.5f));
+            start=saluteTube(flags,n,arms);
+            velocity=arms ? float3(signX*(240*a-35),440+472*b,190*(c-.5f)) :
+                float3(signX*(390*a-153),661+562*b,317*(c-.5f));
         }
         float drag=exp(-along*1.21f);
         pos=start+velocity*((1-drag)/1.21f);
@@ -465,6 +474,7 @@ Fragment VSMain(uint v : SV_VertexID, uint instance : SV_InstanceID) {
         // Velocity-aligned streaks with distinct launch time, lateral drag,
         // gravity and cooling. The amber fountain has a much wider fan.
         float birth = a * (blast ? 0.12f : fountain ? (extended ? 0.5f : 0.33f) : (extended ? 1.2f : 0.78f));
+        if (rig==Booker) birth+=clamp(floor(t-birth),0.0f,bookerHold);
         float age = t - birth;
         float life = (blast ? 1.17f : fountain ? 0.94f : 0.74f) + 0.38f * b;
         if (age < 0.0f || age >= life) return o;

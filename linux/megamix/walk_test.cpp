@@ -11,6 +11,7 @@
 #include "megamix/media.h"
 #include "megamix/entrance_frame.h"
 #include "megamix/registry.h"
+#include "megamix/roster.h"
 #include "megamix/revenge.h"
 #include "megamix/walk.h"
 
@@ -20,6 +21,7 @@ std::array<uint8_t, 4+98*74> sample;
 std::array<uint8_t, 4+98*64> finale;
 unsigned phase, tick, stops, switches, drained, cleared;
 bool ddp, useNitro, useHavoc;
+std::vector<unsigned> reactions;
 constexpr unsigned actor = 0x280000;
 void set(unsigned index, uint32_t value) {
     std::memcpy(ram.data()+index, &value, 4);
@@ -64,7 +66,15 @@ std::span<const uint8_t> ddpMotion(unsigned file) {
         return file==0x156e ? lead : fall;
     }
     if (file == 0x1d11 || file==0x1d14) return sample;
-    if (file == 0x1d36) return finale;
+    if (file == 0x1d15) {
+        static std::array<uint8_t,4+98*32> v{};
+        v[3]=62;
+        return v;
+    }
+    for (auto& slot:roster::imports) {
+        if (slot.stage==file) return sample;
+        if (slot.salute==file) return finale;
+    }
     return {};
 }
 }
@@ -76,6 +86,10 @@ void nm_megamix_entrance(uint8_t*, unsigned, unsigned, unsigned p, unsigned t, u
     phase = p;
     tick = t;
     if (!p) ++stops;
+}
+void func_80017568(uint8_t*,recomp_context* c) {
+    reactions.push_back(c->r4);
+    c->r4=0; // the guest script's registers must survive
 }
 void func_8001E7A4(uint8_t*, recomp_context* c) { assert(c->r4 == 1); ++switches; }
 static unsigned contacts;
@@ -94,7 +108,7 @@ void func_80021B10(uint8_t*,recomp_context* c) {
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4 || c->r4 == 0x6d36 || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
+    assert(c->r4 == 0x43e4 || (c->r4>=0x6d36 && c->r4<=0x6d6c) || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80013EB0(uint8_t*, recomp_context* c) { assert(c->r4 < 4); ++cleared; }
@@ -338,6 +352,7 @@ int main() {
 
     ram[0xbd5a0 ^ 3] = 0;
     useNitro = ddp = true;
+    set(0xa4038,0xd01);
     finale[3] = 126;
     set(0x9ed18, 0);
     update(3);
@@ -379,23 +394,65 @@ int main() {
             assert(anim() == 0x6d36);
         }
     }
+    assert((reactions==std::vector<unsigned>{0x47,0x48}));
     assert(approach == 200 && diamonds == 147 && runs == 108);
     assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
     update(29);
 
+    // Walk all eight additions to the ring. Count game ticks, even
+    // with repeated presentation calls or the original pyro setting.
+    useHavoc=true;
+    for (unsigned slot=1;slot<std::size(megamix::roster::imports);++slot) {
+        reactions.clear();
+        set(0xa4038,megamix::roster::menuId(slot));
+        set(0xa10d4,0);
+        update(3); update(4);
+        unsigned stage=0, steps=0, high=0;
+        for (unsigned i=0;i<1450 && !readWord(0xa10d4);i++) {
+            update(5);
+            if (phase==5) {
+                ++stage;
+                if (anim()==0x6d15) {
+                    unsigned k=readWord(actor+0x2f4)&0xffff;
+                    assert(k<62);
+                    if (k==31) ++high;
+                }
+            }
+            if (phase==6 && tick<432) {
+                assert(anim()==0x4468);
+                assert(position(actor+0x25c)==1646.f-3.f*tick);
+                ++steps;
+            }
+            if (phase==7) {
+                nm_walk_draw(ram.data());
+                assert(reactions.size()==unsigned(tick>=(slot==2?25:10)));
+            } else assert(reactions.empty());
+        }
+        const bool stock=megamix::pyro::stockOnly();
+        if (slot==7) assert(stage==262+(stock?0:60) && high==(stock?1:61));
+        assert(steps==432 && reactions.size()==1 && phase==7);
+        assert(reactions.front()==(slot==8?0x4f:slot==4?0x48:0x47));
+        update(29);
+    }
+    useHavoc=false;
     if (!megamix::pyro::stockOnly()) {
         useHavoc=true;
         set(0xa4038,0xd34);
         set(0xa10d4,0);
         update(3);
         update(4);
-        float prev=199;
+        float prev=199, prevZ=146;
         for (unsigned t=0;t<200+238+147;++t) {
             update(5);
             auto x=position(actor+0x254), z=position(actor+0x25c);
             assert(phase==5 && std::abs(x-prev)<5);
             if (z>=0) assert(x>=198);
-            if (z<=-265) assert(x==0);
+            if (z<=-212) assert(x==0);
+            if (t>0 && t<=200) {
+                assert(std::abs(std::hypot(x-prev,z-prevZ)-4.44f)<.12f);
+                if (prev-x>.3f) assert(readWord(actor+0x260)>2048);
+            }
+            prevZ=z;
             if (t>=200 && t<438) assert(anim()==0x2dde);
             if (t>=438) assert(anim()==0x6d14 && nm_walk_diamond_frame(ram.data())==int(t-200));
             assert(megamix::pyro::readCue().graveTick);
@@ -418,7 +475,7 @@ int main() {
         assert(position(actor+0x25c)==-128);
         set(actor+0x25c,std::bit_cast<uint32_t>(-256.f));
         nm_walk_stage_root(ram.data(),actor+0x254,0xa113c,0x800);
-        assert(position(0xa113c)<-100 && position(0xa1144)<0 && position(0x800)>0);
+        assert(position(0xa113c)<-100 && position(0xa1144)<0 && position(0x800)<0);
         assert(readWord(actor+0x254)==0 && readWord(actor+0x260)==2048);
         update(29);
         useHavoc=false;

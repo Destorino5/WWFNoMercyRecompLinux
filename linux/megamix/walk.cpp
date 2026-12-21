@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@
 
 extern "C" {
 void func_8001E7A4(uint8_t*, recomp_context*);
+void func_80017568(uint8_t*, recomp_context*);
 void func_80021B10(uint8_t*, recomp_context*);
 void func_8002173C(uint8_t*, recomp_context*);
 void func_8011D2F8(uint8_t*, recomp_context*);
@@ -80,7 +82,11 @@ struct Entrance {
     bool ddp, nitro, active, extended, titleDone, manager;
     bool havoc;
     unsigned slot() const { return megamix::roster::edition(id); }
-    bool gold() const { return ddp && slot()==2; }
+    bool gold() const { return ddp && megamix::roster::resolve(id)==megamix::Wrestler::Goldberg; }
+    bool booker() const { return ddp && megamix::roster::resolve(id)==megamix::Wrestler::Booker; }
+    // Walking is the default. Page's dash after BANG is a scripted exception.
+    bool sprint() const { return revengeIntro() && megamix::roster::resolve(id)==megamix::Wrestler::Ddp; }
+    unsigned saluteHold() const { return booker() && !megamix::pyro::stockOnly() ? 60 : 0; }
     unsigned stageClip() const { return foreignBase+megamix::roster::imports[slot()].stage; }
     unsigned ringClip() const { return foreignBase+megamix::roster::imports[slot()].salute; }
     bool champ() const { return !ddp && id==rock; }
@@ -184,7 +190,7 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
     if (e.revengeIntro()) {
         std::fprintf(stderr,"[megamix] Walkout %x, approach %u, curtain %u, total %u, exit %u\n",e.id,e.approach(),e.curtain(),e.stageDuration,e.tick);
         e.walk = walk;
-        e.stride = e.gold() ? 3.f : runStride;
+        e.stride = e.sprint() ? runStride : 3.f;
     }
     // 4468 has about 56 units of heel travel over each planted half-cycle.
     // Moving four per tick makes the boot skate backwards relative to the ramp.
@@ -220,18 +226,45 @@ void shot(uint8_t* r, float x, float y, float z, float height, float depth, floa
 // The Havoc mask spans x=+-135 and its chin reaches z=32. Keep
 // the lane clear until the shoulders have passed the face, then
 // merge towards the centre of the aisle. The head stays solid in view.
-float lane(float z) { return 199.f*ease((z+265.f)/251.f); }
+constexpr float turnStart=-8.f, turnEnd=-212.f;
+float lane(float z) { return 199.f*ease((z-turnEnd)/(turnStart-turnEnd)); }
+
+// Parameterise the bend by distance, keeping the same walkout length
+// and music cues. Uniform depth steps nearly double the boot speed at
+// the tightest point. Both straight sections join the bend tangentially.
+float havocDepth(unsigned tick, unsigned duration) {
+    constexpr float start=146.f;
+    constexpr int samples=64;
+    constexpr float dz=(turnStart-turnEnd)/samples;
+    static const auto arc=[] {
+        std::array<float,samples+1> d{};
+        for (int i=1;i<=samples;i++) {
+            float z=turnStart-i*dz;
+            d[i]=d[i-1]+std::hypot(dz,lane(z)-lane(z+dz));
+        }
+        return d;
+    }();
+    const float total=start-turnStart+arc.back()+turnEnd-diamondZ;
+    const float path=total*(float(tick)/duration)-(start-turnStart);
+    if (path<=0) return turnStart-path;
+    if (path>=arc.back()) return turnEnd-(path-arc.back());
+    auto end=std::lower_bound(arc.begin()+1,arc.end(),path);
+    const float fraction=(path-end[-1])/(*end-end[-1]);
+    return turnStart-dz*(float(end-arc.begin()-1)+fraction);
+}
 
 void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     const unsigned approachTicks=e.approach(), duration=e.stageDuration;
     const unsigned approach = std::min(tick, approachTicks);
     const unsigned poseTick = tick - approach;
     const auto hold=e.curtain();
-    const float z = (e.nitro?diamondZ:-218.f) + 4 * float(approachTicks - approach);
+    const float z = e.havoc ? havocDepth(approach,approachTicks) :
+        (e.nitro?diamondZ:-218.f) + 4 * float(approachTicks - approach);
     const float x=e.havoc ? lane(z) : 0;
     vec(r, o+0x254, x, 0, z);
+    // The renderer reflects the actor's X coordinate and negates the guest yaw.
     const float slope=e.havoc?(lane(z+2)-lane(z-2))*.25f:0.f;
-    write32(r,o+0x260,int(2048-652.f*std::atan(slope)) & 4095);
+    write32(r,o+0x260,int(2048+652.f*std::atan(slope)) & 4095);
     if (tick < approachTicks) {
         write16(r, o+pose, walk);
         write16(r, o+poseFrame, tick % 39);
@@ -240,11 +273,16 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
         write16(r, o+poseFrame, poseTick%39);
     } else {
         write16(r, o+pose, e.stageClip());
-        write16(r, o+poseFrame, std::min(poseTick-hold,duration-hold-1));
+        // Hold Booker's high V, then let the original recovery play out.
+        // The cue clock continues throughout the hold.
+        const unsigned extra=e.saluteHold();
+        unsigned key=poseTick-hold;
+        if (key>31) key-=std::min(extra,key-31);
+        write16(r, o+poseFrame, std::min(key,duration-hold-extra-1));
     }
     // Front-on reveal, tighten on the approach, then open up for both arms.
     const float opening = 1 - ease(approach / (approachTicks*.8f));
-    const float tight = ease(approach / float(approachTicks)) * (1 - ease(poseTick / 52.f));
+    const float tight = ease(approach / float(approachTicks)) * (1 - ease(poseTick / (e.booker()?37.f:52.f)));
     if (e.gold() && poseTick>0) {
         // Watch the paired jets close over the shoulders. Swing round
         // for the breath, then leave enough room to see the salute.
@@ -572,7 +610,7 @@ extern "C" void nm_walk_stage_root(uint8_t* r,unsigned pos,unsigned root,unsigne
     const float slope=offset*(lane(depth+2)-lane(depth-2))/(4.f*199.f);
     write32(r,root,std::bit_cast<unsigned>(-side));
     write32(r,root+8,std::bit_cast<unsigned>(depth));
-    write32(r,angle,std::bit_cast<unsigned>(yaw+57.29578f*std::atan(slope)));
+    write32(r,angle,std::bit_cast<unsigned>(yaw-57.29578f*std::atan(slope)));
 }
 
 extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
@@ -604,7 +642,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.stride = 4;
         if (e.ddp) {
             const auto animation = motion(e.stageClip());
-            if (!animation.empty()) e.stageDuration = be16(animation, 2)+e.curtain();
+            if (!animation.empty()) e.stageDuration = be16(animation, 2)+e.curtain()+e.saluteHold();
         }
     }
     unsigned phase = state%6;
@@ -689,6 +727,21 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     if (e.phase != phase) {
         e.phase = phase;
         e.tick = 0;
+    }
+    if (phase==7 && e.ddp && e.finale==e.ringClip() && !word(r,transition)) {
+        // The private pose has no Rev 1 event record. Match the crowd
+        // keys of the equivalent local clips (433C hits later, 432E
+        // gets a second pop). Use the crowd bus so skips fade its voices.
+        using megamix::Wrestler;
+        const auto who=megamix::roster::resolve(e.id);
+        const bool second=who==Wrestler::Ddp && e.tick==88;
+        if (e.tick==(who==Wrestler::Goldberg ? 25u : 10u) || second) {
+            auto args=*ctx;
+            constexpr unsigned cheer=0x47, shortCheer=0x48, boos=0x4f;
+            args.r4=who==Wrestler::Jericho98 ? boos :
+                (who==Wrestler::Benoit || second) ? shortCheer : cheer;
+            func_80017568(r,&args);
+        }
     }
     const bool slideCut = phase==6 && !e.game() && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks;
     const bool poseCut = phase==7 && e.tick==40 && e.nitro && e.finale==ddpRing;
@@ -823,14 +876,14 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         const float z = (e.revengeIntro() && e.nitro ? runStart : rampStart) - e.stride*tick;
         const float y = e.flat() ? 0.f : floorY(z);
         vec(r, o+0x254, 0, y + (e.followsRamp() ? bootOffset(r,e,z) : 0), z);
-        write16(r, o+pose, e.revengeIntro() && !e.gold() ? run : e.walk);
+        write16(r, o+pose, e.sprint() ? run : e.walk);
         if (e.revengeIntro()) {
             write32(r,o+0x260,2048);
-            write16(r, o+poseFrame, tick % (e.gold()?39:runCycle));
+            write16(r, o+poseFrame, tick % (e.sprint()?runCycle:39));
         }
         else if (e.giant() && e.walk==walk)
             write16(r,o+poseFrame,(tick+39+24-aisle%39)%39);
-        aisleShot(r, y, z, e.revengeIntro());
+        aisleShot(r, y, z, e.sprint());
     } else {
         if (e.champ()) { corner(r,o,std::min(tick,e.duration-1),true); return; }
         vec(r, o+0x254, 0, 90, 0);

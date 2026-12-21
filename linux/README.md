@@ -1,6 +1,6 @@
 # WWF No Mercy Recompiled for Linux
 
-**AKI Megamix Test 7** · [First WCW page and Halloween Havoc](../docs/megamix-test-7.md) · [Test 6.1](../docs/megamix-test-6.1.md) · [Revenge batches](../docs/aki-megamix-roadmap.md#revenge-import-plan)
+**AKI Megamix Test 7.1** · [Havoc and WCW walkout checklist](../docs/megamix-test-7.1.md) · [First WCW page and Halloween Havoc](../docs/megamix-test-7.md) · [Test 6.1](../docs/megamix-test-6.1.md) · [Revenge batches](../docs/aki-megamix-roadmap.md#revenge-import-plan)
 
 Choose **AKI Megamix** for the expanded game. Press N64 **L** once from **SUPERSTARS 1** to find **WCW 1998 1** with DDP and eight more Revenge wrestlers. In Arena, use the controls shown beside the brand (mapped **C-left** or **C-right**) to switch between **WWF** and **WCW** for Nitro and Halloween Havoc. Use **Entrances** to assign local music and videos. **Start Game** keeps the original roster and save. Press N64 **Z** during a stage entrance to watch the video full screen and press it again to return. Without a movie, the screen uses the wrestler’s No Mercy reel or a Revenge faction badge. Each imported Revenge wrestler gets one of the two original entrance tracks when no local audio plays. To import a link, copy it and click **YouTube** on the wrestler’s row. See the Test 7 guide for the moves that use No Mercy equivalents and the tests still to play.
 

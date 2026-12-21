@@ -200,6 +200,30 @@ int main(int argc, char** argv) {
     assert(stage()==base && readGuest<uint16_t>(base)==0x7150);
     assert(nm_nitro_file(ram,desc,megamix::venue::havocBadge,dest));
     assert(readGuest<uint32_t>(dest)==0x54455800);
+    // Native white Arena label, full-size mat print and wholly opaque
+    // pad. Swapping venues must restore the ordinary Nitro skirt pair.
+    if (argc==3) {
+        assert(nm_nitro_file(ram,desc,megamix::venue::label,dest));
+        assert(nm_nitro_file(ram,desc,megamix::venue::havocLabel,dest+4096));
+        assert(readGuest<uint32_t>(desc+8)==2096);
+        assert(!std::memcmp(ram+0x200000,ram+0x201000,48));
+        assert(std::memcmp(ram+0x200030,ram+0x201030,2048));
+    }
+    const auto sk=nm_nitro_list(ram,0x800507b4,0x80050360,8);
+    assert(sk && readGuest<uint16_t>(sk+2)==0x7017);
+    const auto emblem=readGuest<uint16_t>(sk+0x102);
+    assert(nm_nitro_file(ram,desc,emblem+1,dest));
+    const auto art=megamix::revenge::file(rom,0x3ab);
+    assert(readGuest<uint32_t>(desc+8)==2056);
+    checkBytes(dest+8,std::span(art).subspan(8));
+    assert(nm_nitro_file(ram,desc,readGuest<uint16_t>(sk+2),dest));
+    assert(readGuest<uint8_t>(dest+1)==4 && readGuest<uint8_t>(dest+2)==2);
+    const auto mat=nm_nitro_list(ram,0x80050040,0x80050048,1);
+    assert(mat && nm_nitro_file(ram,desc,readGuest<uint16_t>(mat),dest));
+    assert(readGuest<uint8_t>(dest+1)==16 && readGuest<uint8_t>(dest+2)==16);
+    const auto pad=nm_nitro_material(ram,0x7fa,0x7f9);
+    assert(pad && nm_nitro_file(ram,desc,pad,dest));
+    for (unsigned k=0;k<16;k++) assert(readGuest<uint16_t>(dest+2*k)&1);
     auto detailed=[&]{return nm_nitro_list(ram,0x800508a0,0x80050934,73);};
     assert(detailed()==closeup && part(0)==0x70db && part(1)==0x70dc);
     unsigned pieces=0;
@@ -221,6 +245,9 @@ int main(int argc, char** argv) {
     for (unsigned i=0;i<73;++i) assert(part(i)!=0x70dd);
     writeGuest<uint32_t>(0x80159628,0);
     october=false;
+    assert(nm_nitro_list(ram,0x800507b4,0x80050360,8)==sk);
+    assert(readGuest<uint16_t>(sk+2)==0x7014 && !readGuest<uint16_t>(sk+0x102));
+    assert(nm_nitro_material(ram,0x7fa,0x7f9)!=pad);
     assert(stage()==base && readGuest<uint16_t>(base)==0x7085);
     active = false;
     assert(nm_nitro_emitter_height(0x80131dac, 160) == 160);

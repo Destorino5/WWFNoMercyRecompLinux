@@ -398,7 +398,7 @@ Blob closeRails(Bytes rom) {
 
 // The venue names are pre-rendered CI4 artwork. Assemble the same
 // typeface, weight and alpha from letters in the local No Mercy labels.
-Blob menuLabel(std::span<const uint8_t> rom) {
+Blob menuLabel(std::span<const uint8_t> rom, bool october=false) {
     using namespace megamix::revenge;
     auto source=[&](unsigned id) {
         auto b=localFile(rom,id);
@@ -418,6 +418,37 @@ Blob menuLabel(std::span<const uint8_t> rom) {
         }
         dest+=width+1;
     };
+    if (october) {
+        // Borrow the H from BACKLASH, the L and E from WRESTLEMANIA
+        // and the V from SURVIVOR SERIES. Set a full single line, then
+        // fit it to the wider stock labels with area-filtered coverage.
+        const auto back=source(0x4633),surv=source(0x4630);
+        std::array<std::array<unsigned,160>,32> line{};
+        unsigned pen=0;
+        auto letter=[&](const Blob& b,unsigned left,unsigned width) {
+            for (unsigned y=7;y<=23;y++) for (unsigned i=0;i<width;i++) {
+                unsigned x=left+i;
+                line[y][pen+i]=(b[48+64*y+x/2]>>(x%2?0:4))&15;
+            }
+            pen+=width+1;
+        };
+        letter(back,91,10); letter(sd,33,10);
+        letter(wm,54,6); letter(wm,54,6);
+        letter(sd,74,10); letter(sd,85,15);
+        letter(wm,60,7); letter(wm,60,7); letter(sd,100,10);
+        pen+=3;
+        letter(back,91,10); letter(sd,33,10);
+        letter(surv,41,9); letter(sd,74,10); letter(sd,43,10);
+        --pen;
+        constexpr unsigned width=118;
+        for (unsigned y=7;y<=23;y++) for (unsigned x=0;x<width;x++) {
+            unsigned sum=0;
+            for (unsigned k=0;k<pen;k++) sum+=line[y][(x*pen+k)/width];
+            const unsigned p=x+(128-width)/2;
+            out[48+y*64+p/2]|=((sum+pen/2)/pen)<<(p%2?0:4);
+        }
+        return out;
+    }
     glyph(sd,85,15); glyph(sd,43,10); glyph(sd,85,15);
     dest+=3;
     glyph(sd,100,10); glyph(king,13,4); glyph(wm,45,9); glyph(raw,17,10); glyph(sd,74,10);
@@ -490,6 +521,7 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
             point(bar,x,y, wcw ? (x<4 ? 15 : 11) : (x<3 || x>12 ? 6 : 2));
         file(target,track+wcw)=std::move(bar);
     }
+    file(target,havocLabel)=menuLabel(rom,true);
     file(target,label)=base;
 }
 
@@ -731,6 +763,7 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
         if (models==0x800507b4) {
             auto sides=std::to_array(skirts);
             for (auto& p:sides) if (p.palette) p.palette=art(0x3ae);
+            sides[1]={vfile(0x2f7),art(0x3aa)};
             return custom(2,sides);
         }
     }
