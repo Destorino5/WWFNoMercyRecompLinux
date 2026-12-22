@@ -13,12 +13,21 @@ namespace fs = std::filesystem;
 enum Track { Video, Music };
 using Pair = std::array<fs::path,2>;
 using Map = std::map<std::string,Pair>;
+struct SaveResult {
+    bool saved = false;
+    unsigned unavailable = 0;
+    fs::path failedFile;
+    explicit operator bool() const { return saved; }
+};
 struct Settings {
     Map paths;
     bool writable = true;
     bool diagnostics = false;
-    bool save(const fs::path& directory) const;
+    bool copyMedia = false;
+    SaveResult save(const fs::path& directory, std::stop_token stop = {}) const;
     static Settings load(const fs::path& directory);
+private:
+    bool writeConfig(const fs::path& directory, const Map& applied) const;
 };
 struct Scan {
     Map suggestions;

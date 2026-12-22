@@ -477,6 +477,38 @@ void graphics(Data& ram) {
     put(0x61d40,chest);
     put(0x61d44,head);
     check(links(2)==normal, "Changed correct face ordering");
+    // The cutaway uses two alternating task pages, and must not leak
+    // material links, allocate guest players or survive a skipped shot.
+    models[0]=2;
+    layers::entrance=true;
+    for (unsigned t:{0u,1u,30u,layers::escortTicks-1}) {
+        const unsigned parity=t&1, page=0x7e0000+parity*0x10000;
+        const auto old=ram;
+        layers::corridorFrame=int(t);
+        nm_ddp_draw_begin(ram.data(),parity);
+        const unsigned link=get((chest&0x7fffff)+52)&0x7fffff;
+        check(get(link)==0xde000000 && get(link+4)==page+64 &&
+              get(page+64)==0xdc38000e && get(page+68)==page,"Escorts detached");
+        unsigned triangles=0, end=page+64;
+        for (;end<page+0x4000;end+=8) {
+            auto cmd=get(end), data=get(end+4);
+            if (cmd==0xdf000000) break;
+            if (cmd>>24==1) check(data>=page+0x4000 &&
+                data+16*((cmd>>12)&255)<=page+0x10000,"Escort vertex page");
+            if (cmd>>24==5 || cmd>>24==6) ++triangles;
+        }
+        check(end<page+0x4000 && triangles>500, "Incomplete corridor");
+        nm_ddp_draw_end(ram.data());
+        const unsigned other=page^0x10000;
+        check(std::equal(ram.begin()+other,ram.begin()+other+0x10000,old.begin()+other) &&
+              std::equal(ram.begin(),ram.begin()+0x760000,old.begin()),"Escort page spill");
+    }
+    layers::corridorFrame=-1;
+    layers::entrance=false;
+    models[0]=0;
+    const auto released=ram;
+    check(links(2)==normal && std::equal(ram.begin()+0x7e0000,ram.end(),
+          released.begin()+0x7e0000), "Corridor remained active");
 }
 }
 

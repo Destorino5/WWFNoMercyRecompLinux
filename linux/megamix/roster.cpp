@@ -13,10 +13,11 @@
 namespace megamix::roster {
 namespace {
 // Independent scratch space beyond the imported venue and vertex pages.
-constexpr unsigned bank = 0x7c0000, profiles = bank + 0x800, stride = 0x180;
-constexpr unsigned profileBytes = 78, commands = 0x50, commandBytes = 216;
+constexpr unsigned bank = 0x7c0000, profiles = bank + 0x800, stride = 0x240;
+constexpr unsigned profileBytes = 78, commands = 0x160, commandBytes = 216;
 constexpr unsigned original = 0xa9990;
 constexpr unsigned pageList=bank+0x700;
+static_assert(4*profileBytes <= commands && 300+38 <= commands);
 static_assert(rowSize*pageCount <= pageList-bank && stride >= commands+commandBytes);
 static_assert(stockPages+pageCount<=32 && pageList+2*(stockPages+pageCount)<=profiles);
 static_assert(profiles+stride*count <= bank+0x10000);
@@ -24,6 +25,7 @@ bool enabled = false, ready = false, guests = false;
 constexpr unsigned guestIndex=firstIndex+reserved;
 static_assert(profiles+stride*(reserved+8) <= bank+0x10000);
 std::array<unsigned,4> previews{};
+std::array<Actor,4> versus{};
 
 template<class T> T read(const uint8_t* ram, unsigned off) {
     T x;
@@ -55,16 +57,21 @@ bool prepare(uint8_t* ram) {
             // Seed only the unsupported body parameters and command defaults.
             // The source records and every existing attire stay untouched.
             const auto seed=bios-0x80000000u+4*profileBytes;
-            for (unsigned j=0;j<profileBytes;j++)
-                put<uint8_t>(ram,entry+j,read<uint8_t>(ram,seed+j));
             std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+commandBytes,commandBytes);
-            name(ram,entry,21,displayName(menuId(index),false));
-            name(ram,entry+21,11,displayName(menuId(index),true));
-            name(ram,entry+32,17,"");
-            // No Mercy stores pounds over 100 and inches over five feet.
-            const auto& who=imports[edition(menuId(index))];
-            put<uint16_t>(ram,entry+0x48,who.pounds-100);
-            put<uint8_t>(ram,entry+0x4a,who.inches-60);
+            // Match 8000B508. Separate records can be live at the same time,
+            // including on opposite sides of the same match card.
+            const unsigned id=menuId(index);
+            const auto& who=imports[edition(id)];
+            for (unsigned type=0;type<4;++type) {
+                const unsigned bio=entry+type*profileBytes;
+                for (unsigned j=0;j<profileBytes;++j)
+                    put<uint8_t>(ram,bio+j,read<uint8_t>(ram,seed+j));
+                name(ram,bio,21,displayName(id,false,type));
+                name(ram,bio+21,11,displayName(id,true,type));
+                name(ram,bio+32,17,"");
+                put<uint16_t>(ram,bio+0x48,who.pounds-100);
+                put<uint8_t>(ram,bio+0x4a,who.inches-60);
+            }
         }
         put<uint16_t>(ram,row+36,n);
         name(ram,row+38,18,"WCW 1998 "+std::to_string(p+1));
@@ -88,15 +95,26 @@ std::string displayName(unsigned id, bool abbreviated, unsigned attire) {
     return s;
 }
 void pyroGuests(bool show) { guests=show; }
-void begin() { guests=false; enabled=true; ready=false; previews={}; }
+void begin() { guests=false; enabled=true; ready=false; previews={}; versus={}; }
 void update(uint8_t* ram) {
     const unsigned sc=read<uint16_t>(ram,0x457a4);
     previews={};
+    if (sc!=0x2a) versus={};
     if (sc==0x1a || sc==0x1b || sc==0x19) {
         if (!enabled) return;
         prepare(ram);
-        for (unsigned i=0;i<4;i++) previews[i]=read<uint32_t>(ram,0x1064b0+4*i);
+        for (unsigned i=0;i<4;i++) {
+            previews[i]=read<uint32_t>(ram,0x1064b0+4*i);
+            if (sc==0x19 && imported(previews[i]))
+                versus[i]={previews[i],read<uint32_t>(ram,0x106660+4*i)&3u};
+        }
     }
+}
+// The screen number changes before the VS models fade. The preview
+// request can already be -1, and the match slot still holds Type 1.
+// Retire each snapshot when the loader writes that actor's actual gear.
+extern "C" void nm_roster_loaded(unsigned slot) {
+    if (slot<versus.size()) versus[slot]={};
 }
 // Story actors and the four physical match slots are reusable. Read the
 // identity committed by 80017148 (scene) or 80015C1C (substitution).
@@ -115,7 +133,10 @@ Actor model(const uint8_t* ram, unsigned actor) {
         if (read<uint16_t>(ram,role+0x264) != id) return {};
         return {id,read<uint16_t>(ram,role+0x26c) & 3u};
     }
-    if (screen == 0x2a) return {id,read<uint8_t>(ram,0x7626c + actor) & 3u};
+    if (screen == 0x2a) {
+        if (id && versus[actor].id==id) return versus[actor];
+        return {id,read<uint8_t>(ram,0x7626c + actor) & 3u};
+    }
     return {};
 }
 
@@ -166,6 +187,11 @@ extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
         return 0x80000000u+profiles+(index-firstIndex)*stride+(moves?commands:0);
     if (!nm_roster_id(index) || !prepare(r)) return 0;
     return 0x80000000u + profiles + (index-firstIndex)*stride + (moves?commands:0);
+}
+extern "C" uint32_t nm_roster_bio(uint8_t* r, uint32_t index, uint32_t attire) {
+    const auto base=nm_roster_record(r,index,0);
+    if (!base || pyroGuest(nm_roster_id(index))) return base;
+    return base + (attire & 3u)*profileBytes;
 }
 extern "C" uint32_t nm_roster_position(uint32_t id) {
     if (pyroGuest(id) || !nm_roster_index(id)) return 0;

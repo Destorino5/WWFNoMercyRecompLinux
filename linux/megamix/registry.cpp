@@ -1,3 +1,4 @@
+#include "entrance_frame.h"
 #include "registry.h"
 #include "roster.h"
 #include "catalogue.h"
@@ -306,6 +307,7 @@ extern "C" int nm_megamix_card(uint8_t* ram,const recomp_context* ctx) {
     if (screen==0x19 || screen==0x2a) initSurvivorScreen(recomp::get_rom());
     nomercy::storyScene = nomercy::storyScreen(screen);
     nomercy::matchupScene = screen==0x19;
+    layers::selection = screen==0x19 || screen==0x1a || screen==0x1b;
     if (!privateExhibition) return 0;
     if (picker) {
         menus(ram);

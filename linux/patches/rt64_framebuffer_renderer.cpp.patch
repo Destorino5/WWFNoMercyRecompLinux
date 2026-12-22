@@ -1,15 +1,10 @@
---- a/rt64/src/render/rt64_framebuffer_renderer.cpp
-+++ b/rt64/src/render/rt64_framebuffer_renderer.cpp
-@@ -4,4 +4,6 @@
-
- #include "rt64_framebuffer_renderer.h"
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -5,0 +6,3 @@
 +#include "native60_timing.h"
++#include "megamix/entrance_frame.h"
 +#include "match_hud.h"
- #include "rt64_wcw_texture_edges.h"
-
-@@ -250,4 +252,24 @@
-         std::vector<uint32_t> boxCalls;
-         bool sceneDrawn = false;
+@@ -251,0 +255,20 @@
 +        // Dialogue types on a glyph at a time. Anchor the entire story
 +        // composition at centre even while the first word is short
 +        // enough to look like a left-aligned HUD element.
@@ -30,35 +25,52 @@
 +                boxCalls.push_back(index);
 +            }
 +        };
-         for (uint32_t pr = 0; pr < fbPair.projectionCount; pr++) {
-             const Projection &proj = fbPair.projections[pr];
-@@ -263,5 +285,5 @@
-                 if (rectProj) {
-                     const FixedRect &rect = call.callDesc.rect;
+@@ -265 +288 @@
 -                    if (!sceneDrawn || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
 +                    if ((!sceneDrawn && !matchHud) || rect.isNull() || (call.callDesc.rectLeftOrigin != G_EX_ORIGIN_NONE) || (call.callDesc.rectRightOrigin != G_EX_ORIGIN_NONE) ||
-                         (call.callDesc.rectAspect != G_EX_ASPECT_AUTO) || ((rect.ulx <= fbPair.scissorRect.ulx) && (rect.lrx >= fbPair.scissorRect.lrx)))
-                     {
-@@ -278,6 +300,5 @@
-                     }
-
+@@ -280,2 +303 @@
 -                    boxes.push_back({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f });
 -                    boxCalls.push_back(callBase[pr] + d);
 +                    addBox({ rect.ulx / 4.0f, rect.uly / 4.0f, rect.lrx / 4.0f, rect.lry / 4.0f }, callBase[pr] + d);
-                 }
-                 else if (triProj) {
-@@ -323,7 +344,6 @@
-                     }
-
+@@ -325,3 +347,2 @@
 -                    if (sceneDrawn && wideProj) {
 -                        boxes.push_back(box);
 -                        boxCalls.push_back(callBase[pr] + d);
 +                    if (wideProj) {
 +                        addBox(box, callBase[pr] + d);
-                     }
-                 }
-@@ -1832,3 +1852,3 @@
-             // without the Z-buffer, back to front, so depth writes can't identify the 3D scene.)
+@@ -783,0 +805,4 @@
++        // AKI supplies no guest Z image. RT64 allocates a matching transient
++        // attachment. Start its lifetime with the first solid in this view,
++        // including each interpolated frame. Never clear a game-owned target.
++        bool clearSceneDepth = fbStorage->depthTarget && !fbStorage->depthTarget->addressForName;
+@@ -840,0 +866,4 @@
++                    if (clearSceneDepth) {
++                        worker->commandList->clearDepth();
++                        clearSceneDepth = false;
++                    }
+@@ -1829,0 +1859,5 @@
++            static const bool useSceneDepth = !getenv("NM_PAINTERS_ORDER");
++            const bool depthView = useSceneDepth && proj.type == Projection::Type::Perspective && proj.usesViewport() &&
++                p.fbStorage->colorTarget && p.fbStorage->depthTarget && !p.fbStorage->depthTarget->addressForName &&
++                !fbPair.depthWrite && !fbPair.depthRead &&
++                (megamix::layers::entrance.load(std::memory_order_relaxed) || megamix::layers::selection.load(std::memory_order_relaxed));
+@@ -1833 +1867 @@
 -            const bool wcwRtProj = (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
 +            const bool wcwRtProj = !nomercy::matchupScene.load() && (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
-                 (p.fbStorage->colorTarget != nullptr) && proj.usesViewport();
+@@ -1963,0 +1998,7 @@
++                        // Keep the guest's painter order for translucent effects,
++                        // HUD, shadows, decals and screen-space quads. Only solid
++                        // perspective surfaces share the host's depth attachment.
++                        const auto &mode = call.callDesc.otherMode;
++                        const bool solid = depthView && vertexTestZCallIndex < 0 && call.callDesc.triangleCount &&
++                            mode.cycleType() != G_CYC_COPY && mode.zMode() != ZMODE_DEC && !wcwBlendsWithMemory(mode);
++                        if (solid) triangles.shaderDesc.otherMode.L |= Z_CMP | Z_UPD;
+@@ -1967 +2008,2 @@
+-                        RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
++                        RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(triangles.shaderDesc);
++                        if (solid && !p.ubershadersOnly && !gpuShader) p.rasterShaderCache->submit(triangles.shaderDesc);
+@@ -1974,2 +2016,2 @@
+-                                !copyMode && call.shaderDesc.otherMode.zCmp() && (call.shaderDesc.otherMode.zMode() != ZMODE_DEC),
+-                                !copyMode && call.shaderDesc.otherMode.zUpd(),
++                                !copyMode && triangles.shaderDesc.otherMode.zCmp() && (call.shaderDesc.otherMode.zMode() != ZMODE_DEC),
++                                !copyMode && triangles.shaderDesc.otherMode.zUpd(),

@@ -5,6 +5,7 @@ import sys
 
 HEADER = """// AKI roster and venue extensions
 extern int nm_venue_enabled(void);
+extern void nm_roster_loaded(unsigned);
 extern unsigned nm_venue_open(uint8_t*, unsigned, unsigned);
 extern unsigned nm_venue_scroll(uint8_t*, unsigned, unsigned);
 extern int nm_venue_turn(uint8_t*, unsigned, unsigned);
@@ -26,6 +27,7 @@ extern uint32_t nm_roster_cell(uint8_t*, uint32_t, uint32_t);
 extern uint32_t nm_roster_index(uint32_t);
 extern uint32_t nm_roster_id(uint32_t);
 extern uint32_t nm_roster_record(uint8_t*, uint32_t, int);
+extern uint32_t nm_roster_bio(uint8_t*, uint32_t, uint32_t);
 extern uint32_t nm_roster_position(uint32_t);
 extern uint32_t nm_roster_random(uint8_t*, uint32_t);
 extern uint32_t nm_roster_portrait(uint32_t, uint32_t, uint32_t);
@@ -64,13 +66,19 @@ def patch(directory):
         if marker+hook not in code:
             units[unit] = code.replace(marker,marker+hook+"\n")
 
+    # Release the VS snapshot at the real model, costume and substitution
+    # writes, including a replacement by the same character in a Rumble.
+    for pc,reg in [("014150",13),("014244",19),("015C2C",2)]:
+        store=f"MEM_B(0X626C, ctx->r1) = ctx->r{reg};"
+        edit(7,pc,store,store+"\n    nm_roster_loaded((uint32_t)ctx->r1 - 0x80070000u);")
+
     # The bidirectional ID lookup also feeds the actor preview and VS card.
     for function, query in {
         "00A7D8":"nm_roster_cell(rdram, ctx->r4, ctx->r5)",
         "00A6DC":"nm_roster_position(ctx->r4)",
         "00AE38":"nm_roster_id(ctx->r4)",
         "00AE78":"nm_roster_index(ctx->r4)",
-        "00B4B8":"nm_roster_record(rdram, ctx->r4, 0)",
+        "00B4B8":"nm_roster_bio(rdram, ctx->r4, ctx->r5)",
         "00B560":"nm_roster_record(rdram, ctx->r4, 1)",
     }.items():
         enter(4,function,f"    uint32_t extra = {query};\n    if (extra) {{ ctx->r2 = S32(extra); return; }}")
@@ -79,8 +87,10 @@ def patch(directory):
     # Never pass an expansion ordinal into that table.
     for function,moves in [("00B834",0),("00B914",1)]:
         reg=5 if moves else 6
+        lookup=("nm_roster_record(rdram, nm_roster_index(ctx->r4), 1)" if moves else
+                "nm_roster_bio(rdram, nm_roster_index(ctx->r4), ctx->r5)")
         enter(5,function,f"""    if (nm_roster_index(ctx->r4)) {{
-        uint32_t p = nm_roster_record(rdram, nm_roster_index(ctx->r4), {moves});
+        uint32_t p = {lookup};
         if (p) for (unsigned i=0; i<{216 if moves else 78}; ++i)
             MEM_B(i,ctx->r{reg}) = MEM_B(i,(int64_t)S32(p));
         return;
@@ -160,14 +170,22 @@ def patch(directory):
     # if the destination row number happens to equal the old one.
     enter(51,"10BE34","""    if ((uint32_t)ctx->r4 == 0x80158978u) {
         int row = nm_venue_turn(rdram,ctx->r4,ctx->r5);
-        if (row >= 0) { ctx->r2 = row; return; }
+        if (row >= 0) {
+            // The brand is a separate action. It is legal even when
+            // the native page still considers row zero uninitialised.
+            recomp_context sound = *ctx;
+            sound.r4 = 0x401;
+            func_800173C0(rdram, &sound);
+            ctx->r2 = row;
+            return;
+        }
     }""")
     edit(52,"111F88","ctx->r2 = MEM_H(ctx->r20, 0X4);",
          "int brand_changed = nm_venue_moved(ctx->r20); ctx->r2 = brand_changed ? -1 : MEM_H(ctx->r20, 0X4);")
-    # Scene 15 normally suppresses the first automatic cursor placement.
-    # A brand turn is deliberate even when both brands are on row zero.
-    edit(52,"111FCC","ctx->r2 = MEM_B(ctx->r2, -0X7E98);",
-         "ctx->r2 = brand_changed || MEM_B(ctx->r2, -0X7E98);")
+    # Preserve the native row animation. A turn already sounded above.
+    # Capacity scrolls still use the guest's regular cursor sound.
+    edit(52,"111FDC","// 0x80111FE0: nop\n\n    func_800173C0(rdram, ctx);",
+        "// 0x80111FE0: nop\n\n    if (brand_changed!=2) func_800173C0(rdram, ctx);")
     edit(51,"10BECC","ctx->r2 = MEM_H(ctx->r4, 0X4);",
          """if ((uint32_t)ctx->r4 == 0x80158978u) ctx->r16 = nm_venue_scroll(rdram, ctx->r4, ctx->r16);
     ctx->r2 = MEM_H(ctx->r4, 0X4);""")

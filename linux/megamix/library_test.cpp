@@ -79,6 +79,53 @@ int main(int argc, char** argv) {
     assert(loaded.save(dir));
     assert(effective(old,Settings::load(dir)).at("wwf-2000/kane")[Video].empty());
     assert(fs::exists(v) && fs::exists(old/"kane.mp4"));
+    // Opting in after a previous save migrates all assigned files on the
+    // next Save. Keep shared sources shared and distinct basenames distinct.
+    const auto profile=dir/"profile";
+    const auto one=add("one/theme.mp4"), two=add("two/theme.mp4");
+    std::ofstream(two)<<"second clip";
+    const auto bad=dir/"missing.mp3";
+    Settings prior;
+    prior.paths["wcw-1998/kanyon"]={one,m};
+    prior.paths["wcw-1998/mortis"]={two,bad};
+    prior.paths["wcw-1998/saturn"]={one,{}};
+    prior.paths["wwf-2000/kane"]={};
+    auto local=profile/"downloads"/"local.webm";
+    fs::create_directories(local.parent_path());
+    fs::copy_file(v,local);
+    prior.paths["wwf-2000/tazz"]={local,{}};
+    assert(prior.save(profile));
+    auto migrate=Settings::load(profile);
+    assert(!migrate.copyMedia && migrate.paths==prior.paths);
+    migrate.copyMedia=true;
+    assert(!migrate.save(profile,cancel.get_token()));
+    assert(Settings::load(profile).paths==prior.paths && !fs::exists(profile/"media"));
+    auto saved=migrate.save(profile);
+    assert(saved && saved.unavailable==1);
+    auto managed=Settings::load(profile);
+    const auto a=managed.paths.at("wcw-1998/kanyon"), b=managed.paths.at("wcw-1998/mortis");
+    assert(managed.copyMedia && b[1]==bad && a[0]!=b[0] && a[0].filename()==one.filename());
+    assert(a[0]==managed.paths.at("wcw-1998/saturn")[0]);
+    assert(managed.paths.at("wwf-2000/tazz")[0]==local && managed.paths.at("wwf-2000/kane")==Pair{});
+    for (auto f:{a[0],a[1],b[0]}) assert(f.parent_path().parent_path()==profile/"media"/"library");
+    assert(fs::file_size(a[0])==fs::file_size(one) && fs::file_size(b[0])==fs::file_size(two));
+    assert(fs::exists(m) && fs::exists(one) && fs::exists(two));
+    fs::remove(one);
+    assert(playable(a[0]) && managed.save(profile));
+    assert(Settings::load(profile).paths==managed.paths);
+    managed.paths["wcw-1998/mortis"][1]=page;
+    assert(managed.save(profile));
+    managed=Settings::load(profile);
+    auto newMusic=managed.paths.at("wcw-1998/mortis")[1];
+    assert(newMusic!=page && playable(newMusic));
+    managed.copyMedia=false;
+    assert(managed.save(profile) && Settings::load(profile).paths==managed.paths && fs::exists(newMusic));
+
+    // Force a failure publishing the config after file creation. The private
+    // staging directory must be rolled back and the source must survive.
+    const auto blocked=dir/"blocked";
+    fs::create_directories(blocked/"entrances.json");
+    assert(!migrate.save(blocked) && fs::is_empty(blocked/"media"/"library") && fs::exists(two));
     std::ofstream(dir/"entrances.json")<<"{invalid";
     assert(!Settings::load(dir).save(dir) && fs::file_size(dir/"entrances.json")==8);
 

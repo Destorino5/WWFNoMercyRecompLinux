@@ -1,6 +1,7 @@
 #include "library.h"
 #include "json/json.hpp"
 #include <cctype>
+#include <fcntl.h>
 #include <fstream>
 #include <numeric>
 #include <sstream>
@@ -100,6 +101,7 @@ Settings Settings::load(const fs::path& directory) {
     try {
         auto obj=Json::parse(std::ifstream(path));
         if (obj.at("version")!=1 || !obj.at("assignments").is_object()) throw std::runtime_error("format");
+        settings.copyMedia=obj.value("copyMedia",false);
         settings.diagnostics=obj.value("diagnostics",false);
         for (auto& [key,pair]:obj.at("assignments").items()) {
             if (!pair.is_object()) throw std::runtime_error("pair");
@@ -112,13 +114,103 @@ Settings Settings::load(const fs::path& directory) {
     }
     return settings;
 }
-bool Settings::save(const fs::path& directory) const {
-    if (!writable) return false;
+namespace {
+bool syncPath(const fs::path& path) {
+    int fd=open(path.c_str(),O_RDONLY | O_CLOEXEC);
+    if (fd<0) return false;
+    const bool saved=fsync(fd)==0;
+    return close(fd)==0 && saved;
+}
+// Own only the files made by this transaction. A cancelled copy or failed
+// JSON replacement must leave both the previous library and Downloads intact.
+struct Batch {
+    std::vector<fs::path> files;
+    bool published=false;
+    ~Batch() {
+        if (published) return;
+        std::error_code ec;
+        for (const auto& file:files) {
+            fs::remove(file,ec);
+            fs::remove(file.parent_path(),ec);
+        }
+    }
+    fs::path copy(const fs::path& src, const fs::path& folder, std::stop_token stop) {
+        const auto size=fs::file_size(src);
+        const auto modified=fs::last_write_time(src);
+        fs::create_directories(folder);
+        auto pattern=(folder/"track-XXXXXX").string();
+        if (!mkdtemp(pattern.data())) return {};
+        auto& dst=files.emplace_back(fs::path(pattern)/src.filename());
+        std::ifstream input(src,std::ios::binary);
+        std::ofstream output(dst,std::ios::binary);
+        if (!input || !output) return {};
+        std::array<char,128*1024> buf;
+        while (input && output && !stop.stop_requested()) {
+            input.read(buf.data(),buf.size());
+            output.write(buf.data(),input.gcount());
+        }
+        output.close();
+        if (stop.stop_requested() || !input.eof() || input.bad() || !output ||
+            fs::file_size(dst)!=size || fs::last_write_time(src)!=modified ||
+            !syncPath(dst) || !syncPath(dst.parent_path())) return {};
+        return dst;
+    }
+};
+bool inside(const fs::path& file,const fs::path& folder) {
+    return std::mismatch(folder.begin(),folder.end(),file.begin(),file.end()).first==folder.end();
+}
+}
+
+SaveResult Settings::save(const fs::path& directory, std::stop_token stop) const {
+    SaveResult result;
+    if (!writable) return result;
+    Batch batch;
+    Map applied=paths;
+    std::map<fs::path,fs::path> copies;
+    try {
+        fs::create_directories(directory);
+        if (copyMedia) {
+            const auto root=fs::canonical(directory);
+            const auto folder=root/"media"/"library";
+            if (!inside(fs::weakly_canonical(folder),root)) return result;
+            for (auto& [key,pair]:applied) for (auto& path:pair) {
+                if (stop.stop_requested()) return result;
+                if (path.empty()) continue;
+                if (!playable(path)) {
+                    ++result.unavailable;
+                    continue;
+                }
+                const auto source=fs::canonical(path);
+                // Link downloads and the legacy media folder already live here.
+                // A link in Downloads pointing into the profile may disappear.
+                if (inside(source,root)) {
+                    path=source;
+                    continue;
+                }
+                auto& copy=copies[source];
+                if (copy.empty()) {
+                    result.failedFile=path.filename();
+                    copy=batch.copy(path,folder,stop);
+                    if (copy.empty()) return result;
+                    result.failedFile.clear();
+                }
+                path=copy;
+            }
+            if (!copies.empty() && (!syncPath(folder) || !syncPath(folder.parent_path()) || !syncPath(root)))
+                return result;
+        }
+        if (stop.stop_requested() || !writeConfig(directory,applied)) return result;
+        batch.published=result.saved=true;
+    } catch (const fs::filesystem_error&) {
+        return result;
+    }
+    return result;
+}
+
+bool Settings::writeConfig(const fs::path& directory, const Map& applied) const {
     std::error_code ec;
-    fs::create_directories(directory,ec);
-    if (ec) return false;
-    Json obj{{"version",1},{"diagnostics",diagnostics},{"assignments",Json::object()}};
-    for (auto& [key,pair]:paths)
+    Json obj{{"version",1},{"diagnostics",diagnostics},{"copyMedia",copyMedia},{"assignments",Json::object()}};
+    for (auto& [key,pair]:applied)
         obj["assignments"][key]={{"video",pair[Video].string()},{"music",pair[Music].string()}};
     std::string data;
     try { data=obj.dump(2)+"\n"; } catch (...) { return false; }
@@ -130,6 +222,8 @@ bool Settings::save(const fs::path& directory) const {
     if (close(fd)!=0) ok=false;
     if (ok) fs::rename(tmp,directory/configName,ec);
     if (!ok || ec) { fs::remove(tmp,ec); return false; }
+    // After rename the config is live. Never roll back media it now uses.
+    syncPath(directory);
     return true;
 }
 

@@ -26,7 +26,8 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 7](megamix-test-7.md) | Complete the first WCW grid and add Halloween Havoc. Give Goldberg and Booker T their signature entrances. | Check the two Jerichos, the two Benoits, all four Types, the stage route and move differences. |
 | [Test 7.1](megamix-test-7.1.md) | Refine the WCW entrances, crowd reactions and Halloween Havoc artwork. | Compare the bend, Goldberg’s final bursts, Booker’s two-second hold and the ring print with and without RT. |
 | [Test 8](megamix-test-8.md) | WCW 1998 2, Souled Out and Glacier. Share Kanyon’s slot with Mortis and keep independent media. | Check the central screen and route, the second-rope pose, snow and laser routine, both alternate assignments and the Havoc fixes. |
-| Next portrait pass | Replace all eight first-page model portraits with owner-supplied period photos. | Compare the complete page with DDP and a stock page before moving on. |
+| [Test 8.1](megamix-test-8.1.md) | Keep each Type and name through VS, protect local media and share depth for opaque models. Refine Glacier and Booker and introduce Goldberg’s security walk. | Check both player orders, brand changes on row zero, skip handling, camera occlusion and the profile copy after a restart. |
+| Portrait review | The private Test 8 build uses supplied photos for both WCW pages. | Compare each crop with DDP and a stock page before adding another group. |
 | [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
@@ -84,7 +85,8 @@ Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrappi
 - Explore removable entrance gear with Glacier’s helmet and upper-body armour. Bind each piece to the correct joints, test detachment during an animation and clear it on a skip, camera change, rematch or transition to gameplay. Keep the four match attires intact.
 - Revisit Goldberg’s spark curtain, final arm bursts, smoke and RT illumination. Compare with DDP and the upgraded No Mercy effects for density, timing and contrast. Keep this for polish.
 
-- Goldberg's optional security walk needs an uninterrupted route from the corridor to the stage, independent escort actors and clean skip handling. Protect both manager and opposing player slots. Check the corridor transition alongside the stage and ring work.
+- Test 8.1 cuts from Goldberg’s service corridor to the existing stage walk. Keep an uninterrupted corridor-to-stage route for the unified venue work. Recheck skip, manager and opponent slots.
+- Extend depth testing one pass at a time. Measure the cost of giving foreground crowd cards and translucent barriers true spatial depth. Preserve the appearance of the HUD, smoke, lights and signs.
 - Keep The Rock's rope contact issue on the polish list. Complete WCW Jericho’s photo when the missing headshot is available.
 
 ### What comes with each test

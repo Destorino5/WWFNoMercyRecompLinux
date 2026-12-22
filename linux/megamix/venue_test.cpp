@@ -50,6 +50,17 @@ int main() {
         assert(venue::open(ram,0,n)==0);
         assert(nm_venue_decoration(ram,0,&rect)==venue::brand);
         assert(!nm_venue_decoration(ram,1,&rect));
+        for (int pass=0;pass<2;pass++) {
+            put(page+4,0);
+            for (unsigned direction : {1u,2u}) {
+                assert(nm_venue_turn(ram,page,direction)==0);
+                assert(nm_venue_moved(page)==2 && !nm_venue_moved(page));
+            }
+            put(page+4,n-1);
+            assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page)==2);
+            put(page+4,0);
+            assert(nm_venue_turn(ram,page,2)==int(n-1) && nm_venue_moved(page)==2);
+        }
         put(page+4,n-1);
         assert(nm_venue_turn(ram,page+4,1)<0 && nm_venue_turn(ram,page,3)<0);
         assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page) && !nm_venue_moved(page));

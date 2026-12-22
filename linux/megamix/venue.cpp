@@ -15,7 +15,8 @@ struct List {
     std::array<uint16_t,capacity> tags{};
     unsigned stockCount = 0, stockRow = 0, first = 0, wcwRow = 0;
     unsigned confirmed = 0; // native PPV catalogue ID, zero on WWF
-    bool wcw = false, moved = false;
+    bool wcw = false;
+    enum Motion { None, Scroll, Brand } moved = None;
 } list;
 
 template<class T> T read(const uint8_t* r,unsigned p) {
@@ -60,7 +61,7 @@ unsigned open(uint8_t* ram,unsigned cursor,unsigned unlocked) {
     for (unsigned i=0;i<capacity;i++)
         list.tags[i]=i<unlocked ? read<uint16_t>(ram,p+i*itemSize+0x60) : 0x6500+i;
     list.stockCount=unlocked;
-    list.moved=false;
+    list.moved=List::None;
     list.wcw=extra(list.confirmed);
     if (list.wcw) {
         const unsigned index=menuRow(list.confirmed);
@@ -81,14 +82,15 @@ extern "C" int nm_venue_turn(uint8_t* r,unsigned address,unsigned buttons) {
     if (list.wcw) list.wcwRow=std::min(row,std::min(capacity,count)-1);
     else list.stockRow=std::min(row,list.stockCount-1);
     list.wcw=!list.wcw;
-    list.moved=true;
+    list.moved=List::Brand;
     fill(r,p);
     return list.wcw ? list.wcwRow : list.stockRow;
 }
 extern "C" int nm_venue_moved(unsigned address) {
     if (address!=page || !list.moved) return 0;
-    list.moved=false;
-    return 1;
+    auto motion=list.moved;
+    list.moved=List::None;
+    return motion;
 }
 extern "C" unsigned nm_venue_scroll(uint8_t* r,unsigned address,unsigned next) {
     if (address!=page || !list.wcw || !list.stockCount) return next;
@@ -106,7 +108,7 @@ extern "C" unsigned nm_venue_scroll(uint8_t* r,unsigned address,unsigned next) {
         if (list.first) { --list.first; next=0; }
         else list.first=count-capacity;
     } else return next;
-    list.moved=true;
+    list.moved=List::Scroll;
     return next;
 }
 extern "C" unsigned nm_venue_label(uint8_t* r,unsigned item) {

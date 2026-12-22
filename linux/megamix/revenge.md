@@ -6,6 +6,10 @@ The import uses all four of Diamond Dallas Page's Revenge outfits and a partial 
 
 ## Attire and preview
 
+Test 8.1 reserves four independent 78-byte biographies per imported slot. Both guest biography lookups take the selected Type. A per-actor snapshot carries the choice across the VS fade until the matching live outfit store. A later substitution or Rumble entry uses the new live value.
+
+The test compares the 80 bytes at NW2E `0x313C0` and NW4E Rev 1 `0x48AD0`. The 20 pivots, parent links and solve order agree. Join normals across shared positions on the same joint and preserve the sharp chin. For the mirrored 64×32 throat material, soften the last rows of the baked shadow toward the adjacent skin colour using the original CI4 palette.
+
 The USA Revenge outfit table at `0x37310` contains four records per wrestler. The importer follows the one-based kit numbers, resolves the two clothing colour channels against palette file `0A51` and keeps each completed outfit on its own page. Types 1 and 3 use the same kit with different waist colours. Type 2 has the blue diamond print familiar from 4.2. Type 4 has the alternate DDP shirt and dark trousers. The preview takes its Type from the model request. The entrance and match take it from the active competitor. A tag match can draw all four at once.
 
 The US Rev 1 preview at `0x8011BB4C` rolls one of three taunt commands. DDP uses Revenge motion `1D36` for E3, E4 and E5. The intervals and random draws are unchanged. Other wrestlers keep their normal choices.

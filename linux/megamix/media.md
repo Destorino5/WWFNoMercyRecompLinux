@@ -4,13 +4,17 @@ The game reads optional local files. Playback is offline. Only an explicit link 
 
 ## Launcher library
 
+**Copy to profile** is opt-in. **Save & close** applies it to existing and new assignments in a background task. External sources go under `megamix/media/library/` in separate directories with the original filenames. The same canonical source is copied once per save. Files already inside the profile stay there. Turning the setting off leaves existing copies in place. **Shared** shows other assignments for the same path on hover.
+
+The launcher syncs completed copies before replacing `entrances.json`. Cancelling or failing before replacement removes only the new copies. A missing file keeps its old path and a visible warning. Back up the full `megamix` directory and verify playback before removing any originals.
+
 Back, Escape and controller B leave the library. With unsaved edits the first press asks for confirmation. Save & close keeps the edits. Discard or a second cancel drops them. Leaving during a scan cancels it. An old result cannot apply suggestions to a later visit.
 
 Choose **Scan folder** to preview local assignments. Matching uses whole names, aliases, common spelling errors and era tags. The scanner accepts mixed-case extensions and searches up to 12 nested folders. It does not follow directory symlinks. The scan looks for nonempty regular files with supported extensions. FFmpeg checks the actual streams during playback. A folder scan skips existing assignments. **Review** handles competing tracks and unclear identities.
 
 Use the video and music columns independently. Select a cell to browse, use the cross to clear, then choose **Save & close**. The versioned profile file `megamix/entrances.json` stores absolute paths under independent edition keys such as `wwf-2000/chris-jericho` and `wcw-1998/jericho`. An explicitly cleared assignment suppresses a legacy filename for that row. Saving replaces the settings file atomically. A corrupt or unknown version disables saving to protect the original.
 
-The automatic name table uses `catalogue.h` for each original ID and attire mask. The same lookup selects the playback key at entrance time. Both Jericho rows can store files now. Only the WWF version has a playable ID in this build. The Rock is `wwf-2000/rock`. The default music is his in-game theme until a local track is supplied.
+The automatic name table uses `catalogue.h` for each original ID and attire mask. The same lookup selects the playback key at entrance time. The two Jericho entries have distinct playable IDs. Kanyon and Mortis share a slot and use separate keys selected by Type. The Rock is `wwf-2000/rock`. The default music is his in-game theme until a local track is supplied.
 
 ## Stage and viewer
 

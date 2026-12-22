@@ -10,8 +10,13 @@ namespace megamix::layers {
 // submission, never the buffer alone. N64 colour addresses use 24 bits.
 // The pose sampler and renderer consume a cut independently. Do not blend
 // through a change of coordinate system or rely on camera-distance heuristics.
+// The walk controller and guest draw hooks run on the simulation thread.
+// Four complete 39-frame walk cycles align the stride across the door cut.
+constexpr unsigned escortTicks=4*39;
+inline int corridorFrame=-1;
 inline std::atomic<unsigned> cutSerial{0};
 inline std::atomic_bool entrance{false};
+inline std::atomic_bool selection{false};
 inline std::atomic<uint64_t> backdrop{0};
 
 inline uint64_t stamp(uint64_t workload, uint32_t address) {

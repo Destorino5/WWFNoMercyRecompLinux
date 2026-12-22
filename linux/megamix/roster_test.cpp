@@ -1,5 +1,6 @@
 // Standalone synthetic RAM test. No ROM or artwork required.
 #include "roster.h"
+extern "C" void nm_roster_loaded(unsigned);
 #include "display.h"
 #include <algorithm>
 #include <cassert>
@@ -14,6 +15,7 @@ uint32_t nm_roster_base(uint8_t*, uint32_t);
 uint32_t nm_roster_cell(uint8_t*, uint32_t, uint32_t);
 uint32_t nm_roster_index(uint32_t);
 uint32_t nm_roster_id(uint32_t);
+uint32_t nm_roster_bio(uint8_t*, uint32_t, uint32_t);
 uint32_t nm_roster_record(uint8_t*, uint32_t, int);
 uint32_t nm_roster_position(uint32_t);
 uint32_t nm_roster_random(uint8_t*, uint32_t);
@@ -102,6 +104,15 @@ int main() {
         assert(nm_roster_position(id)==page*256+cell && nm_roster_random(r,65+i)==index);
         auto record=nm_roster_record(r,index,0), moves=nm_roster_record(r,index,1);
         assert(record>=end && moves>=record+78 && moves+216<=0x807d0000);
+        for (unsigned t=0;t<4;++t) {
+            const auto bio=nm_roster_bio(r,index,t|0x3100);
+            assert(bio==record+t*78 && bio+78<=moves);
+            for (unsigned offset:{0u,21u}) {
+                const auto label=displayName(id,offset!=0,t);
+                for (unsigned j=0;j<=label.size();++j)
+                    assert(read<uint8_t>(bio+offset+j)==label[j]);
+            }
+        }
         end=moves+216;
         auto shortName=displayName(id,true);
         assert(shortName==(count!=reserved ? imports[i].shortName : "DDP "+std::to_string(101+i).substr(1)));
@@ -139,6 +150,26 @@ int main() {
     write<uint16_t>(0x457a4,0x2a);
     update(r);
     assert(!preview(0));
+
+    // Confirming the card switches to the match screen before it fades.
+    for (unsigned type=0;type<4;type++) {
+        write<uint16_t>(0x457a4,0x19);
+        for (unsigned i=0;i<4;i++) {
+            write<uint32_t>(0x1064b0+i*4,firstId+i);
+            write<uint32_t>(0x106660+i*4,(type+i)&3);
+            write<uint16_t>(0x76264+i*2,firstId+i);
+            write<uint8_t>(0x7626c+i,0);
+        }
+        update(r);
+        write<uint16_t>(0x457a4,0x2a);
+        for (unsigned i=0;i<4;i++) write<uint32_t>(0x1064b0+i*4,~0u);
+        update(r);
+        for (unsigned i=0;i<4;i++) {
+            assert(model(r,i).attire==((type+i)&3));
+            nm_roster_loaded(i);
+            assert(model(r,i).attire==0);
+        }
+    }
 
     // The Rock starts in the first slot. The fifth and sixth entrants
     // both reuse it, with the command change preceding the model swap.

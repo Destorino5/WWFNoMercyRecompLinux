@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <climits>
 #include <memory>
 #include <unordered_map>
 
@@ -254,6 +255,64 @@ void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     out.pair(0xdf000000, 0);
 }
 
+// Match duplicate border vertices by bind position AND owning joint. The
+// imported skin is split into textured pieces. In NW2E the chest normal at
+// the throat points up, while the very same point on the neck faces forward.
+// A hard lighting step there looks like a block under the jaw at select zoom.
+void bindSeams(Outfit& out) {
+    auto at=[&](unsigned i,unsigned j){return out.vertices.data()+out.parts[i].vertices/4+4*j;};
+    for (unsigned part:{1u,4u,7u,11u,14u,16u}) {
+        const auto& dst=out.parts[part];
+        for (unsigned j=0;j<dst.high+dst.low;j++) {
+            const auto owner=joints[part][j>=dst.high];
+            // Retain the sharp underside of the chin and the hairline.
+            if (owner==headJoint) continue;
+            auto* v=at(part,j);
+            const auto& src=out.parts[owner];
+            for (unsigned k=src.high+src.low;k<src.count;k++) {
+                auto* n=at(owner,k);
+                if (v[0]!=n[0] || v[1]!=n[1]) continue;
+                // The rigid piece owns the lighting. UVs, palette and
+                // optional equipment stay with their respective meshes.
+                v[3]=n[3];
+                break;
+            }
+        }
+    }
+}
+
+// NW2E's mirrored 64x32 neck atlas has a column of baked chin shadow
+// that runs all the way down to the collar. Keep it under the jaw and
+// taper it into the neighbouring skin tone at the shared chest edge.
+// Work in the fighter's own CI4 palette, including alternate skin tones.
+void softenCollar(Data& tex, const Data& pal) {
+    if (tex.size()!=8+32*32 || tex[0]!=63 || tex[1]!=31 || u16(tex,2)!=16 ||
+        !(tex[4]&1) || pal.size()<32) return;
+    auto sample=[&](int x,int y) { return (tex[8+32*y+x/2] >> (x%2 ? 0 : 4)) & 15; };
+    const unsigned collar=u16(pal,2*sample(44,30));
+    auto channel=[](unsigned value,int shift) { return int((value>>shift)&31); };
+    for (int y=19;y<32;y++) for (int x=54;x<64;x++) {
+        const auto source=u16(pal,2*sample(x,y));
+        if (channel(source,11)>=channel(collar,11) || !(source&collar&1)) continue;
+        const int weight=(y-18)*std::min(x-53,4);
+        int best=0, error=INT_MAX;
+        for (int i=0;i<16;i++) {
+            const unsigned candidate=u16(pal,2*i);
+            if (!(candidate&1)) continue;
+            int distance=0;
+            for (int shift:{11,6,1}) {
+                const int delta=52*channel(candidate,shift) -
+                    (52-weight)*channel(source,shift) - weight*channel(collar,shift);
+                distance+=delta*delta;
+            }
+            if (distance<error) { best=i; error=distance; }
+        }
+        auto& byte=tex[8+32*y+x/2];
+        const int shift=x%2 ? 0 : 4;
+        byte=uint8_t((byte&~(15<<shift)) | (best<<shift));
+    }
+}
+
 void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
     const unsigned group=id>>8, index=(id&255)-1;
     const unsigned shape = u16(rom, pointer(rom, 0x32598, group) + 2 * index) & 127;
@@ -282,12 +341,14 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
         auto tex = file(rom, u16(rom, textures + i * 4 + 2));
         if (feature == 3) dye(colors,(rom[attire+3]-1u)&15,(rom[attire+2]-1u)&15,pal);
         skin(rom, part, shade, pal);
+        if (part==neck) softenCollar(tex,pal);
         append(out, part, model, tex, pal);
     }
     if (out.cursor() - out.page > vertexLast - base || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
     if (out.parts[neck].high + out.parts[neck].low != out.parts[neck].count)
         throw std::runtime_error("Unexpected DDP neck joint binding");
+    bindSeams(out);
     weldShirt(out, id==4 && choice(1)==7);
 }
 
@@ -378,6 +439,8 @@ struct Lighting {
     }
 };
 
+#include "escort.inc"
+
 void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
     std::array<uint32_t, 28> nodes{};
     for (unsigned i = 1; i < nodes.size(); ++i) {
@@ -454,6 +517,10 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         // The neck is entirely welded to head and chest. Submit the whole
         // assembly through the face node even when the stock costume omits
         // a connector or hair draw. No extra pose or interpolation state.
+        if (i==chest && slot==0 && layers::corridorFrame>=0) {
+            const unsigned set=escort::assemble(ram,parity,matrices,layers::corridorFrame);
+            if (set) put(0xde000000,set);
+        }
         if (i==chest && trunk) mesh(2,false);
         if (i == headJoint) {
             mesh(neck, false);

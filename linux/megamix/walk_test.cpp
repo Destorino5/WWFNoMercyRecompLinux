@@ -411,7 +411,7 @@ int main() {
         set(0xa4038,megamix::roster::menuId(slot));
         set(0xa10d4,0);
         update(3); update(4);
-        unsigned stage=0, steps=0, high=0;
+        unsigned stage=0, steps=0, high=0,holdChanges=0,last=0;
         int snow=-1;
         for (unsigned i=0;i<2080 && !readWord(0xa10d4);i++) {
             update(5);
@@ -421,14 +421,33 @@ int main() {
                     unsigned k=readWord(actor+0x2f4)&0xffff;
                     assert(k<62);
                     if (k==31) ++high;
+                    if (tick>=232 && tick<304 && !megamix::pyro::stockOnly()) {
+                        assert(k>=32 && k<=44);
+                        if (k!=last) ++holdChanges;
+                        last=k;
+                    }
                 }
             }
             if (phase==6 && tick<432) {
                 assert(anim()==0x4468);
                 assert(position(actor+0x25c)==1646.f-3.f*tick);
+                if (slot==13) {
+                    assert(std::abs(position(0x104478))<180);
+                    if (tick==431) assert(position(0x10447c)>470);
+                }
                 ++steps;
             }
             if (phase==7) {
+                if (slot==13 && (tick==80 || tick==145)) {
+                    constexpr unsigned head=0xa1130+5*0x7c;
+                    set(head,std::bit_cast<unsigned>(282.f));
+                    set(head+4,0); set(head+8,std::bit_cast<unsigned>(90.f));
+                    nm_walk_gaze(ram.data(),1);
+                    assert(position(head)==282.f);
+                    nm_walk_gaze(ram.data(),0);
+                    assert(position(head)==180.f && position(head+8)==180.f);
+                    assert(tick==80 ? position(head+4)>50 : position(head+4)<0);
+                }
                 nm_walk_draw(ram.data());
                 if (slot!=13) assert(reactions.size()==1+unsigned(tick>=(slot==2?25:10)));
             } else assert(reactions.size()<=1);
@@ -439,13 +458,16 @@ int main() {
             } else assert(now<0);
         }
         const bool stock=megamix::pyro::stockOnly();
-        if (slot==7) assert(stage==262+(stock?0:60) && high==(stock?1:61));
+        if (slot==7) {
+            assert(stage==262+(stock?0:60) && high==1 && (stock || holdChanges>=30));
+            assert((reactions==std::vector<unsigned>{0x48,0x47}));
+        }
         assert(steps==432 && phase==7);
         if (slot==13) {
             assert(snow>900);
             assert((reactions==std::vector<unsigned>{0x47,0x47,0x49,0x49,0x47}));
-        } else assert(reactions.size()==2 && reactions.front()==reactions.back());
-        assert(reactions.front()==(slot==8?0x4f:slot==4?0x48:0x47));
+        } else if (slot!=7) assert(reactions.size()==2 && reactions.front()==reactions.back());
+        assert(reactions.front()==(slot==8?0x4f:slot==4 || slot==7?0x48:0x47));
         update(29);
     }
     megamix::january=false;
@@ -456,9 +478,21 @@ int main() {
         set(0xa10d4,0);
         update(3);
         update(4);
+        update(5);
+        assert(megamix::layers::corridorFrame==0);
+        update(29);
+        assert(megamix::layers::corridorFrame<0 && !megamix::layers::entrance);
+        update(3);
+        update(4);
+        for (unsigned t=0;t<megamix::layers::escortTicks;t++) {
+            update(5);
+            assert(megamix::layers::corridorFrame==int(t) && phase==5 && anim()==0x4468);
+            assert(nm_walk_diamond_frame(ram.data())<0 && !megamix::pyro::readCue().graveTick);
+        }
         float prev=199, prevZ=146;
         for (unsigned t=0;t<200+238+147;++t) {
             update(5);
+            assert(megamix::layers::corridorFrame<0);
             auto x=position(actor+0x254), z=position(actor+0x25c);
             assert(phase==5 && std::abs(x-prev)<5);
             if (z>=0) assert(x>=198);

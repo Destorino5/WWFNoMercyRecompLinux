@@ -186,3 +186,11 @@ Follow up on a real display.
 - Exercise a standard solo RAW exhibition and a different venue, plus a
   manager or team entrance. Return to the menu, start another match and
   check that the camera and entrance actor have reset.
+
+## Test 8.1 · shared depth and the backstage shot
+
+The standard venue and WCW entrances share the perspective depth path in the Linux RT64 framebuffer renderer. Solid triangles that previously used draw order get a depth-tested shader variant and one clear on RT64’s transient attachment per raster scene. Keep guest depth images, decals, blended effects and flat screen art in their original passes. The game’s crowd artwork can still be part of a single plane. Keep the wide camera inside the usable aisle for these views. The diagnostic switch `NM_PAINTERS_ORDER=1` disables the new depth path.
+
+Glacier’s level scan affects the head during the rope pose. It blends back before the dismount. The Rock keeps his own pose. Booker T uses a moving section of his own motion while the flames continue. His 30 Hz event track requests cheer 48 after the stage burst and 47 in the ring.
+
+For solo Goldberg, four 39-tick walk cycles precede the stage approach. The corridor and two guards use the game’s perspective pass. The guards share the walk motion with different offsets and draw through their own uniformed geometry. Each pose uses its own task parity. Two 64 KiB expansion pages at `0x7E0000` and `0x7F0000` contain the view, commands, vertices and face materials. No roster or manager record is allocated. The stage clock starts after the camera cut. A skip clears the corridor state, and the original-effects override omits this sequence.

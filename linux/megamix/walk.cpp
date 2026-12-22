@@ -96,7 +96,10 @@ struct Entrance {
     bool giant() const { return !ddp && id==kane; }
     unsigned entryTicks() const { return giant() ? mount+stepOver : slideTicks; }
     unsigned matWalk() const { return (champ() || ice())?61:giant()?66:35; }
-    unsigned approach() const { return nitro?200:55; }
+    unsigned backstage() const {
+        return gold() && !megamix::pyro::stockOnly() ? megamix::layers::escortTicks : 0;
+    }
+    unsigned approach() const { return (nitro?200:55)+backstage(); }
     // A stationary beat inside the sparks before the original salute.
     unsigned curtain() const { return gold() && !megamix::pyro::stockOnly()?238:0; }
     bool flat() const { return megamix::flatAisle(venue,nitro); }
@@ -263,7 +266,21 @@ float stageDepth(unsigned tick, unsigned duration, bool souled) {
 }
 
 void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
-    const unsigned approachTicks=e.approach(), duration=e.stageDuration;
+    if (tick<e.backstage()) {
+        // One continuous walk. The camera tracks back down the service
+        // corridor before cutting on the same foot to the venue's entrance.
+        megamix::layers::corridorFrame=int(tick);
+        const float z=1200+4*(e.backstage()-tick);
+        const float wide=ease((tick-10.f)/44.f)*(1-ease((tick-116.f)/40.f));
+        vec(r,o+0x254,0,0,z);
+        write32(r,o+0x260,2048);
+        write16(r,o+pose,walk);
+        write16(r,o+poseFrame,tick%39);
+        shot(r,-14+30*ease(tick/float(e.backstage())),151-30*wide,z-152-264*wide,151-53*wide,z);
+        return;
+    }
+    tick-=e.backstage();
+    const unsigned approachTicks=e.approach()-e.backstage(), duration=e.stageDuration;
     const unsigned approach = std::min(tick, approachTicks);
     const unsigned poseTick = tick - approach;
     const auto hold=e.curtain();
@@ -283,11 +300,18 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
         write16(r, o+poseFrame, poseTick%39);
     } else {
         write16(r, o+pose, e.stageClip());
-        // Hold Booker's high V, then let the original recovery play out.
-        // The cue clock continues throughout the hold.
+        // Revenge 1D15 has a second breath in keys 32..44. Ease through
+        // those shoulders, wrists and head in both directions while the
+        // columns burn. Keep the initial lift and the recovery at full pace.
         const unsigned extra=e.saluteHold();
         unsigned key=poseTick-hold;
-        if (key>31) key-=std::min(extra,key-31);
+        if (extra && key>=32) {
+            if (key>=44+extra) key-=extra;
+            else {
+                const float t=(key-32)/float(12+extra);
+                key=unsigned(std::lround(38.f-6.f*std::cos(3*3.14159265f*t)));
+            }
+        }
         write16(r, o+poseFrame, std::min(key,duration-hold-extra-1));
     }
     // Front-on reveal, tighten on the approach, then open up for both arms.
@@ -341,7 +365,7 @@ float bootOffset(const uint8_t* r, Entrance& e, float z) {
     return e.groundOffset * ease((z-apron)/45.f);
 }
 
-void aisleShot(uint8_t* r, float y, float z, bool running) {
+void aisleShot(uint8_t* r, float y, float z, bool running, bool panorama=false) {
     // Stay between the guardrails. The former x=385 side shot placed the
     // camera among the flat crowd sections, exposing their edges on cuts.
     // Rise before the camera crosses the top rope at the end of the aisle.
@@ -349,7 +373,12 @@ void aisleShot(uint8_t* r, float y, float z, bool running) {
     const bool centre = entrance.game() || entrance.champ() || entrance.giant();
     const float x = centre ? 0.f : 72.f * (2 * ease((rampStart-z) / 1300.f) - 1);
     const float distance = running ? 405.f : centre ? 444.f : 510.f;
-    shot(r, x, y + 156 + 335*lift, std::lerp(z-distance, 42.f, lift), y + 110, z);
+    // Widen by moving up and back over the centre line. A lateral
+    // crane through the sprite bleachers puts signs across the aisle.
+    // Preserve a view over the apron until the cut to the entry action.
+    const float wide=panorama ? ease((1580-z)/640)*(1-ease((790-z)/440)) : 0.f;
+    shot(r,x+wide*105,y+156+335*lift+wide*432,
+         std::lerp(z-distance,42.f,lift)-wide*490,y+110+wide*85,z-320*wide);
 }
 
 // Face the direction of travel in the guest's 12-bit yaw convention.
@@ -634,6 +663,7 @@ extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
     if (entrance.active && (entrance.champ() || entrance.ice()) && entrance.phase==7)
         cornerContact(r,ctx,0);
     if (entrance.active) nm_megamix_entrance(r, 0, 0, 0, 0, 0, nullptr);
+    megamix::layers::corridorFrame=-1;
     entrance = {};
 }
 
@@ -752,9 +782,12 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         const auto who=megamix::roster::resolve(e.id);
         const unsigned pop=who==Wrestler::Jericho98?0x4f:who==Wrestler::Benoit?0x48:0x47;
         unsigned reaction=0;
-        const unsigned mark=e.booker()?23:e.gold()?25:e.sprint()?77:
+        // The 0x47 reaction is rate-limited by the guest. Give Booker's
+        // stage pose its own cheer voice as the arms settle, clear of the
+        // frame-23 ignition and the sustained bed under the lower third.
+        const unsigned mark=e.booker()?36:e.gold()?25:e.sprint()?77:
             std::min(48u,(e.stageDuration-e.curtain())*2/5);
-        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=pop;
+        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=e.booker()?0x48:pop;
         if (phase==7 && e.finale==e.ringClip()) {
             if (e.ice()) {
                 if (e.tick==72 || e.tick==iceSalute+31) reaction=0x47;
@@ -773,7 +806,8 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     const bool iceCut=e.ice() && ((phase==6 && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks) ||
         (phase==7 && (e.tick==iceCorner || e.tick==iceCentre)));
     const bool stageCut = phase==3 && ((e.id==kane && (e.tick==118 || e.tick==235)) || (e.ddp && e.tick==155));
-    if ((!e.tick && phase>=5) || stageCut || slideCut || poseCut || iceCut)
+    const bool doorCut=phase==5 && e.backstage() && e.tick==e.backstage();
+    if (doorCut || (!e.tick && phase>=5) || stageCut || slideCut || poseCut || iceCut)
         ++megamix::layers::cutSerial;
     nm_megamix_entrance(r, player, e.id, phase, e.tick++, e.venue, ctx);
 }
@@ -811,7 +845,9 @@ extern "C" int nm_walk_water_frame(const uint8_t* r) {
 
 extern "C" void nm_walk_draw(uint8_t* r) {
     auto& e = entrance;
-    const bool mist=megamix::isHavoc() && !megamix::pyro::stockOnly() &&
+    megamix::layers::corridorFrame=-1;
+    const bool behind=e.active && e.phase==5 && e.tick && e.tick<=e.backstage() && !word(r,multiActor);
+    const bool mist=!behind && megamix::isHavoc() && !megamix::pyro::stockOnly() &&
         (e.active ? e.phase==5 : word(r,0x159628)==10 && half(r,0x457a4)==0x2a);
     megamix::pyro::graveMist(mist);
     if (!e.active) return;
@@ -924,10 +960,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         }
         else if (e.giant() && e.walk==walk)
             write16(r,o+poseFrame,(tick+39+24-aisle%39)%39);
-        if (e.ice()) {
-            const float wide=ease((1450-z)/660)*(1-ease((600-z)/250));
-            shot(r,165+642*wide,y+170+465*wide,z-491-548*wide,y+118+78*wide,z-368*wide);
-        } else aisleShot(r, y, z, e.sprint());
+        aisleShot(r,y,z,e.sprint(),e.ice());
     } else {
         if (e.ice()) {
             if (tick<iceCorner) { corner(r,o,tick,true); return; }
@@ -966,15 +999,31 @@ extern "C" void nm_walk_draw(uint8_t* r) {
 // The camera, managers and other copies of the action retain their poses.
 extern "C" void nm_walk_gaze(uint8_t* r,unsigned slot) {
     const auto& e=entrance;
-    if (slot || !e.active || (!e.game() && !e.gold())) return;
-    const int frame=e.gold() ? nm_walk_diamond_frame(r) : nm_walk_water_frame(r);
-    if (frame<0) return;
-    auto pitch=[&](unsigned joint,float degrees,float amount) {
-        const unsigned addr=0xa1130+joint*jointStride;
+    if (slot || !e.active) return;
+    auto rotate=[&](unsigned joint,unsigned axis,float degrees,float amount) {
+        const unsigned addr=0xa1130+joint*jointStride+axis*4;
         const float angle=std::bit_cast<float>(word(r,addr));
         if (std::isfinite(angle)) write32(r,addr,std::bit_cast<uint32_t>(
             angle+amount*std::remainder(degrees-angle,360.f)));
     };
+    if (e.ice() && e.phase==7 && e.tick && e.tick<=iceCorner) {
+        // The shared climb's 43CF track reaches 282 degrees of pitch.
+        // Use a level gaze in the actor's local frame. Retain the original
+        // body turn, grip and dismount, including the Rock's own head keys.
+        const float f=float(e.tick-1);
+        const float weight=ease((f-32)/18)*(1-ease((f-164)/22));
+        if (weight>0) {
+            const float yaw=25+32*ease((f-44)/38)-61*ease((f-90)/55)+16*ease((f-151)/26);
+            rotate(5,0,180,weight);
+            rotate(5,1,yaw,weight);
+            rotate(5,2,180,weight);
+        }
+        return;
+    }
+    if (!e.game() && !e.gold()) return;
+    const int frame=e.gold() ? nm_walk_diamond_frame(r) : nm_walk_water_frame(r);
+    if (frame<0) return;
+    auto pitch=[&](unsigned joint,float degrees,float amount) { rotate(joint,0,degrees,amount); };
     if (e.gold()) {
         if (e.curtain()) {
             float bow=ease(frame/32.f)*(1-ease((frame-201.f)/36.f));

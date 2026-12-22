@@ -92,6 +92,22 @@ struct Manager final : Rml::EventListener {
     std::future<links::Result> incoming;
     std::string destination, title, selectedID;
     Track importing=Video;
+    string shared(const string& key,unsigned track) const {
+        const auto& path=edits.at(key)[track];
+        string names;
+        if (path.empty()) return names;
+        for (const auto& other:catalogue::entries) {
+            const auto id=other.key();
+            if (id==key || edits.at(id)[track]!=path) continue;
+            if (!names.empty()) names+=", ";
+            names+=other.label();
+        }
+        return names;
+    }
+    string assignment(const string& key,unsigned track,string confirmation) const {
+        const auto names=shared(key,track);
+        return names.empty()?confirmation:"Shared with "+names+". Save to keep this assignment.";
+    }
     void checkImport() {
         if (!incoming.valid() || incoming.wait_for(0s)!=std::future_status::ready) return;
         dirty=true;
@@ -101,9 +117,34 @@ struct Manager final : Rml::EventListener {
             if (!result.file.empty()) {
                 edits.at(destination)[importing]=result.file;
                 changed=true;
-                message=std::string(importing==Video?"Assigned video to ":"Assigned music to ")+title+". Save to apply.";
+                message=assignment(destination,importing,
+                    std::string(importing==Video?"Assigned video to ":"Assigned music to ")+title+". Save to apply.");
             } else message=result.error;
         } catch (...) { message="Could not store the download. Check free space and permissions."; }
+    }
+    std::future<SaveResult> saving;
+    std::stop_source stopSave;
+    void checkSave() {
+        if (saving.wait_for(0s)!=std::future_status::ready) return;
+        dirty=true;
+        try {
+            auto result=saving.get();
+            if (!result) {
+                if (stopSave.stop_requested()) message="Save cancelled. Your edits are still here.";
+                else if (!result.failedFile.empty()) message="Nothing saved. Check space and access for "+result.failedFile.string();
+                else message="Nothing saved. Check your profile folder and free space.";
+                return;
+            }
+            media::init(dir/"media");
+            if (!result.unavailable) { finish(); return; }
+            config=Settings::load(dir);
+            original=edits=effective(dir/"media",config);
+            message="Saved. "+to_string(result.unavailable)+" unavailable files kept their old paths. Check Missing.";
+            changed=discarding=review=false;
+            assigned=true;
+            query.clear();
+            page=0;
+        } catch (...) { message="Could not finish saving. Check your profile and free space."; }
     }
     bool discarding=false;
     void request(string cmd) {
@@ -148,6 +189,7 @@ struct Manager final : Rml::EventListener {
         }
     }
     void finish() {
+        stopSave.request_stop();
         cancel.request_stop();
         stopImport.request_stop();
         selectedID.clear();
@@ -193,6 +235,16 @@ struct Manager final : Rml::EventListener {
     void process() {
         applyScan();
         checkImport();
+        if (saving.valid()) {
+            if (action=="close") {
+                stopSave.request_stop();
+                message="Cancelling...";
+                dirty=true;
+            }
+            action.clear();
+            checkSave();
+            return;
+        }
         if (action.empty()) return;
         string cmd=std::exchange(action,{});
         dirty=true;
@@ -213,9 +265,15 @@ struct Manager final : Rml::EventListener {
                     message="Finish the import or cancel it first."; return;
                 }
                 if (pending.valid() && !cancel.stop_requested()) {message="Finishing folder scan...";return;}
-                for (auto& [key,pair]:edits) if (pair!=original[key]) config.paths[key]=pair;
-                if (!config.save(dir)) { message="Could not save entrances.json. Check your profile folder."; return; }
-                media::init(dir/"media");
+                if (!config.writable) {message="Cannot read entrances.json. Existing file protected."; return;}
+                Settings next=config;
+                for (auto& [key,pair]:edits) if (pair!=original.at(key)) next.paths[key]=pair;
+                stopSave=std::stop_source{};
+                try {
+                    saving=std::async(std::launch::async,&Settings::save,std::move(next),dir,stopSave.get_token());
+                    message=config.copyMedia ? "Copying assigned files into your profile..." : "Saving assignments...";
+                } catch (...) { message="Could not start saving. Your edits are still here."; }
+                return;
             }
             finish(); return;
         }
@@ -247,6 +305,12 @@ struct Manager final : Rml::EventListener {
         }
         if (!selectedID.empty()) return;
         if (cmd=="scan" && incoming.valid()) { message="Finish the download before scanning.";return; }
+        if (cmd=="copy") {
+            config.copyMedia=!config.copyMedia;
+            changed=true;
+            message=config.copyMedia ? "Save copies existing and future files into your profile. Originals stay in place."
+                                     : "New files will use their original paths. Existing copies stay in your profile.";
+        }
         if (cmd=="stats") {config.diagnostics=!config.diagnostics;changed=true;}
         if (cmd=="next") ++page;
         if (cmd=="prev" && page) --page;
@@ -290,7 +354,7 @@ struct Manager final : Rml::EventListener {
                     if (reviewIndex>=result.review.size()) reviewIndex=0;
                     review=!result.review.empty();
                 }
-                message="Assigned "+path.filename().string()+". Save to apply.";
+                message=assignment(key,track,"Assigned "+path.filename().string()+". Save to apply.");
             }
             changed=true;
         }
@@ -298,6 +362,12 @@ struct Manager final : Rml::EventListener {
     void render() {
         if (!doc || !dirty) return;
         dirty=false;
+        if (saving.valid()) {
+            doc->SetInnerRML("<div class='box'><div class='toolbar'><div class='heading'>Entrances</div>"
+                "<div class='action' data-do='close'>Cancel</div></div><div>"+esc(message)+"</div>"
+                "<div class='small'>Original files stay in place. You can cancel with Back or Escape.</div></div>");
+            return;
+        }
         order.clear();
         for (size_t i=0;i<std::size(catalogue::entries);++i) {
             auto& e=catalogue::entries[i];
@@ -316,6 +386,7 @@ struct Manager final : Rml::EventListener {
             html<<"<div class='action"<<(primary?" primary":"")<<"' data-do='"<<key<<"'>"<<label<<"</div>";
         };
         html<<"<div class='box'><div class='toolbar'><div class='heading'>Entrances</div>";
+        button("copy",config.copyMedia?"Copy to profile on":"Copy to profile off",config.copyMedia);
         button("stats",config.diagnostics?"FPS on":"FPS off");
         button("scan",pending.valid()?"Scanning...":"Scan folder");
         button(discarding?"discard":"close",discarding?"Discard":"Back");
@@ -341,12 +412,14 @@ struct Manager final : Rml::EventListener {
                 const bool missing=!p.empty() && !playable(p);
                 const bool edited=p!=original.at(e.key())[k];
                 string fallback = !k ? "Choose video" : (pair[0].empty()?"Choose music":"Use video audio");
-                string label=p.empty()?fallback:(missing?"Missing · ":"")+p.filename().string();
+                const string names=shared(e.key(),k);
+                const string detail=names.empty()?p.string():"Shared with "+names+" · "+p.string();
+                string label=p.empty()?fallback:(missing?"Missing · ":names.empty()?"":"Shared · ")+p.filename().string();
                 html<<"<div class='asset'>";
                 if (!k && !review)
                     html<<"<div class='tube' data-do='yt"<<i<<"' data-path='Use a YouTube link from the clipboard'>YouTube</div>";
                 html<<"<div data-do='set"<<field<<"' class='path "
-                    <<(missing?"warn":edited?"new":p.empty()?"empty":"")<<"' data-path=\""<<esc(p.string())<<"\">"
+                    <<(missing?"warn":edited?"new":p.empty()?"empty":"")<<"' data-path=\""<<esc(detail)<<"\">"
                     <<esc(label)<<"</div><div class='clear' data-do='del"<<field<<"'>"<<(p.empty()?"":"×")<<"</div></div>";
             }
             html<<"</div>";
@@ -363,7 +436,7 @@ struct Manager final : Rml::EventListener {
             doc->SetInnerRML(html.str());
             return;
         }
-        if (review) html<<"Click the matching "<<(type(result.review[reviewIndex])==Video?"video":"music")<<" slot for "
+        if (review && !discarding) html<<"Click the matching "<<(type(result.review[reviewIndex])==Video?"video":"music")<<" slot for "
                         <<esc(result.review[reviewIndex].filename().string());
         else html<<esc(message);
         html<<"</div>"<<page+1<<" / "<<count;
@@ -408,6 +481,14 @@ bool handle(const SDL_Event& event) {
         diagnostics=!diagnostics; return true;
     }
     if (!manager.doc) return false;
+    if (manager.saving.valid()) {
+        if ((event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_ESCAPE) ||
+            (event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_B))
+            manager.request("close");
+        return event.type==SDL_KEYDOWN || event.type==SDL_KEYUP || event.type==SDL_MOUSEWHEEL ||
+               event.type==SDL_CONTROLLERAXISMOTION || event.type==SDL_CONTROLLERBUTTONDOWN ||
+               event.type==SDL_CONTROLLERBUTTONUP;
+    }
     if (event.type==SDL_CONTROLLERAXISMOTION || event.type==SDL_KEYUP) return true;
     if (event.type==SDL_MOUSEWHEEL) {
         manager.request(event.wheel.y>0?"prev":"next"); return true;
