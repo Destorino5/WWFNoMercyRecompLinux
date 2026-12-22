@@ -50,6 +50,7 @@ inline constexpr Move moves[]{
     {173,{0x1c2b,84,20,0},   {0x1c2c,84,22,0,43,81},0,1,25},
     {171,{0x1c23,62,20,0},   {0x1c24,62,22,0,50,60},0,1,41},
     {173,{0x1c27,75,2,0x60}, {0x1c28,61,23,0,41,54},38,1,41},
+#include "action_pairs.inc"
 };
 constexpr unsigned count=std::size(moves)*2;
 constexpr unsigned index(unsigned id) { return uint16_t(id)-action; }
@@ -98,6 +99,46 @@ static_assert([] {
     }
     return true;
 }());
+
+// Only use a cross-category native clip when the attack AND reaction
+// match. The US rule remains in the player's move bank. 800EC698 calls
+// this path after the damage/reversal pointers have been selected.
+struct Shared { uint16_t lead, receiver, native; };
+inline constexpr Shared shared[] {
+#include "shared_actions.inc"
+};
+constexpr unsigned sharedAction=0x7100;
+static_assert(action+count<=sharedAction && sharedAction+std::size(shared)<0x8000);
+static_assert(eventAddress(action+count-1)+16<=0x7e0000);
+struct BindingKey { uint16_t field, master, lead, receiver; };
+inline constexpr BindingKey extensions[] {
+#include "action_routes.inc"
+};
+constexpr unsigned resolve(const BindingKey& key) {
+    for (unsigned i=0;i<std::size(shared);++i)
+        if (shared[i].lead==key.lead && shared[i].receiver==key.receiver)
+            return sharedAction+i;
+    for (unsigned i=0;i<std::size(moves);++i)
+        if (!moves[i].contact && moves[i].actor.file==key.lead &&
+            moves[i].other.file==key.receiver)
+            return action+2*i;
+    return 0;
+}
+static_assert([]{
+    for (auto key:extensions) if (!resolve(key)) return false;
+    return true;
+}());
+// Resolve once while reading the person's actual moves. A different
+// defender, empty donor field or custom rule falls through unchanged.
+inline unsigned extension(revenge::Bytes data, unsigned field, unsigned master) {
+    for (const auto& key:extensions) {
+        if (key.field!=field || key.master!=master) continue;
+        if (revenge::u16(data,2*field)+0x110b!=key.lead) continue;
+        if (key.receiver && revenge::u16(data,2*field+2)+0x110b!=key.receiver) continue;
+        return resolve(key);
+    }
+    return 0;
+}
 
 struct Pair {
     std::array<std::array<uint8_t,16>,count> effects{};

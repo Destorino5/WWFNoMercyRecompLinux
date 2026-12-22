@@ -2,6 +2,7 @@
 // runs without starting a renderer or a match. See docs/megamix-test-5.md.
 #include "funcs.h"
 #include "cutter.h"
+#include "page_moves.h"
 #include "revenge.h"
 #include "walk.h"
 #include <cassert>
@@ -95,6 +96,70 @@ int main(int argc,char** argv) {
             }
         }
     }
+    // Run every additional route through the real generated action selector
+    // and both track lookups. Exercise each private pair's full key stream
+    // once here, including the caller's side offset, with memory guards.
+    unsigned extended=0, borrowed=0;
+    std::array<bool,cutter::count> covered{};
+    for (pageSlot=1;pageSlot<std::size(roster::imports);++pageSlot) {
+        const auto bank=revenge::file(image,roster::imports[pageSlot].moves);
+        for (const auto& row:revenge::pageRules) {
+            const unsigned rule=row.master[pageSlot-1];
+            const auto expected=cutter::extension(bank,row.field,rule);
+            if (!expected) continue;
+            ++extended;
+            recomp_context ctx{};
+            const gpr actor=int32_t(0x80159990);
+            MEM_W(0x2e4,actor)=int32_t(0x80334000);
+            MEM_H(0x8fa70+row.command*2,0xffffffff80000000ull)=rule;
+            ctx.r29=int32_t(0x80333000);
+            ctx.r4=actor;ctx.r5=0;ctx.r6=row.command;
+            func_800EC698(rdram,&ctx);
+            assert(unsigned(MEM_H(0x30a,actor))==expected);
+            assert(nm_finisher_action(0x448,row.command,rule)==rule);
+            assert(nm_finisher_action(0,row.command,0xffff)==0xffff);
+            bool local=cutter::track(expected);
+            if (!local) ++borrowed;
+            const bool pair=local?bool(cutter::move(expected).other.file):
+                bool(cutter::shared[expected-cutter::sharedAction].receiver);
+            for (unsigned side=0;side<=unsigned(pair);++side) {
+                ctx.r4=actor;ctx.r5=side;
+                func_80130878(rdram,&ctx);
+                const unsigned id=ctx.r2;
+                if (!local) {
+                    assert(id==cutter::shared[expected-cutter::sharedAction].native+side);
+                    continue;
+                }
+                assert(id==expected+side && cutter::track(id));
+                assert(cutter::source(id)==0x110bu+revenge::u16(bank,2*(row.field+side)));
+                if (covered[cutter::index(id)]) continue;
+                covered[cutter::index(id)]=true;
+                const auto src=ddpMotion(cutter::source(id));
+                ctx.r4=int32_t(0x80330000);ctx.r5=id;
+                func_80011BD8(rdram,&ctx);
+                const auto& role=cutter::role(id);
+                assert(MEM_BU(4,0xffffffff80330000ull)==role.ticks);
+                assert(MEM_BU(7,0xffffffff80330000ull)==role.exit);
+                assert(MEM_BU(20,0xffffffff80330000ull)==role.recovery);
+                ctx.r4=id;
+                func_80011D30(rdram,&ctx);
+                assert(uint32_t(ctx.r2)==0x80000000+cutter::eventAddress(id));
+                for (unsigned i=0;i<14;i+=2) assert(MEM_BU(i,ctx.r2)<=role.ticks);
+                const gpr cache=0xffffffff80069f20ull+side*0xc0;
+                for (unsigned j=0;j<2;++j) MEM_W(8+4*j,cache)=0x80300000+side*256+j*128;
+                for (unsigned i=0;i<(src.size()-4)/98;++i) {
+                    ++keys;
+                    ctx.r4=side;ctx.r5=id;
+                    MEM_B(2,cache)=i%2;MEM_H(6,cache)=i*2;
+                    assert(nm_motion_frame(rdram,&ctx,!i));
+                    const gpr buffer=MEM_W(8+4*(i%2),cache);
+                    for (unsigned k=0;k<98;++k) assert(MEM_BU(k,buffer)==src[4+i*98+k]);
+                }
+            }
+        }
+    }
+    assert(extended==832 && borrowed==148);
+    std::cout<<extended<<" extended assignments including "<<borrowed<<" shared clips passed\n";
     std::cout<<std::size(cutter::routes)<<" command paths, "<<delivered
              <<" resolved tracks, "<<keys<<" key reads and stock isolation passed\n";
 }

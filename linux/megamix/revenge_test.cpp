@@ -279,6 +279,133 @@ void moves(Bytes rom, Bytes donor, Data& ram) {
                 std::size(ddpBindings), exact, std::size(ddpBindings) - exact);
 }
 
+// Compare what the live resolver would deliver. Keep the actor and receiver
+// separate. A matching opening motion says nothing about a later hold loop.
+void audit(Bytes rom, Bytes donor, Data& ram, const char* path) {
+    const auto anim=nativeFile(rom,0x1f0), damage=nativeFile(rom,0x1f1);
+    const auto rules=nativeFile(rom,0x1ef);
+    check(rules.size()==2136*36,"Unexpected host rules");
+    std::ofstream csv;
+    if (path) {
+        csv.open(path);
+        check(bool(csv),"Cannot open audit file");
+        csv<<"Wrestler,Command,Context,Revenge field,US rule,Damage row,Motion source,Lead,Receiver\n";
+    }
+    auto context=[](unsigned c) {
+        if (c<=72 || c==287) return "Front grapple";
+        if (c<=85) return "Rear grapple or counter";
+        if (c<=96) return "Irish whip";
+        if (c<=105) return "Running grapple";
+        if (c<=142) return "Turnbuckle";
+        if (c<=153) return "Apron and rope";
+        if (c<=158 || (c>=236 && c<=255)) return "Ground";
+        if (c<=168 || (c>=278 && c<=281)) return "Team";
+        if (c<=179) return "Grapple strike";
+        if (c<=185) return "Counter";
+        if (c<=223) return "Strike or follow-up";
+        if (c==225) return "Walk";
+        if (c<=235) return "Taunt";
+        return "Aerial or rope";
+    };
+    auto paired=[](unsigned c) {
+        return c<=85 || c==104 || c==105 || (c>=108 && c<=139) ||
+               c==180 || (c>=183 && c<=185) || c==287;
+    };
+    unsigned total=0, bound=0, imported=0, reused=0, matched=0, both=0, empty=0;
+    for (selected=0;selected<std::size(roster::imports);++selected) {
+        const auto& def=roster::imports[selected];
+        const auto assignments=file(donor,def.moves), params=file(donor,def.moves-2);
+        check(file(donor,def.moves-1).size()==279*24,"Damage table length");
+        auto fill=[&](unsigned c,unsigned id) {
+            uint16_t value=id;
+            std::memcpy(ram.data()+((0x8fa70+2*c)^2),&value,2);
+        };
+        if (selected) for (auto& b:pageRules) fill(b.command,b.master[selected-1]);
+        else for (auto& b:ddpBindings) fill(b.command,b.masterIndex);
+        const auto before=ram;
+        nm_ddp_check_moves(ram.data(),1);
+        nm_ddp_check_moves(ram.data(),4);
+        check(before==ram,"Changed stock profile");
+        nm_ddp_check_moves(ram.data(),0);
+        for (unsigned k=0;k<64;++k) {
+            int from=k==0?4:k==2?0:k==21?24:(k>=10&&k<20)?int(k)-5:-1;
+            auto at=(0x9fe78+k)^3;
+            check(ram[at]==(from>=0?params[from]:before[at]),"Wrong profile field");
+        }
+        std::array<int,548> fields;
+        fields.fill(-1);
+        if (selected) for (auto& b:pageRules) fields[b.command]=b.field;
+        else for (auto& b:ddpBindings) fields[b.command]=b.sourceIndex;
+        unsigned seen=0;
+        for (unsigned p=u32(rom,0x44edc)-0x80000000+0xc00;p<0x44edc && u16(rom,p)!=0xffff;p+=10) {
+            const unsigned c=u16(rom,p);
+            ++seen;
+            check(c<fields.size(),"Command index");
+            if (path) csv<<def.name<<','<<c<<','<<context(c)<<',';
+            const unsigned rule=nm_ddp_move(ram.data(),0,c,0);
+            if (fields[c]<0) {
+                check(!rule || (c==225 && rule==0x3e94),"Unexpected host assignment");
+                if (path) csv<<",,,"<<(c==225?"Standard walk":"Host default")<<",,\n";
+                continue;
+            }
+            ++bound;
+            check(rule && permitted(rom,c,rule),"Missing or illegal host rule");
+            const auto damageIndex=u16(damage,rule*2);
+            check(damageIndex<rules.size()/36,"Out-of-range combat rule");
+            const unsigned src=u16(assignments,fields[c]*2);
+            if (path) csv<<fields[c]<<','<<rule<<','<<damageIndex<<',';
+            const auto routed=nm_finisher_action(0,c,rule);
+            check(nm_finisher_action(0x448,c,rule)==rule,"Redirect escaped to opponent");
+            if (!src) {
+                check(rule==routed,"Empty donor row redirected");
+                ++empty;
+                if (path) csv<<"No donor assignment,,\n";
+                continue;
+            }
+            const bool pair=paired(c), running=c==104 || c==105;
+            const bool local=cutter::track(routed), alias=routed!=rule && !local;
+            bool exact=true;
+            if (path) csv<<(local?"Revenge":alias?"Shared No Mercy":"No Mercy");
+            for (unsigned side=0;side<=unsigned(pair);++side) {
+                const unsigned wanted=u16(assignments,2*(fields[c]+side));
+                auto donorKeys=wanted?ddpMotion(0x110b+wanted):Bytes{};
+                const unsigned track=routed==rule ? 0x3322+u16(anim,rule*2)+running+side :
+                    nm_finisher_track(routed,running+side);
+                Data host;
+                Bytes played;
+                if (local) {
+                    check(cutter::track(track),"Missing private role");
+                    played=ddpMotion(cutter::source(track));
+                } else {
+                    check(track>=0x3322 && track<0x4474,"Missing native role");
+                    host=nativeFile(rom,track);
+                    played=host;
+                }
+                const bool same=donorKeys.size()>=102 && played.size()==donorKeys.size() &&
+                    std::equal(donorKeys.begin()+2,donorKeys.end(),played.begin()+2);
+                if (!side) matched+=same;
+                exact &= same;
+                if (path) csv<<','<<(same?"Exact":wanted?"Different":"Unassigned");
+                if ((alias || local) && !same) {
+                    std::fprintf(stderr,"Unexpected redirect %s command %u side %u wanted %x got %x\n",
+                        def.name,c,side,wanted+0x110b,track);
+                    check(false,"Redirect changed the requested keys");
+                }
+            }
+            if (path) csv<<(pair?"":",")<<'\n';
+            imported+=local;
+            reused+=alias;
+            both+=pair && exact;
+        }
+        check(seen==157,"Command inventory changed");
+        total+=seen;
+    }
+    selected=0;
+    if (path) { csv.close(); check(bool(csv),"Audit write failed"); }
+    std::printf("Audit: %u rows, %u bindings, %u empty, %u donor, %u reused, %u exact leads, %u exact pairs\n",
+        total,bound,empty,imported,reused,matched,both);
+}
+
 void finisher(Bytes rom,Data& ram) {
     for (auto command : {70u,72u}) {
         auto original=nm_ddp_move(ram.data(),0,command,0);
@@ -545,7 +672,7 @@ bool drawDdp(unsigned p) { return (visible & (1u<<p)) != 0; }
 }
 
 int main(int argc, char** argv) try {
-    check(argc == 3, "Expected canonical Revenge USA and No Mercy USA Rev 1 z64 paths");
+    check(argc == 3 || argc==4, "Expected canonical Revenge USA and No Mercy USA Rev 1 z64 paths");
     const auto donor = readImage(argv[1], 0x1000000);
     const auto nm = readImage(argv[2], 0x2000000);
     checkThemes(donor);
@@ -566,6 +693,7 @@ int main(int argc, char** argv) try {
           ddpDamage().size() == 6696 && ddpMotion(0).empty(), "Invalid profile");
     Data ram(0x800000);
     moves(nm, donor, ram);
+    audit(nm,donor,ram,argc==4?argv[3]:nullptr);
     finisher(donor,ram);
     check(loadBackstage(nm),"Invalid security or hallway");
     graphics(ram);

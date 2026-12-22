@@ -17,7 +17,7 @@ extern "C" int nm_ddp_joint_needed(uint32_t actor);
 extern "C" void nm_ddp_draw_begin(uint8_t* ram, uint32_t parity);
 extern "C" void nm_ddp_draw_end(uint8_t* ram);
 extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t command, uint32_t original);
-extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player);
+extern "C" void nm_ddp_check_moves(uint8_t* ram, uint32_t player);
 extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, unsigned original);
 extern "C" uint32_t nm_finisher_track(unsigned action, unsigned side);
 extern "C" uint32_t nm_finisher_events(uint8_t* r, unsigned id);

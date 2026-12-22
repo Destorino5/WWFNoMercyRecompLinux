@@ -58,6 +58,13 @@ void loadBrawl(Files& target,Bytes rom) {
         const unsigned id=u16(rom,0x3757e + 2*i), mat=u16(rom,0x375b6+2*i);
         if (id<0x37b || id>0x382 || mat<0x385 || mat>0x38d || !(mat&1))
             throw std::runtime_error("Unexpected SuperBrawl distant set");
+        // Revenge 382 is the red carpet on the same plane as the fitted
+        // blue deck and aisle. Leave its slot empty, like slot 9. Both
+        // floor pieces and the rails retain their shared edges.
+        if (id==0x382) {
+            if (mat!=0x38d) throw std::runtime_error("Unexpected SuperBrawl carpet");
+            continue;
+        }
         file(target,brawlFar+i)=convertModel(rom,id,true);
         distantBrawl[i]={uint16_t(brawlFar+i),brawlArt(mat)};
     }

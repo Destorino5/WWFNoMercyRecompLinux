@@ -60,6 +60,7 @@ struct Fighter {
     Data parameters, damage, moves;
     std::array<const Binding*, 548> actions{};
     std::array<unsigned,548> master{};
+    std::array<uint16_t,548> redirects{};
     cutter::Pair cutter;
     std::unordered_map<unsigned, Data> motions;
 };
@@ -642,6 +643,8 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
                     if (offset && !profile->motions.contains(0x110b+offset))
                         throw std::runtime_error("Missing source action");
                     profile->master[row.command]=row.master[n-1];
+                    profile->redirects[row.command]=cutter::extension(
+                        profile->moves,row.field,row.master[n-1]);
                 }
             } else {
                 for (const auto& b : ddpBindings) {
@@ -705,11 +708,26 @@ extern "C" uint32_t nm_ddp_move(const uint8_t* ram, uint32_t player, uint32_t co
     return b->masterIndex;
 }
 
-// Inspect the final player-local rows after No Mercy has generated all
-// dependent commands. A failed or later overwritten action is not counted.
-extern "C" void nm_ddp_check_moves(const uint8_t* ram, uint32_t player) {
+// Finish the match-local profile after the host generates its dependent commands.
+extern "C" void nm_ddp_check_moves(uint8_t* ram, uint32_t player) {
     using namespace megamix;
     if (!ddp || player >= 4 || !usesDdpMoves(player)) return;
+    // The donor record is unpacked. Apply only the fields for which both
+    // games use the same calculation. The command-owner guard above must run
+    // for every reload (including tag substitutions and Rumble entrants).
+    // Use byte addressing on this word-swapped bank, never the saved CAW.
+    const auto& stats=fighters[importMoves(player)]->parameters;
+    auto assign=[&](unsigned to,unsigned from) {
+        ram[(0x9fe78+player*64+to)^3]=stats[from];
+    };
+    // NW2E 0x0C98B4 / NW4E rev 1 0x19CEDC, three-way control selector.
+    assign(0,4);
+    // Same subtraction from 15 in the damage calculation at AA964 / 17DDD8.
+    assign(2,0);
+    // A9DDC / 17D3A8, five offensive and five defensive ratings.
+    for (unsigned k=0;k<10;++k) assign(10+k,5+k);
+    // 9DD3C / 1630CC, physical class is divided into groups of three.
+    assign(21,24);
     unsigned bound = 0;
     if (const auto slot=importMoves(player)) {
         for (const auto& row:revenge::pageRules)
@@ -778,12 +796,22 @@ extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, u
     constexpr unsigned stride=0x448;
     if (ddp && tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride)) {
         const auto slot=importMoves(tableOffset/stride);
-        const auto& commands=fighters[slot]->moves;
+        const auto& profile=*fighters[slot];
+        if (command<profile.redirects.size() && original==profile.master[command] &&
+            profile.redirects[command]) return profile.redirects[command];
+        const auto& commands=profile.moves;
         for (auto route:cutter::routes) {
             if (command!=route.command || original!=route.master) continue;
             const auto& spec=cutter::moves[route.pair];
-            if (u16(commands,2*spec.sourceIndex)+0x110b!=spec.actor.file) continue;
-            if (spec.other.file && u16(commands,2*(spec.sourceIndex+1))+0x110b!=spec.other.file) continue;
+            // Rear corner directions share a US rule. Read the actual
+            // direction and its counter, not the first corner in the bank.
+            unsigned field=spec.sourceIndex;
+            if (command>=130 && command<=139) {
+                constexpr unsigned corner[]{217,219,221,223,225,227,229,231,225,229};
+                field=corner[command-130];
+            }
+            if (u16(commands,2*field)+0x110b!=spec.actor.file) continue;
+            if (spec.other.file && u16(commands,2*(field+1))+0x110b!=spec.other.file) continue;
             return cutter::action+2*route.pair;
         }
     }
@@ -791,6 +819,12 @@ extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, u
 }
 extern "C" uint32_t nm_finisher_track(unsigned action, unsigned side) {
     using namespace megamix;
+    const unsigned shared=action-cutter::sharedAction;
+    if (shared<std::size(cutter::shared)) {
+        const auto& clip=cutter::shared[shared];
+        if (!ddp || side>unsigned(clip.receiver!=0)) return 0x2dde;
+        return clip.native+side;
+    }
     if (cutter::index(action)>=cutter::count) return 0;
     if (!ddp || (action&1)) return 0x2dde;
     const auto start=cutter::move(action).contact;

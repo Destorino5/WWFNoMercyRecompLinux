@@ -370,6 +370,14 @@ int main(int argc, char** argv) {
     assert(nm_nitro_material(ram,0x7fa,0x7f9)==0x7420);
     assert(stage()==base);
     for (unsigned i=0;i<8;i++) {
+        if (i==2) {
+            assert(readGuest<uint16_t>(base+2*i)==0x7014);
+            assert(!readGuest<uint16_t>(base+0x100+2*i));
+            assert(readGuest<uint16_t>(base+2*8)==0x7034);
+            assert(readGuest<uint16_t>(base+2*10)==0x70e0);
+            assert(readGuest<uint16_t>(base+2*11)==0x70e2);
+            continue;
+        }
         assert(readGuest<uint16_t>(base+2*i)==0x7430+i);
         assert(nm_nitro_file(ram,desc,readGuest<uint16_t>(base+0x100+2*i),other));
     }

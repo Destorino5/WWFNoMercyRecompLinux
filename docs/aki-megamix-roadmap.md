@@ -30,7 +30,9 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 9](megamix-test-9.md) | WCW 1998 3 and Bash at the Beach. Rebuild Goldberg’s escort with the native corridor and CAW parts. | Check Glacier’s exit, both crowd cues for Booker, single nameplates, frame delivery, the six new profiles and both stage views. |
 | [Test 10](megamix-test-10.md) | WCW 1998 4, Starrcade, La Parka’s chair and photos for pages 3 and 4. | Check the screen quadrants, Bash’s hut and floor, Goldberg’s corridor, Booker’s cheer, chair rules and running grabs. |
 | [Test 11](megamix-test-11.md) | Last 32 main Revenge wrestlers, SuperBrawl VIII, shared nWo themes, Sting’s cable, La Parka’s grip, Booker’s crowd mix and Juventud’s masks. | Verify both opening weapons, group inheritance, mixed lineups, the stage cheer and the last five pages. |
-| Follow-up | Audit the nine pages, all six arenas, original alternates and outstanding move substitutions. | Recheck existing saves, identity, AI and paired moves before expanding to the next game. |
+| [Test 12](megamix-test-12.md) | Review all 63 move banks, resolve shared and individual motions, transfer verified combat parameters, revisit the last photo crops, SuperBrawl and La Parka. | Check both roles through impact and recovery, stock opponents, No-DQ opening weapons, entrances and saves. |
+| Test 12.5 | Promote the ten distinct named No Mercy alternates to independent entries. Keep The Godfather and The Goodfather together and keep Kanyon and Mortis together. | Preserve attire choices, individual media and legacy save identity. |
+| Follow-up | Resolve remaining move differences and check AI, damage, submissions and reversals. | Recheck existing saves and mixed lineups before expanding to the next game. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 

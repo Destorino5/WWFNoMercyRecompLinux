@@ -54,6 +54,7 @@ void vec(uint8_t* r, unsigned offset, float x, float y, float z) {
 constexpr unsigned cache = 0x69f20;
 constexpr unsigned cacheStride = 0xc0;
 constexpr unsigned lastRootY = 0xa11ac + 0x28;
+constexpr unsigned leftWrist=0x80091cc0 + 9*0xdc;
 constexpr unsigned jointStride = 0x7c;
 constexpr unsigned frameSize = 98;
 // Private IDs select imported tracks or derived clips. They are never
@@ -303,7 +304,7 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     if (tick < approachTicks) {
         write16(r, o+pose, e.gait());
         write16(r, o+poseFrame, tick % e.period());
-    } else if (poseTick<hold) {
+    } else if (poseTick<hold || e.chair()) {
         write16(r, o+pose, hunterIdle);
         write16(r, o+poseFrame, poseTick%39);
     } else {
@@ -325,6 +326,11 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     // Front-on reveal, tighten on the approach, then open up for both arms.
     const float opening = 1 - ease(approach / (approachTicks*.8f));
     const float tight = ease(approach / float(approachTicks)) * (1 - ease(poseTick / (e.booker()?37.f:52.f)));
+    if (e.chair() && poseTick>0) {
+        const float strum=ease((poseTick-20.f)/24);
+        shot(r,48-106*ease(poseTick/126.f),159+17*strum,z-467+106*strum,157-37*strum,z);
+        return;
+    }
     if (e.gold() && poseTick>0) {
         // Watch the paired jets close over the shoulders. Swing round
         // for the breath, then leave enough room to see the salute.
@@ -391,8 +397,9 @@ void aisleShot(uint8_t* r, float y, float z, bool running, bool panorama=false) 
     // crane through the sprite bleachers puts signs across the aisle.
     // Preserve a view over the apron until the cut to the entry action.
     const float wide=panorama ? ease((1580-z)/640)*(1-ease((790-z)/440)) : 0.f;
-    shot(r,x+wide*105,y+156+335*lift+wide*432,
-         std::lerp(z-distance,42.f,lift)-wide*490,y+110+wide*85,z-320*wide);
+    const float salute=entrance.chair()?ease((z-1240)/122)*(1-ease((z-1520)/120)):0;
+    shot(r,x+wide*105,y+156+335*lift+wide*432+38*salute,
+         std::lerp(z-distance-144*salute,42.f,lift)-wide*490,y+110+wide*85+35*salute,z-320*wide);
 }
 
 // Face the direction of travel in the guest's 12-bit yaw convention.
@@ -680,7 +687,7 @@ extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
     megamix::layers::corridorFrame=-1;
     megamix::layers::cableFrame=-1;
     megamix::layers::corridor=false;
-    if (entrance.holding && word(r,0x84630)==0x80091cc0+10*0xdc) {
+    if (entrance.holding && word(r,0x84630)==leftWrist) {
         write32(r,0x84630,0x80092b5c);
         for (unsigned i=0;i<entrance.grip.size();i++)
             write32(r,0xa9c74+i*4,entrance.grip[i]);
@@ -948,12 +955,18 @@ extern "C" void nm_walk_draw(uint8_t* r) {
             for (unsigned i=0;i<e.grip.size();i++) e.grip[i]=word(r,0xa9c74+i*4);
             e.holding=true;
         }
-        write32(r,0x84630,0x80091cc0+10*0xdc);
-        // Rotate the chair about the handle instead of its centre.
-        // The wrist-local grip is (10,-5,0), 40 units from the centre.
-        constexpr float roll=-640*6.28318530718f/4096;
-        vec(r,0xa9c74,10,-5-40*std::sin(roll),40*std::cos(roll));
-        write32(r,0xa9c80,uint32_t(-640));
+        write32(r,0x84630,leftWrist);
+        // Node 9 is the mirror of 17. Node 10 is the end of the hand.
+        // Start at the fingers and rotate the whole prop with the wrist.
+    }
+    if (e.holding && word(r,0x84630)==leftWrist && r[0xa9c73^3]==11) {
+        const float key=float(tick)-e.approach();
+        // Grip the lower rail overhead, slide the hand towards the
+        // hinge to strum, then return to the top edge for the walk.
+        const float high=ease(key/14)*(1-ease((key-23)/19));
+        const float play=ease((key-23)/19)*(1-ease((key-96)/20));
+        vec(r,0xa9c74,e.phase==5?49*high+13*play:0,-8,40);
+        for (unsigned i=0;i<4;++i) write32(r,0xa9c80+4*i,0);
     }
     if (e.rafters && !word(r,multiActor)) {
         if (e.phase==5) {
@@ -1036,7 +1049,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
                 if (e.champ() || e.ice()) { corner(r,o,f,false); return; }
                 vec(r, o+0x254, 0, 90, 140 - f*4.f);
                 write16(r, o+pose, e.walk);
-                write16(r, o+poseFrame, e.walk==tazzWalk ? f%32 : f);
+                write16(r, o+poseFrame, e.walk==tazzWalk ? f%32 : f%e.period());
                 shot(r, 380, 360, -102, 185, 130 - f*3.7f);
             }
             return;
@@ -1074,6 +1087,11 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         vec(r, o+0x254, 0, 90, 0);
         write16(r, o+pose, e.finale);
         write16(r, o+poseFrame, std::min(tick, e.duration-1));
+        if (e.chair()) {
+            const float pan=ease(tick/float(std::max(1u,e.duration)));
+            shot(r,-116+254*pan,247,-446,196,0);
+            return;
+        }
         if (e.nitro && e.finale == ddpRing) {
             diamondFinale(r, tick);
             return;
@@ -1097,6 +1115,50 @@ extern "C" void nm_walk_gaze(uint8_t* r,unsigned slot) {
         if (std::isfinite(angle)) write32(r,addr,std::bit_cast<uint32_t>(
             angle+amount*std::remainder(degrees-angle,360.f)));
     };
+    // The 306D weapon walk is right-handed. Keep the native gait and torso
+    // sway, give the other elbow room for the folded chair. 80012BE0 uses
+    // absolute XYZ angles. The local +Z of the left wrist runs up the rails.
+    if (e.chair() && e.holding && e.tick && e.phase>=5 && e.phase<=7 &&
+        !word(r,multiActor) && word(r,0x84630)==leftWrist && r[0xa9c73^3]==11) {
+        const float t=float(e.tick-1);
+        const float beat=std::sin(t*6.2831853f/25);
+        const float key=t-e.approach();
+        const bool stage=e.phase==5;
+        const float lift=stage?ease((key+2)/14)*(1-ease((key-23)/19)):0;
+        const float play=stage?ease((key-23)/19)*(1-ease((key-96)/20)):0;
+        const float salute=e.phase==6?ease((t-42)/19)*(1-ease((t-94)/22)):0;
+        const float riff=std::sin((key-42)*.414f);
+        const float slideTime=t-(int(e.aisleTicks)-int(e.entryTicks()+e.matWalk()));
+        const float dive=e.phase==6?ease((slideTime+15)/16)*(1-ease((slideTime-slideTicks+12)/22)):0;
+        const float dance=e.phase==7?ease(t/10):0;
+        const float arms=1-dance;
+        auto joint=[&](unsigned j,float pitch,float yaw,float roll,float alpha=1.f){
+            rotate(j,0,pitch,alpha);rotate(j,1,yaw,alpha);rotate(j,2,roll,alpha);
+        };
+        auto blend=[&](float base,float high,float guitar,float raised,float slide){
+            return base+lift*(high-base)+play*(guitar-base)+salute*(raised-base)+dive*(slide-base);
+        };
+        joint(12,blend(185+6*beat,337,205,326,233),0,blend(208,198,212,202,228),arms);
+        joint(11,blend(213+4*beat,375,307+4*riff,372,267),0,blend(186,163,177,181,185),arms);
+        const float pitch=blend(61+3*beat,90,80,242,-18);
+        const float yaw=blend(-19,90,63+3*riff,-28,-61);
+        const float roll=blend(-57,0,0,-10,-14);
+        joint(9,pitch,yaw,roll);
+        joint(10,pitch,yaw,roll-40);
+        const float action=lift+play;
+        if (action>0) {
+            // A two-handed lift, then the left hand supports the neck
+            // while the right crosses the seat on alternating downstrokes.
+            const float g=play/action;
+            joint(19,337-100*g,0,162-6*g,action);
+            joint(16,375+g*(-120+33*riff),0,197+g*(28+6*riff),action);
+            joint(17,342+g*(-72+26*riff),0,200+g*13,action);
+            joint(18,342+g*(-72+26*riff),0,232+g*13,action);
+            joint(3,184-11*g+g*3*riff,0,180+g*6,action);
+            joint(4,184-12*g,0,180+g*5,action);
+            joint(5,202-g*(32+7*riff),-10*g,180+4*g,action);
+        }
+    }
     if (e.ice() && e.phase==7 && e.tick && e.tick<=iceCorner) {
         // The shared climb's 43CF track reaches 282 degrees of pitch.
         // Use a level gaze in the actor's local frame. Retain the original

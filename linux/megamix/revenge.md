@@ -14,7 +14,23 @@ The USA Revenge outfit table at `0x37310` contains four records per wrestler. Th
 
 The US Rev 1 preview at `0x8011BB4C` rolls one of three taunt commands. DDP uses Revenge motion `1D36` for E3, E4 and E5. The intervals and random draws are unchanged. Other wrestlers keep their normal choices.
 
-## What the move count means
+## Test 12 roster audit
+
+The roster contains 63 people. For each of the 157 editable commands, the test checks the legal US rule and the damage row, then compares each available source lead stream to the selected playback data after the two-byte prefix. Paired checks cover selected front, rear, running, counter and turnbuckle contexts. The CSV separates missing donor assignments, default rules, standard walk, matching US clips, local donor tracks and substitutions. Rows are command assignments, so repeated commands and different people can use the same clip.
+
+From this directory, supply local cartridge images in big-endian order. The last command also needs the generated Linux build.
+
+```sh
+clang++ -std=c++20 -O1 -I.. revenge.cpp revenge_test.cpp -o /tmp/megamix-audit
+/tmp/megamix-audit "$REVENGE_Z64" "$NOMERCY_Z64" Test12-Move-Audit.csv
+bash cutter_test.sh "$REVENGE_Z64"
+```
+
+The importer resolves the keys in `action_routes.inc` as it reads each person's move bank. A shared clip in `shared_actions.inc` must match the checked roles. Otherwise the approved motion pair or single role in `action_pairs.inc` is loaded from a local supplier. At playback, the command owner and original US rule must still agree. The four rear corner directions have separate source indices even when the host shares a rule. The extra pairs occupy the existing private action space and skip the controller tile when writing timed events.
+
+At 8013D5FC, after host command generation, the importer applies 13 verified parameters to the active player's 64-byte bank. Donor offsets 4, 0, 5–14 and 24 map to host offsets 0, 2, 10–19 and 21. These cover the three-way selector, a damage factor, ten attack and defence ratings and physical class. The test checks every byte and unchanged stock memory. The 279 donor damage rows of 24 bytes cannot be copied onto US rules of 36 bytes. The importer retains No Mercy's individual combat rules, recovery logic and CPU decisions.
+
+## What the original Test 6 DDP count means
 
 A complete Test 6 load reports `[megamix] DDP P1 129/129 actions` with DDP in the first slot. This is a count of bound commands. Some controls share an attack.
 

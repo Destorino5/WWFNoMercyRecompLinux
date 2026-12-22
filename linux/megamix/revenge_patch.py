@@ -65,7 +65,7 @@ def patch(directory):
     extern uint32_t nm_ddp_move(const uint8_t*, uint32_t, uint32_t, uint32_t);
     ctx->r7 = nm_ddp_move(rdram, ctx->r18, ctx->r2, ctx->r7);"""),
         (36, done, 'nm_ddp_check_moves', f"""    {{
-        extern void nm_ddp_check_moves(const uint8_t*, uint32_t);
+        extern void nm_ddp_check_moves(uint8_t*, uint32_t);
         nm_ddp_check_moves(rdram, ctx->r18);
     }}
 {done}""")

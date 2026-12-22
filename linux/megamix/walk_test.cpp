@@ -442,7 +442,8 @@ int main() {
     update(3);
     update(4);
     update(5);
-    assert(readWord(0x84630)==0x80091cc0+10*0xdc);
+    assert(readWord(0x84630)==0x80091cc0+9*0xdc);
+    assert(position(0xa9c74)==0 && position(0xa9c78)==-8 && position(0xa9c7c)==40);
     update(29);
     assert(readWord(0x84630)==0x80092b5c && readWord(0xa9c74)==0x1234);
     set(0xa9c70,0);
