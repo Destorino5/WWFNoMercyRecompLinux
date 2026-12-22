@@ -84,7 +84,10 @@ int main() {
     assert(read<uint16_t>(row)==firstId && read<uint16_t>(row+2)==firstIndex);
     assert(read<uint16_t>(row+36)==std::min(count,pageSize) && read<uint8_t>(row+38)=='W');
     assert(!nm_roster_cell(r,stockPages+pageCount,0));
-    for (unsigned i=(count-1)%pageSize+1;i<9;i++) assert(nm_roster_cell(r,stockPages+pageCount-1,i)==0x800459a0);
+    for (unsigned p=0;p<pageCount;p++)
+        for (unsigned i=pageStart(p+1)-pageStart(p);i<pageSize;i++)
+            assert(nm_roster_cell(r,stockPages+p,i)==0x800459a0);
+    if constexpr (count!=reserved) assert(nm_roster_position(menuId(17))==0xe00);
     assert(nm_roster_cell(r,12,~0u)==0x800459a0);
     for (unsigned i=0;i<0x66;i++) {
         assert(!nm_roster_id(i) && !nm_roster_record(r,i,0) && !nm_roster_record(r,i,1));
@@ -97,7 +100,7 @@ int main() {
     assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
     unsigned end=0;
     for (unsigned i=0;i<count;i++) {
-        unsigned page=12+i/9, cell=i%9, id=menuId(i), index=firstIndex+i;
+        unsigned page=12+(i+(count!=reserved && i>=17))/9, cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
         auto entry=nm_roster_cell(r,page,cell);
         assert(read<uint16_t>(entry)==id && read<uint16_t>(entry+2)==index);
         assert(nm_roster_index(id)==index && nm_roster_id(index)==id);

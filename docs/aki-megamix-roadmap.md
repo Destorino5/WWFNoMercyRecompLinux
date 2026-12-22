@@ -27,7 +27,8 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 7.1](megamix-test-7.1.md) | Refine the WCW entrances, crowd reactions and Halloween Havoc artwork. | Compare the bend, Goldberg’s final bursts, Booker’s two-second hold and the ring print with and without RT. |
 | [Test 8](megamix-test-8.md) | WCW 1998 2, Souled Out and Glacier. Share Kanyon’s slot with Mortis and keep independent media. | Check the central screen and route, the second-rope pose, snow and laser routine, both alternate assignments and the Havoc fixes. |
 | [Test 8.1](megamix-test-8.1.md) | Keep each Type and name through VS, protect local media and share depth for opaque models. Refine Glacier and Booker and introduce Goldberg’s security walk. | Check both player orders, brand changes on row zero, skip handling, camera occlusion and the profile copy after a restart. |
-| Portrait review | The private Test 8 build uses supplied photos for both WCW pages. | Compare each crop with DDP and a stock page before adding another group. |
+| [Test 9](megamix-test-9.md) | WCW 1998 3 and Bash at the Beach. Rebuild Goldberg’s escort with the native corridor and CAW parts. | Check Glacier’s exit, both crowd cues for Booker, single nameplates, frame delivery, the six new profiles and both stage views. |
+| Portrait review | The private build uses supplied photos for WCW 1 and 2. Keep the third page’s cartridge faces until the next batch arrives. | Compare the new photo crops with DDP and a stock page. |
 | [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
@@ -52,14 +53,14 @@ Start with **Halloween Havoc**. Its distinctive set makes it easy to spot any Ni
 
 ### Batch order
 
-The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 63 records in total. This includes entries that need checking for completeness. The outfit table at `0x37310` has four distinct records for every name in the first grid. Some differences are colours. Wrath's row points to the same default choice four times. Import Wrath when his page comes up, including his unfinished content. Keep all four Types identical. Record any other unfinished data for review.
+The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 63 records in total. This includes entries that need checking for completeness. The outfit table at `0x37310` has four distinct records for every name in the first grid. Some differences are colours. Wrath's row points to the same default choice four times. Test 9 includes Wrath with all four Types identical. Record any other unfinished data for review.
 
 | Round | Selection page | Arena work |
 | --- | --- | --- |
 | 1 | WCW 1998 1 with DDP and eight additions | Halloween Havoc |
 | 2 | WCW 1998 2, Disco Inferno through Van Hammer | Souled Out |
-| 3 | WCW 1998 3, Nagata through Stevie Ray | SuperBrawl VIII |
-| 4 | WCW 1998 4, remaining cruiserweight group | Bash at the Beach |
+| 3 | WCW 1998 3, Nagata through Stevie Ray | Bash at the Beach |
+| 4 | WCW 1998 4, remaining cruiserweight group | SuperBrawl VIII |
 | 5 | nWo Hollywood | Starrcade |
 | 6–9 | One page each for the Wolfpac, Raven's Flock and each of the two fictional groups | All six Revenge venues should now exist. Pick one per round for a deeper collision, camera, stage or lighting pass. |
 
@@ -85,7 +86,7 @@ Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrappi
 - Explore removable entrance gear with Glacier’s helmet and upper-body armour. Bind each piece to the correct joints, test detachment during an animation and clear it on a skip, camera change, rematch or transition to gameplay. Keep the four match attires intact.
 - Revisit Goldberg’s spark curtain, final arm bursts, smoke and RT illumination. Compare with DDP and the upgraded No Mercy effects for density, timing and contrast. Keep this for polish.
 
-- Test 8.1 cuts from Goldberg’s service corridor to the existing stage walk. Keep an uninterrupted corridor-to-stage route for the unified venue work. Recheck skip, manager and opponent slots.
+- Test 9 uses the real hallway and Boss Man (old) uniform parts, then cuts to Goldberg’s stage walk. Keep an uninterrupted corridor-to-stage route for the unified venue work. Recheck skip, manager and opponent slots.
 - Extend depth testing one pass at a time. Measure the cost of giving foreground crowd cards and translucent barriers true spatial depth. Preserve the appearance of the HUD, smoke, lights and signs.
 - Keep The Rock's rope contact issue on the polish list. Complete WCW Jericho’s photo when the missing headshot is available.
 

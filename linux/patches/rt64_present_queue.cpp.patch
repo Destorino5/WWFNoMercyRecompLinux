@@ -109,7 +109,7 @@
                  if (WcwPerf::enabled()) {
                      wcwPerfPresentCall(wcwPresentStart, WcwPerf::Clock::now());
                  }
-@@ -1341,10 +1366,17 @@
+@@ -1341,10 +1366,18 @@
          }
 
          // Since the swap chain might not need a resize right away, detect present wait.
@@ -124,11 +124,12 @@
          int processCursor = -1;
          bool skipPresent = false;
 +        uint32_t previousVI = 0;
++        auto lastEntrance = std::chrono::steady_clock::now();
 +        const bool logTiming = getenv("WCW_HFR_LOG") != nullptr;
          uint32_t displayTimingRate = UINT32_MAX;
          const bool displayTiming = ext.device->getCapabilities().displayTiming;
          bool swapChainValid = !ext.swapChain->needsResize();
-@@ -1363,7 +1395,9 @@
+@@ -1363,7 +1396,9 @@
                      continue;
                  }
 
@@ -138,7 +139,7 @@
 
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
-@@ -1409,6 +1443,7 @@
+@@ -1409,6 +1444,7 @@
 
              if (processCursor >= 0) {
                  std::unique_lock<std::mutex> threadLock(threadMutex);
@@ -146,10 +147,13 @@
                  const bool needsResize = ext.swapChain->needsResize() || !swapChainValid;
                  if (needsResize) {
                      ext.presentGraphicsWorker->commandList->begin();
-@@ -1446,9 +1481,11 @@
+@@ -1445,22 +1481,46 @@
+                     }
                  }
 
-                 skipPresent = skipPresent || ext.swapChain->isEmpty();
+-                skipPresent = skipPresent || ext.swapChain->isEmpty();
++                const bool empty = ext.swapChain->isEmpty();
++                skipPresent = skipPresent || empty;
 +                if (logTiming) nmTiming.split(nmTiming.window);
 
                  Present &present = presents[processCursor];
@@ -158,7 +162,19 @@
 
                  if (!presentThreadRunning) {
                      continue;
-@@ -1457,10 +1494,20 @@
++                }
++
++                // Under sustained load the newest submission may ALWAYS have
++                // a successor by the time we dequeue it. Limit coalescing
++                // to one 60 Hz interval during walkouts. Sample only after
++                // the workload fence and still reject incomplete backdrops.
++                const bool entrance = megamix::layers::entrance.load(std::memory_order_relaxed);
++                if (entrance && skipPresent && !empty && !viewRDRAM && !present.paused &&
++                    !present.debuggerFramebuffer.view && present.screenVI.visible() && present.fbOperations.empty() &&
++                    std::chrono::steady_clock::now() - lastEntrance >= std::chrono::microseconds(16667)) {
++                    skipPresent = false;
+                 }
+
                  // [wcw fix] Don't show a buffer the game has already cleared for its next frame (aki-roadmap#171).
                  static bool wcwPresentedBefore = false;
                  static bool wcwKeptLast = false;
@@ -180,3 +196,11 @@
 
                  wcwPresentedBefore = wcwPresentedBefore || !skipPresent;
                  if (skipPresent) {
+@@ -1471,6 +1531,7 @@
+                     std::scoped_lock<std::mutex> presentTargetsLock(wcwPresentTargetsMutex);
+                     // [wcw fix] Released render target textures outlive every present that started before (aki-roadmap#4).
+                     RenderTarget::wcwNotePresentStart();
++                    if (entrance) lastEntrance = std::chrono::steady_clock::now();
+                     threadPresent(present, swapChainValid);
+                     RenderTarget::wcwNotePresentEnd();
+                 }

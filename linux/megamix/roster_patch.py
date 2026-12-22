@@ -140,10 +140,11 @@ def patch(directory):
         edit(unit,pc,f"ctx->r{reg} = SIGNED(ctx->r2) < 0X41 ? 1 : 0;",
              f"ctx->r{reg} = SIGNED(ctx->r2) < 0X41 || nm_roster_id(ctx->r2);",n)
 
-    # The participant frames use the general cache, while the grid owns a
-    # separate pool. Admit only the added portrait to the general cache.
+    # The general image cache validates the file number before the file
+    # resolver runs. Keep all venue art in sync with the event catalogue.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
-         "ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x711f) || (ctx->r16 >= 0x70c0 && ctx->r16 <= 0x70c7) || (ctx->r16 >= 0x7120 && ctx->r16 <= 0x7137) || (ctx->r16 >= 0x7140 && ctx->r16 <= 0x714f);")
+         "extern int nm_venue_image(unsigned);\n"
+         "    ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x711f) || nm_venue_image(ctx->r16);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.

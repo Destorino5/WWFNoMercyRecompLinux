@@ -30,8 +30,7 @@ CARDS = {
 
 def patch(folder):
     # The primary name comes from the fifth argument to the plate renderer.
-    # The subtitle is a separate roster lookup. Use DDP's long and short
-    # match-local names without changing either of the original pointers.
+    # The nickname is a second lookup, empty for imported wrestlers.
     path = folder / "funcs_46.c"
     code = path.read_text()
     fields = [

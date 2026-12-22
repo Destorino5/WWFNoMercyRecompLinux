@@ -39,10 +39,16 @@ void fill(uint8_t* r,unsigned p) {
     }
 }
 constexpr unsigned havocEvent=eventBase+reserved;
-constexpr unsigned souledEvent=havocEvent+1;
-bool extra(unsigned id) { return id-eventBase<reserved || (count!=reserved && (id==havocEvent || id==souledEvent)); }
+static_assert([] {
+    for (unsigned i=1;i<eventCount;i++)
+        if (unsigned(events[i].key)!=unsigned(Venue::Nitro)+reserved+i-1) return false;
+    return true;
+}());
+bool extra(unsigned id) {
+    return id-eventBase<reserved || (count!=reserved && id-havocEvent<eventCount-1);
+}
 unsigned menuRow(unsigned id) {
-    return count==reserved ? id-eventBase : id==souledEvent ? 2U : unsigned(id==havocEvent);
+    return count==reserved ? id-eventBase : id>=havocEvent ? 1+id-havocEvent : 0;
 }
 }
 void reset() { list={}; }
@@ -74,6 +80,7 @@ unsigned open(uint8_t* ram,unsigned cursor,unsigned unlocked) {
 }
 
 using namespace megamix::venue;
+extern "C" int nm_venue_image(unsigned id) { return menuImage(id); }
 extern "C" int nm_venue_turn(uint8_t* r,unsigned address,unsigned buttons) {
     if (address!=page || !list.stockCount || ((buttons&3)!=1 && (buttons&3)!=2)) return -1;
     const unsigned p=rows(r);
@@ -115,13 +122,16 @@ extern "C" unsigned nm_venue_label(uint8_t* r,unsigned item) {
     if constexpr (count==1) return label;
     const unsigned offset=item-rows(r);
     if (!list.wcw || offset>=itemSize*capacity || offset%itemSize) return label;
-    if constexpr (count!=reserved) return offset==itemSize ? havocLabel : offset==2*itemSize ? souledLabel : label;
+    if constexpr (count!=reserved) {
+        const unsigned row=offset/itemSize;
+        return row<eventCount ? events[row].label : label;
+    }
     return numbered+list.first+offset/itemSize;
 }
 extern "C" unsigned nm_venue_preview(uint8_t* r) {
     if (!list.wcw || count==reserved) return preview;
     const unsigned row=read<uint16_t>(r,page+4);
-    return row==2 ? souledPreview : row==1 ? havocPreview : preview;
+    return row<eventCount ? events[row].preview : preview;
 }
 extern "C" unsigned nm_venue_confirm(const uint8_t* r,unsigned id) {
     // The menu item type has only four bits. Resolve through the viewport
@@ -146,8 +156,8 @@ extern "C" int nm_event_extra(unsigned id) { return extra(id); }
 extern "C" uint32_t nm_event_name(uint8_t* r,unsigned id) {
     if (!extra(id)) return 0;
     const uint32_t address=0x807a2040+24*(id-eventBase);
-    char title[17]{};
-    if constexpr (count!=reserved) std::snprintf(title,sizeof(title),"%s",id==souledEvent?"SOULED OUT":id==havocEvent?"HALLOWEEN HAVOC":"WCW MONDAY NITRO");
+    char title[24]{};
+    if constexpr (count!=reserved) std::snprintf(title,sizeof(title),"%s",events[menuRow(id)].name);
     else std::snprintf(title,sizeof(title),"WCW NITRO %02u",id-eventBase+1);
     for (unsigned i=0;i<sizeof(title);++i)
         r[((address & 0x7fffff)+i)^3]=title[i];
@@ -180,7 +190,7 @@ extern "C" uint32_t nm_venue_vs(uint8_t* r, uint32_t original) {
         read<uint16_t>(r,original+12)!=0x4671) return original;
     constexpr unsigned group=0x807a2000;
     std::memcpy(r+0x7a2000,r+0x149658,48);
-    put(r,group+12,megamix::isSouledOut() ? souledBadge : megamix::isHavoc() ? havocBadge : badge);
+    put(r,group+12,megamix::isBash() ? bashBadge : megamix::isSouledOut() ? souledBadge : megamix::isHavoc() ? havocBadge : badge);
     put(r,group+18,56);
     put(r,group+20,56);
     return group;

@@ -446,14 +446,15 @@ void graphics(Data& ram) {
             nm_ddp_draw_begin(ram.data(), firstType&1);
             outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798600);
             for (unsigned j=0;j<firstType;++j)
-                check(outfits[j]!=outfits[firstType],"Duplicate WCW outfit");
+                check((outfits[j]==outfits[firstType])==(roster::resolve(roster::menuId(i))==Wrestler::Wrath),
+                      "Unexpected WCW outfit variant");
             nm_ddp_draw_end(ram.data());
             check(std::equal(ram.begin(),ram.begin()+0x760000,before.begin()),"WCW scene nodes changed");
         }
     }
     models={};
     firstType=0;
-    std::puts("Checked four different material sets per wrestler in mixed four-player draws");
+    std::puts("Checked outfits including Wrath’s single surviving kit in mixed four-player draws");
     // A Championship close-up with the face behind the chest in the
     // sorted list. Both meshes still issue their own matrix loads.
     visible=1;
@@ -489,19 +490,33 @@ void graphics(Data& ram) {
         const unsigned link=get((chest&0x7fffff)+52)&0x7fffff;
         check(get(link)==0xde000000 && get(link+4)==page+64 &&
               get(page+64)==0xdc38000e && get(page+68)==page,"Escorts detached");
-        unsigned triangles=0, end=page+64;
+        unsigned triangles=0, pieces=0, end=page+64;
         for (;end<page+0x4000;end+=8) {
             auto cmd=get(end), data=get(end+4);
             if (cmd==0xdf000000) break;
             if (cmd>>24==1) check(data>=page+0x4000 &&
                 data+16*((cmd>>12)&255)<=page+0x10000,"Escort vertex page");
-            if (cmd>>24==5 || cmd>>24==6) ++triangles;
+            if (cmd==0xde000000) {
+                ++pieces;
+                check(data>=0x700000 && data+160<0x750000,"Material reference escaped");
+                bool done=false;
+                for (unsigned pos=data;pos<data+1024 && pos+8<=0x750000;pos+=8) {
+                    unsigned op=get(pos)>>24;
+                    if (op==0xfd) check(get(pos+4)>=0x700000 && get(pos+4)<0x750000,"Backstage CI pointer");
+                    if (op==5 || op==6) triangles+=op-4;
+                    if (op==0xdf) { done=true; break; }
+                }
+                check(done,"Unterminated backstage list");
+            }
         }
-        check(end<page+0x4000 && triangles>500, "Incomplete corridor");
+        check(end<page+0x4000 && pieces==41+13+2*22 && triangles>1400, "Incomplete corridor");
         nm_ddp_draw_end(ram.data());
         const unsigned other=page^0x10000;
         check(std::equal(ram.begin()+other,ram.begin()+other+0x10000,old.begin()+other) &&
-              std::equal(ram.begin(),ram.begin()+0x760000,old.begin()),"Escort page spill");
+              std::equal(ram.begin(),ram.begin()+0x700000,old.begin()) &&
+              std::equal(ram.begin()+0x750000,ram.begin()+0x760000,old.begin()+0x750000) &&
+              (!t || std::equal(ram.begin()+0x700000,ram.begin()+0x750000,old.begin()+0x700000)),
+              "Escort page spill");
     }
     layers::corridorFrame=-1;
     layers::entrance=false;
@@ -543,6 +558,7 @@ int main(int argc, char** argv) try {
     Data ram(0x800000);
     moves(nm, donor, ram);
     finisher(donor,ram);
+    check(loadBackstage(nm),"Invalid security or hallway");
     graphics(ram);
     std::puts("DDP tests passed");
     return 0;

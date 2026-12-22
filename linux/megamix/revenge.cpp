@@ -4,6 +4,7 @@
 #include "megamix/cutter.h"
 #include "megamix/entrance_frame.h"
 #include "megamix/revenge_files.h"
+#include "megamix/stage_movie.h"
 #include "megamix/revenge_moves.h"
 #include "megamix/registry.h"
 #include "page_moves.h"
@@ -183,7 +184,7 @@ void weldShirt(Outfit& out, bool diamond) {
     if (out.torsoRings.size()!=8) throw std::runtime_error("Unexpected DDP torso topology");
 }
 
-void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
+void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal) {
     if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
     const unsigned count = model[1] & 127, faces = model[2];
     const unsigned hi = model[3] >> 4, lo = model[3] & 15;
@@ -191,7 +192,6 @@ void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
     const bool ci8 = u16(tex, 2) == 256;
     const auto payload = tex.subspan(8);
     if (model[0] != 0 || !count || count > 64 || hi + lo > count || !faces ||
-        (hi && !joints[part][0]) || (lo && !joints[part][1]) ||
         model.size() < 8 + 8 * count + 3 * faces || pal.size() < (ci8 ? 512 : 32) ||
         width < 16 || payload.size() > 2048 || payload.size() != width * height / (ci8 ? 1 : 2) ||
         tex[6] > 7 || tex[7] > 7 || (1u << tex[6]) != width || (1u << tex[7]) != height)
@@ -199,7 +199,6 @@ void append(Outfit& out, unsigned part, Bytes model, Bytes tex, Bytes pal) {
 
     const auto texture = out.copy(payload);
     const auto palette = out.copy(pal.first(ci8 ? 512 : 32));
-    auto& dst = out.parts[part];
     dst = {unsigned(out.vertices.size()) * 4, 0, count, hi, lo,
            (texture - out.page) / 4, (palette - out.page) / 4};
 
@@ -342,7 +341,9 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
         if (feature == 3) dye(colors,(rom[attire+3]-1u)&15,(rom[attire+2]-1u)&15,pal);
         skin(rom, part, shade, pal);
         if (part==neck) softenCollar(tex,pal);
-        append(out, part, model, tex, pal);
+        if (model.size()<8 || ((model[3]>>4) && !joints[part][0]) || ((model[3]&15) && !joints[part][1]))
+            throw std::runtime_error("Invalid Revenge weld");
+        encode(out, out.parts[part], model, tex, pal);
     }
     if (out.cursor() - out.page > vertexLast - base || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
@@ -559,6 +560,23 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         if (jointReads[i]) wcw_interp_retain_joint(0x80000000u + nodes[i] + 0x38 + 0x40 * parity, jointReads[i]);
 }
 } // namespace
+
+bool backstageReady() {
+    return !escort::set.bank.gfx.empty();
+}
+
+bool loadBackstage(std::span<const uint8_t> rom) {
+    if (backstageReady()) return true;
+    try {
+        escort::Resources next;
+        next.load(rom);
+        escort::set=std::move(next);
+        return true;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr,"[megamix] No Mercy hallway unavailable: %s\n",e.what());
+        return false;
+    }
+}
 
 bool loadRevengeDdp(std::span<const uint8_t> rom) {
     try {

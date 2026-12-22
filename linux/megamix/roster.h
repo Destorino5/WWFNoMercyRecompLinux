@@ -38,14 +38,32 @@ inline constexpr Import imports[]{
     {"KANYON","KANYON","kanyon", 0x404,0x1b7,0x1d2b,0x1d67,77,252},
     {"SATURN","SATURN","saturn", 0x502,0x1ea,0x1d13,0x1d74,70,235},
     {"VAN HAMMER","HAMMER","van-hammer", 0x505,0x178,0x1d1d,0x1d50,78,275},
+    {"YUJI NAGATA","NAGATA","yuji-nagata", 0x10d,0x1bd,0x1d1a,0x1d53,71,230},
+    {"LARRY ZBYSZKO","ZBYSZKO","larry-zbyszko", 0x107,0x20e,0x1d13,0x1d4c,73,241},
+    {"THE BARBARIAN","BARB","barbarian", 0x106,0x136,0x1d17,0x1d50,76,300},
+    {"WRATH","WRATH","wrath", 0x403,0x20b,0x1d2a,0x1d66,80,297},
+    {"LA PARKA","LA PARKA","la-parka", 0x308,0x1a5,0x1d28,0x1d63,76,232},
+    {"STEVIE RAY","RAY","stevie-ray", 0x108,0x1f6,0x1d19,0x1d51,77,292},
 };
-static_assert(std::size(imports)==unsigned(Wrestler::Hammer)-unsigned(Wrestler::Ddp)+1);
+static_assert(std::size(imports)==unsigned(Wrestler::StevieRay)-unsigned(Wrestler::Ddp)+1);
 #ifdef NM_MEGAMIX_CAPACITY_TEST
 inline constexpr unsigned count = reserved;
 #else
 inline constexpr unsigned count = std::size(imports);
 #endif
-inline constexpr unsigned pageCount = (count + pageSize - 1) / pageSize;
+// The source stables have different lengths. Positions are sparse, IDs and
+// participant records are dense. The numbered stress roster fills every cell.
+inline constexpr unsigned starts[]{0,9,17,count};
+inline constexpr unsigned pageCount = count==reserved ? (count+pageSize-1)/pageSize : std::size(starts)-1;
+constexpr unsigned pageStart(unsigned page) {
+    if constexpr (count==reserved) return page==pageCount ? count : page*pageSize;
+    return starts[page];
+}
+static_assert([] {
+    for (unsigned p=0;p<pageCount;p++)
+        if (pageStart(p+1)-pageStart(p)-1 >= pageSize) return false;
+    return true;
+}());
 constexpr bool imported(unsigned id) { return id - firstId < reserved + std::size(imports)-1; }
 constexpr unsigned edition(unsigned id) {
     return imported(id) && id >= firstId+reserved ? id-firstId-reserved+1 : 0;
@@ -58,7 +76,7 @@ constexpr Wrestler resolve(unsigned id) {
     return imported(id) ? Wrestler(unsigned(Wrestler::Ddp)+edition(id)) : static_cast<Wrestler>(id);
 }
 constexpr unsigned participant(Wrestler w) {
-    return w>=Wrestler::Ddp && w<=Wrestler::Hammer ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
+    return w>=Wrestler::Ddp && w<=Wrestler::StevieRay ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
 }
 constexpr bool mortis(unsigned id,unsigned attire) {
     return resolve(id)==Wrestler::Kanyon && (attire&1);

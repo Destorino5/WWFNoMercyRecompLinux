@@ -49,9 +49,9 @@ bool prepare(uint8_t* ram) {
     std::memset(ram+bank,0,pageCount*rowSize);
     for (unsigned p=0;p<pageCount;p++) {
         const auto row=bank+rowSize*p;
-        const auto n=std::min(pageSize,count-p*pageSize);
+        const auto n=pageStart(p+1)-pageStart(p);
         for (unsigned i=0;i<n;i++) {
-            const unsigned index=p*pageSize+i, entry=profiles+stride*index;
+            const unsigned index=pageStart(p)+i, entry=profiles+stride*index;
             put<uint16_t>(ram,row+4*i,menuId(index));
             put<uint16_t>(ram,row+4*i+2,firstIndex+index);
             // Seed only the unsupported body parameters and command defaults.
@@ -196,7 +196,9 @@ extern "C" uint32_t nm_roster_bio(uint8_t* r, uint32_t index, uint32_t attire) {
 extern "C" uint32_t nm_roster_position(uint32_t id) {
     if (pyroGuest(id) || !nm_roster_index(id)) return 0;
     const auto i=nm_roster_index(id)-firstIndex;
-    return ((stockPages+i/pageSize)<<8) | (i%pageSize);
+    unsigned page=0;
+    while (page+1<pageCount && pageStart(page+1)<=i) ++page;
+    return ((stockPages+page)<<8) | (i-pageStart(page));
 }
 extern "C" uint32_t nm_roster_random(uint8_t* r, uint32_t roll) {
     if (!enabled || !prepare(r)) return roll%65;

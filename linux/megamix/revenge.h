@@ -5,6 +5,8 @@
 namespace megamix {
 // Import once on the startup thread, before starting the game or its workers.
 // DDP owns his own source assets. Nothing is written to the No Mercy cartridge.
+bool backstageReady();
+bool loadBackstage(std::span<const uint8_t> rom);
 bool loadRevengeDdp(std::span<const uint8_t> rom);
 std::span<const uint8_t> ddpMotion(unsigned sourceFile);
 std::span<const uint8_t> ddpMoveset();

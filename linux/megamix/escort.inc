@@ -1,22 +1,116 @@
-// A private entrance set, submitted in the same perspective pass as the
-// entrant. No additional player records, manager pointers or actor slots.
-// Included inside the importer so the uniforms can use its bound meshes.
+// The game loads the arena and backstage as mutually exclusive rooms.
+// Keep a read-only copy of the hallway and two CAW kits for the shot.
+// No room change, player slot, manager pointer, save slot or ROM write.
 namespace escort {
-constexpr unsigned page=0x7e0000, pageBytes=0x10000, vertexOffset=0x4000;
-constexpr unsigned faceBytes=2048+512, materialOffset=pageBytes-2*faceBytes;
-static_assert(page+2*pageBytes<=0x800000);
 using Pose=std::array<Transform,hair>;
+constexpr unsigned materials=0x700000, limit=0x750000; // below the music bank
+constexpr unsigned page=0x7e0000, pageBytes=0x10000, vertexOffset=0x4000;
+constexpr unsigned materialOffset=pageBytes;
 using Colour=uint32_t;
+static_assert(page+2*pageBytes<=0x800000);
 
-Colour tint(Colour c,float amount) {
-    Colour result=0;
-    for (unsigned shift:{16u,8u,0u})
-        result|=unsigned(std::clamp(float((c>>shift)&255)*amount,0.f,255.f))<<shift;
-    return result;
-}
+struct Piece {
+    Part part;
+    unsigned joint=0, high=0, low=0;
+    std::vector<Vec> points;
+    std::vector<unsigned> shade;
+};
+struct Resources {
+    Outfit bank;
+    std::vector<Piece> room;
+    std::array<std::vector<Piece>,2> guards;
 
-// One task page per parity. Share indexed vertices within a part and
-// always bound both sides of the command/vertex partition.
+    void load(Bytes rom) {
+        using reels::localFile;
+        if (rom.size()!=0x2000000 || u32(rom,0x3b)!=0x4e573445 || rom[0x3f]!=1)
+            throw std::runtime_error("Expected NW4E Rev 1");
+        bank.page=materials;
+        // The two 41-entry arrays at 80051960 and 800519b4 are the
+        // corridor's native mesh list and palette list. Each leaf of the
+        // side door rotates inward about its outer edge.
+        auto scenery=[&](unsigned i,bool interior=false) {
+            auto id=u16(rom,0x52560+2*i), pal=u16(rom,0x525b4+2*i);
+            if (id<0x5f5 || id>0x63d || pal<0x945 || pal>0x957)
+                throw std::runtime_error("Unknown hallway list");
+            auto model=localFile(rom,id);
+            if (model.size()<8 || model[0]!=11 || model[1]>32 ||
+                model.size()<8+8*model[1]+3*model[2]) throw std::runtime_error("Bad hallway mesh");
+            Piece part;
+            for (unsigned v=0;v<model[1];++v) {
+                const auto at=8+8*v;
+                auto axis=[&](unsigned k){return 12.f*(int8_t(model[at+k])+16*int8_t(model[4+k]));};
+                float x=axis(0),y=axis(1),z=axis(2);
+                if (interior) x-=360;
+                if (!interior && (id==0x5fb || id==0x5fc)) {
+                    const float reach=108-std::abs(z);
+                    x-=.985f*reach;
+                    z=(id==0x5fb?-1:1)*(108-.174f*reach);
+                }
+                part.points.push_back({x,y,z+layers::hallOrigin});
+                const auto light=model[at+5]+model[at+6]+model[at+7];
+                part.shade.push_back(std::clamp(light/3,30,255));
+            }
+            model[0]=0; // world coordinates already decoded above
+            encode(bank,part.part,model,localFile(rom,pal+1),localFile(rom,pal));
+            room.push_back(std::move(part));
+        };
+        // Reuse the adjoining floor and wall sections to give the open
+        // doorway depth. Both use the same origin and 12-unit grid.
+        for (unsigned i:{4,7,16,18,21,22,23,24,27,30,34,35,37}) scenery(i,true);
+        for (unsigned i=0;i<41;i++) scenery(i);
+
+        // Resolved NW4E Create a Wrestler parts (80018A3C). Body 3,
+        // Boss Man trousers 0x33 and Boss Man (old) upper body 0x4d.
+        // Unlike NW2E the two hip halves and the back of each shirt panel
+        // are separate meshes. The upper head is part 5 and the face 20.
+        struct Kit { unsigned mesh, skin, overlay, joint, high=0, low=0; };
+        constexpr Kit body[]{
+            {0x1275,0x2961,0x1974,1,14},{0x1276,0x2967,0x1976,1,0,7},
+            {0x15eb,0x295f,0x2385,2,3,1},{0x15ed,0x2965,0x2389,2,3,1},
+            {0x15ea,0x295d,0x2383,3,5},{0x15ec,0x2963,0x2387,3},
+            {0x1278,0x2971,0x197a,6,7,8},{0x1277,0x296f,0x1978,7},
+            {0x1116,0x2973,0x284d,8},{0x1112,0x296d,0,9},{0x1113,0x296d,0,10},
+            {0x1111,0x296b,0,11,12,9},{0x1110,0x2969,0x238b,12},
+            {0x127a,0x2971,0x197a,13,14,15},{0x1279,0x296f,0x1978,14},
+            {0x111d,0x2973,0x284d,15},{0x1118,0x296b,0,16,19,17},
+            {0x1119,0x296d,0,17},{0x111a,0x296d,0,18},{0x1117,0x2969,0x238d,19}
+        };
+        const auto dyes=localFile(rom,0x10f5);
+        for (unsigned side=0;side<2;side++) {
+            const unsigned tone=side ? 2 : 6;
+            auto dress=[&](Kit k,unsigned image) {
+                Data colors=localFile(rom,k.skin), tex=localFile(rom,image);
+                if (colors.size()!=512 || tex.size()<8 || u16(tex,2)!=256)
+                    throw std::runtime_error("Invalid CAW skin");
+                std::copy_n(colors.begin()+tone*32,32,colors.begin());
+                if (k.overlay) {
+                    auto coat=localFile(rom,k.overlay), pattern=localFile(rom,k.overlay+1);
+                    if (coat.size()!=64 || pattern.size()<8 || pattern[0]!=tex[0] ||
+                        pattern[1]!=tex[1] || 2*(pattern.size()-8)!=tex.size()-8)
+                        throw std::runtime_error("Invalid CAW layer");
+                    // Two independent fabric dyes and a transparent texel
+                    // over the base skin. Preserve badges, belt and trim.
+                    dye(dyes,k.overlay<0x2100 ? 1 : 24,1,coat);
+                    std::copy_n(coat.begin(),32,colors.begin()+32);
+                    for (unsigned j=0;j<tex.size()-8;j++) {
+                        unsigned c=(pattern[8+j/2]>>(j%2?0:4))&15;
+                        if (coat[2*c+1]&1) tex[8+j]=16+c;
+                    }
+                }
+                auto& part=guards[side].emplace_back();
+                part.joint=k.joint; part.high=k.high; part.low=k.low;
+                encode(bank,part.part,localFile(rom,k.mesh),tex,colors);
+                if ((part.part.high && !k.high) || (part.part.low && !k.low))
+                    throw std::runtime_error("Missing CAW weld");
+            };
+            for (auto k:body) dress(k,k.skin+1);
+            dress({0x1500,0x1f6b,0,5,3},0x1f6c);
+            dress({0x13e8,side?0x1e1eu:0x1e28u,0,5},side?0x1e1f:0x1e29);
+        }
+        if (bank.cursor()>limit) throw std::runtime_error("Backstage material bank overflow");
+    }
+} set;
+
 struct Set {
     uint8_t* r;
     unsigned start,cmd,vtx;
@@ -63,245 +157,107 @@ struct Set {
         write(r,vtx+8,uv); write(r,vtx+12,(c<<8)|shade);
         vtx+=16;
     }
-    // Only the face needs CI4/CI8 detail. Rebase its two image commands
-    // into the current task so a later actor cannot change the material.
-    void face(const Outfit& kit,const Part& part,bool second) {
-        const unsigned addr=start+materialOffset+(second?faceBytes:0);
-        const unsigned begin=(part.material-kit.page)/4;
-        const unsigned bytes=(begin-part.texWord)*4;
-        if (bytes>faceBytes) { valid=false;return; }
-        std::memcpy(r+addr,kit.gfx.data()+part.texWord,bytes);
+    void draw(const Part& p) {
         emit(0xe7000000,0);
-        for (unsigned k=0;k<20;k++) {
-            unsigned data=kit.gfx[begin+2*k+1];
-            if (k==5 || k==11) data=addr+(data-kit.page-part.texWord*4);
-            emit(kit.gfx[begin+2*k],data);
-        }
-    }
-    void quad(Vec a,Vec b,Vec c,Vec d,Colour top,Colour bottom) {
-        load(4);
-        vertex(a,top); vertex(b,top); vertex(c,bottom); vertex(d,bottom);
-        emit(0x06000204,0x00000406);
-    }
-    void front(float x,float y,float z,float w,float h,Colour c) {
-        quad({x,y+h,z},{x+w,y+h,z},{x+w,y,z},{x,y,z},c,tint(c,.72f));
-    }
-    void wall(float x,float y,float z,float length,float h,Colour c) {
-        quad({x,y+h,z},{x,y+h,z+length},{x,y,z+length},{x,y,z},c,tint(c,.57f));
-    }
-    void flat(float x,float y,float z,float w,float length,Colour c) {
-        quad({x,y,z},{x+w,y,z},{x+w,y,z+length},{x,y,z+length},c,tint(c,.84f));
-    }
-
-    // Each bay is brighter under its fluorescent strip. Match the rim of
-    // a contact shadow to the floor so it can stay in the opaque pass.
-    static Colour floorTone(float z) {
-        const float d=std::abs(std::remainder(z-810.f,220.f))/110.f;
-        return tint(0x484d54,1.07f-.29f*d);
-    }
-    void contact(float x,float z,float width) {
-        constexpr unsigned sides=12;
-        load(sides+1);
-        vertex({x,1,z},tint(floorTone(z),.26f));
-        for (unsigned i=0;i<sides;i++) {
-            const float angle=i*6.2831853f/sides;
-            const float t=z+35*std::sin(angle);
-            vertex({x+width*std::cos(angle),1,t},floorTone(t));
-        }
-        for (unsigned i=0;i<sides;i++) emit(0x05000000|((i+1)<<9)|(((i+1)%sides+1)<<1),0);
+        emit(0xde000000,p.material);
     }
     void corridor() {
-        // Concrete service hall, inset shutters, steel door frames,
-        // fluorescent strips and two wheeled equipment trunks.
-        for (int bay=0;bay<6;bay++) {
-            const float z=700+bay*220;
-            const Colour light=bay&1 ? 0x888d93 : 0x768598;
-            for (float edge:{z,z+110.f})
-                quad({-201,0,edge},{201,0,edge},{201,0,edge+110},{-201,0,edge+110},
-                     floorTone(edge),floorTone(edge+110));
-            flat(-201,258,z,402,220,0x202733);
-            flat(-78,249,z+88,156,28,0x384455);
-            for (float tube:{94.f,105.f}) flat(-72,248,z+tube,144,5,0xfffae5);
-            for (float side:{-1.f,1.f}) {
-                wall(200*side,0,z,220,258,light);
-                wall(199*side,0,z,220,93,0x24364c);
-                wall(199*side,94,z,220,6,0xd89936);
-                wall(198*side,0,z,220,10,0x111724);
-                front(188*side-9,0,z,18,258,0x303741);
-                wall(179*side,0,z,13,258,0x161f29);
-                flat(123*side-2,1,z,4,209,0xd09736);
-                flat(144*side-3,236,z,6,220,0x52565a);
-                if (bay==2 || bay==4) {
-                    wall(197*side,0,z+55,115,209,0x1b222d);
-                    wall(195*side,0,z+61,103,203,0x4a5262);
-                    wall(194*side,138,z+84,57,36,0x171f29);
-                    wall(194*side,95,z+66,10,19,0xc8c6bc);
-                }
-            }
-            front(-199,238,z,398,20,0x343b44);
-        }
-        front(-202,-1,2020,404,262,0x424855);
-        front(-107,0,2016,214,219,0x121922);
-        for (float x:{-101.f,3.f}) {
-            front(x,1,2014,98,212,0x323b4b);
-            front(x+24,136,2012,50,40,0x151821);
-            front(x+6,92,2012,86,8,0x949ca8);
-        }
-        front(-32,223,2010,64,16,0xb52e1d);
-        for (float side:{-1.f,1.f}) {
-            float z=side<0?1461:1781,x=side*170-28;
-            front(x,9,z,56,96,0x161d26);
-            wall(142*side,9,z,125,96,0x232933);
-            for (float y:{9.f,83.f,102.f}) {
-                front(x-1,y,z-1,58,4,0xb5b6ad);
-                wall(141*side,y,z,125,4,0x8b989f);
-            }
-            for (float edge:{x,x+52}) {
-                front(edge,0,z-2,4,104,0x8e9aa1);
-                front(edge-3,0,z,10,10,0x1c2022);
-            }
-            front(x+14,46,z-2,28,13,0x778492);
-            front(x+17,49,z-3,22,8,0x101319);
+        for (const auto& piece:set.room) {
+            const auto& p=piece.part;
+            load(p.count);
+            for (unsigned i=0;i<p.count;i++)
+                vertex(piece.points[i],0xffffff,set.bank.vertices[p.vertices/4+4*i+2],piece.shade[i]);
+            draw(p);
         }
     }
 };
 
-struct Stride {
-    Pose pose;
-    float z;
-};
-thread_local std::array<Stride,40> strides;
-thread_local int last=-1,first=-1;
+Vec rotate(Vec v,float angle) {
+    const float c=std::cos(angle),s=std::sin(angle);
+    return {v.x*c-v.z*s,v.y,v.x*s+v.z*c};
+}
+float ease(float x) { x=std::clamp(x,0.f,1.f); return x*x*(3-2*x); }
 
-// Two independent gait phases of the entrance walk. Relative translations
-// remove the distance walked between samples. The guards can have distinct
-// builds and kit without reusing Goldberg's head, outfit or animation slot.
-void guard(Set& out,const Stride& sample,float z,int side,unsigned tick) {
-    const bool left=side<0;
-    const auto& kit=fighters[roster::edition(roster::participant(
-        left?Wrestler::Meng:Wrestler::Bulldog98))]->outfits[0];
-    const float peel=std::clamp((float(tick)-116.f)/36.f,0.f,1.f);
-    const float ease=peel*peel*(3-2*peel);
-    const float x=(left?99.f:101.f)+12*ease;
-    const float depth=z+(left?34.f:60.f)+44*ease;
-    const float scale=left?.99f:.95f;
-    const unsigned skin=left?0x8a4935:0xd78f65;
-    const float lamp=.91f+.12f*std::cos(depth*.02856f);
-    auto point=[&](unsigned joint,Vec p) {
-        const auto& m=sample.pose[joint];
-        auto q=m.rotate(p);
-        return Vec{side*x+(q.x+m.rows[3][0])*(left?.89f:1.f),
-            (q.y+m.rows[3][1])*scale,depth+(q.z+m.rows[3][2]-sample.z)*scale};
-    };
-    out.contact(side*x,depth,std::min(39.f,120.f-x));
-    out.emit(0xd9ffffff,0x400);
-    for (unsigned i=1;i<hair;i++) {
-        const auto& p=kit.parts[i];
-        if (i==headJoint) out.face(kit,p,left);
+// Store poses relative to the walker's heading and route. The guards
+// wait at the jambs, then turn in succession and fall into step behind
+// the entrant. A subframe uses the corresponding subframe of the gait.
+struct Walk {
+    std::array<Pose,78> samples;
+    int last=-1;
+    unsigned capture(const Pose& pose,unsigned tick) {
+        const bool second=int(tick)==last;
+        const auto pos=layers::hallway(tick);
+        Pose local=pose;
+        for (unsigned j=1;j<hair;j++) {
+            auto& m=local[j];
+            m.rows[3][0]-=pos.x;
+            m.rows[3][2]-=pos.z;
+            for (auto& row:m.rows) {
+                const Vec p=rotate({row[0],row[1],row[2]},-pos.turn);
+                row[0]=p.x; row[2]=p.z;
+            }
+        }
+        const auto i=2*(tick%39);
+        if (last<0 || int(tick)<last || int(tick)>last+1) samples.fill(local);
+        if (!second) samples[i]=local;
+        samples[i+1]=local;
+        last=tick;
+        return second;
+    }
+} gait;
+
+void guard(Set& out,unsigned side,int frame,int half) {
+    const float t=frame+.5f*half;
+    // The far escort crosses behind him and rounds the corner first.
+    // The near escort holds his post until the entrant has passed.
+    const float travel=std::max(0.f,t-(side?24.f:99.f));
+    float x,z,heading,stride;
+    if (side) {
+        const float distance=4.4f*travel+.48f*std::max(0.f,travel-66);
+        const float arc=std::clamp((distance-135.f)/90.f,0.f,1.57079633f);
+        x=std::min(0.f,distance-135.f)+90*std::sin(arc);
+        z=layers::hallOrigin+38+90*std::cos(arc)-std::max(0.f,distance-276.372f);
+        heading=1.57079633f-arc;
+        stride=distance/4;
+    } else {
+        heading=1.43f*(1-ease((t-56)/43.f));
+        x=-135+43*ease(travel/34.f);
+        z=layers::hallOrigin-128-3.94f*travel;
+        stride=travel;
+    }
+    const float scale=side?.97f:.94f;
+    const auto& sample=gait.samples[unsigned(2*stride)%78];
+    for (const auto& piece:set.guards[side]) {
+        const auto& p=piece.part;
         out.load(p.count);
         for (unsigned n=0;n<p.count;n++) {
-            auto a=&kit.vertices[p.vertices/4+4*n];
-            const unsigned joint=n<p.high?joints[i][0]:n<p.high+p.low?joints[i][1]:i;
-            Vec v{float(int16_t(a[0]>>16)),float(int16_t(a[0])),float(int16_t(a[1]>>16))};
-            // The crown sits under the cap, clear of its front panel.
-            if (i==headJoint && v.y>=80) {
-                v.z=std::clamp(v.z,-8.f,9.f);
-                v.x=std::clamp(v.x,-8.f,8.f);
-                v.y=std::min(v.y,85.f);
-            }
-            const Vec normal=sample.pose[joint].rotate({
-                float(int8_t(a[3]>>24)),float(int8_t(a[3]>>16)),float(int8_t(a[3]>>8))}).normal();
-            const float key=.59f+.46f*normal.y-.22f*normal.z-.08f*normal.x;
-            const bool arm=i==9 || i==10 || i==11 || i==16 || i==17 || i==18;
-            unsigned c=arm || i==neck || i==headJoint ? skin :
-                i==8 || i==15?0x15191f:i==2 || i==3 || i==12 || i==19?0x253043:0x343f50;
-            if (i==headJoint) out.vertex(point(joint,v),0,a[2],
-                unsigned(std::clamp(155.f+75.f*key,115.f,245.f)*lamp));
-            else out.vertex(point(joint,v),tint(c,std::clamp(key,.32f,1.18f)*lamp));
+            auto a=&set.bank.vertices[p.vertices/4+4*n];
+            const auto j=n<p.high?piece.high:n<p.high+p.low?piece.low:piece.joint;
+            const auto& m=sample[j];
+            Vec v=m.rotate({float(int16_t(a[0]>>16)),float(int16_t(a[0])),float(int16_t(a[1]>>16))});
+            v=rotate({v.x+m.rows[3][0],v.y+m.rows[3][1],v.z+m.rows[3][2]},heading);
+            const Vec normal=rotate(m.rotate({
+                float(int8_t(a[3]>>24)),float(int8_t(a[3]>>16)),float(int8_t(a[3]>>8))}),heading).normal();
+            float light=185+50*normal.y-28*normal.z+14*std::cos(z*.0131f);
+            out.vertex({x+v.x*scale,v.y*scale,z+v.z*scale},0xffffff,a[2],
+                       unsigned(std::clamp(light,90.f,255.f)));
         }
-        const unsigned first=(p.material-kit.page)/4+40;
-        for (unsigned k=first;k+1<kit.gfx.size();k+=2) {
-            const auto opcode=kit.gfx[k]>>24;
-            if (opcode!=5 && opcode!=6) break;
-            out.emit(kit.gfx[k],kit.gfx[k+1]);
-        }
-        if (i==headJoint) {
-            out.emit(0xe7000000,0); out.emit(0xd7000000,0);
-            out.emit(0xfcffffff,0xfffe793c);
-        }
+        out.draw(p);
     }
-    out.emit(0xd9fff9ff,0);
-    auto panel=[&](unsigned joint,float x,float y,float z,float w,float h,Colour c) {
-        out.quad(point(joint,{x,y+h,z}),point(joint,{x+w,y+h,z}),
-                 point(joint,{x+w,y,z}),point(joint,{x,y,z}),c,tint(c,.67f));
-    };
-    // Wraparound shades, radio, brass shield and breast pocket.
-    for (float sign:{-1.f,1.f}) {
-        auto lens=[&](float x,float y,float z){return point(5,{sign*x,y,z});};
-        out.quad(lens(0,79,15),lens(9,79,11),lens(8,74,11),lens(1,74,15),
-                 0x304056,0x080e1c);
-        out.quad(lens(8,79,11),lens(10,78,0),lens(10,76,0),lens(8,77,11),
-                 0x0c1119,0x111621);
-    }
-    panel(3,6,43,21,7,8,0x151925);
-    panel(3,7,45,22,5,6,0xe6b85c);
-    panel(3,-15,43,21,7,9,0x0b1017);
-    panel(3,-14,52,21,1,6,0x101622);
-    panel(3,-14,49,22,2,1,0xe33124);
-    panel(2,-15,21,16,30,5,0x121416);
-    panel(2,-3,21,17,6,5,0x88704c);
-    // Soft peaked duty cap. The brim follows the head joint during the walk.
-    auto head=[](float angle,float y,float radius) {
-        return Vec{radius*std::sin(angle),y,radius*std::cos(angle)};
-    };
-    const Colour cap=left?0x243146:0x1b2430;
-    for (int i=0;i<10;i++) {
-        float a=i*.62831853f,b=a+.62831853f;
-        out.quad(point(5,head(a,90,10)),point(5,head(b,90,10)),
-                 point(5,head(b,80,14)),point(5,head(a,80,14)),cap,tint(cap,.62f));
-        out.quad(point(5,{0,91,0}),point(5,head(a,90,10)),point(5,head(b,90,10)),
-                 point(5,{0,91,0}),cap,cap);
-    }
-    panel(5,-2,82,14,4,4,0xd6ae6c);
-    out.quad(point(5,{-11,81,6}),point(5,{11,81,6}),point(5,{9,80,18}),
-             point(5,{-9,80,18}),cap,tint(cap,.5f));
 }
-
 unsigned assemble(uint8_t* r,unsigned parity,const Pose& body,int frame) {
-    const float z=1200+4*(layers::escortTicks-frame);
-    if (frame<0 || unsigned(frame)>=layers::escortTicks) return 0;
-    if (last<0 || frame<last || frame>last+1) first=frame;
-    const bool second=last==frame;
-    last=frame;
-    // Store both samples of a Smooth tick. Original supplies one pose,
-    // so initialise both halves before the optional second submission.
-    auto at=[](int t)->Stride& { return strides[t%strides.size()]; };
-    const int now=2*frame+int(second);
-    at(now)={body,z};
-    if (!second) at(now+1)=at(now);
-    auto previous=[&](int delay) {
-        // Ease into formation while the camera is still tight. Holding
-        // frame zero until a full history exists freezes both guards.
-        const float since=std::max(0.f,(now-2*first)*.5f-3.f);
-        const float time=now-2*delay*std::min(since/35.f,1.f);
-        const auto& a=at(int(time));
-        const auto& b=at(std::min(int(time)+1,now));
-        const float fraction=time-int(time);
-        Stride result=a;
-        result.z+=(b.z-a.z)*fraction;
-        for (unsigned i=1;i<hair;i++) for (int j=0;j<4;j++) for (int k=0;k<3;k++) {
-            float& c=result.pose[i].rows[j][k];
-            c+=(b.pose[i].rows[j][k]-c)*fraction;
-        }
-        return result;
-    };
+    if (frame<0 || unsigned(frame)>=layers::escortTicks || set.bank.gfx.empty()) return 0;
+    if (gait.last<0 || frame<gait.last || frame>gait.last+1 ||
+        (frame==0 && gait.last==0 && std::memcmp(r+materials,set.bank.gfx.data(),set.bank.gfx.size()*4)))
+        std::memcpy(r+materials,set.bank.gfx.data(),set.bank.gfx.size()*4);
+    const unsigned half=gait.capture(body,frame);
     Set stage(r,parity);
     stage.begin();
     stage.corridor();
-    stage.contact(0,z,46);
-    guard(stage,previous(7),z,-1,frame);
-    guard(stage,previous(16),z,1,frame);
-    stage.emit(0xe7000000,0); stage.emit(0xd7000002,0xffffffff);
+    guard(stage,1,frame,half);
+    guard(stage,0,frame,half);
+    stage.emit(0xe7000000,0);
+    stage.emit(0xd7000002,0xffffffff);
     stage.emit(0xdf000000,0);
     return stage.valid ? stage.start+64 : 0;
 }

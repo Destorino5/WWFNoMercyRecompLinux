@@ -6,7 +6,7 @@
 namespace megamix::cue {
 void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
             unsigned phase, unsigned tick, bool flat = false, int poseFrame = -1, unsigned venue = 0);
-void clear();
+void clear(uint8_t* ram=nullptr);
 }
 
 extern "C" {

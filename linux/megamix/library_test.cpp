@@ -34,6 +34,12 @@ int main(int argc, char** argv) {
         std::ofstream(path)<<"local";
         return path;
     };
+    for (auto slug:{"yuji-nagata","larry-zbyszko","barbarian","wrath","la-parka","stevie-ray"}) {
+        const auto path=add((std::string("WCW 1998/")+slug+".mp4").c_str());
+        const auto batch=scan(scanRoot,{});
+        assert(batch.suggestions.at(std::string("wcw-1998/")+slug)[Video]==path);
+        fs::remove(path);
+    }
     auto v=add("WM/KANE 2000 [HD].Mp4");
     auto m=add("songs/Kane Theme.FLAC");
     auto wcw=add("Jericho 1998.webm");

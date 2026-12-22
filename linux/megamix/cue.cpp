@@ -51,6 +51,18 @@ struct HouseLights {
     unsigned recovery = 0;
 } lights;
 
+// The entrance overlay keeps these halfwords across entrants, including
+// a skip. Restore only our own palette, leaving any newer stock cue alone.
+constexpr uint16_t cold[]={23,45,119};
+void releaseIce(uint8_t* ram) {
+    if (!ram || !lights.ice) return;
+    uint16_t saved[3];
+    for (unsigned i=0;i<3;i++) std::memcpy(saved+i,ram+((0x1056d4+2*i)^2),2);
+    if (std::memcmp(saved,cold,sizeof cold)) return;
+    constexpr uint16_t neutral=127;
+    for (unsigned i=0;i<3;i++) std::memcpy(ram+((0x1056d4+2*i)^2),&neutral,2);
+}
+
 constexpr unsigned postDrop = 228; // hand drop in the 0x43e4 ring pose
 constexpr unsigned fireSound = 0x40d;
 
@@ -68,7 +80,8 @@ void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
 }
 
 namespace megamix::cue {
-void clear() {
+void clear(uint8_t* ram) {
+    releaseIce(ram);
     lights = {};
     steadyHouse.store(false,std::memory_order_relaxed);
     layers::entrance.store(false, std::memory_order_relaxed);
@@ -85,7 +98,7 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
     std::memcpy(&profile,ram+0x133c2c,sizeof(profile));
     const auto preset=stagePreset(profile);
     const bool stock=stockOnly();
-    if (lights.ice && (effect!=kGlacier || phase<3 || phase>7)) lights={};
+    if (lights.ice && (stock || effect!=kGlacier || phase<3 || phase>7)) clear(ram);
     if (!stock && effect==kGlacier && phase>=3 && phase<=7) {
         layers::entrance.store(true,std::memory_order_relaxed);
         playback={};
@@ -216,7 +229,6 @@ extern "C" void nm_cue_stage_group(uint8_t* ram, const recomp_context* ctx) {
 // three native halfword channels. Leave the movie, HUD and fades alone.
 extern "C" void nm_cue_house_lights(uint8_t* ram) {
     if (lights.ice) {
-        constexpr uint16_t cold[]={23,45,119};
         for (unsigned i=0;i<3;i++) std::memcpy(ram+((0x1056d4+2*i)^2),cold+i,2);
         return;
     }

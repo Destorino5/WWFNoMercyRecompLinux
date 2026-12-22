@@ -110,7 +110,13 @@ inline constexpr Entry entries[]{
     {unsigned(Wrestler::Kanyon), 5, "Kanyon", "kanyon", "chris kanyon", true},
     {unsigned(Wrestler::Kanyon), 10, "Mortis", "mortis", "", true},
     {unsigned(Wrestler::Saturn98), 15, "Saturn", "saturn", "perry saturn", true},
-    {unsigned(Wrestler::Hammer), 15, "Van Hammer", "van-hammer", "hammer", true}
+    {unsigned(Wrestler::Hammer), 15, "Van Hammer", "van-hammer", "hammer", true},
+    {unsigned(Wrestler::Nagata), 15, "Yuji Nagata", "yuji-nagata", "nagata|yugi nagata", true},
+    {unsigned(Wrestler::Zbyszko), 15, "Larry Zbyszko", "larry-zbyszko", "zbyszko|larry zbysko", true},
+    {unsigned(Wrestler::Barbarian), 15, "The Barbarian", "barbarian", "barbarian", true},
+    {unsigned(Wrestler::Wrath), 15, "Wrath", "wrath", "", true},
+    {unsigned(Wrestler::LaParka), 15, "La Parka", "la-parka", "laparka", true},
+    {unsigned(Wrestler::StevieRay), 15, "Stevie Ray", "stevie-ray", "stevie", true}
 };
 inline const Entry* lookup(unsigned id, unsigned attire) {
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;

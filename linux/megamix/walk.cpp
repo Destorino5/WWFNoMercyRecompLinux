@@ -97,7 +97,7 @@ struct Entrance {
     unsigned entryTicks() const { return giant() ? mount+stepOver : slideTicks; }
     unsigned matWalk() const { return (champ() || ice())?61:giant()?66:35; }
     unsigned backstage() const {
-        return gold() && !megamix::pyro::stockOnly() ? megamix::layers::escortTicks : 0;
+        return gold() && megamix::backstageReady() && !megamix::pyro::stockOnly() ? megamix::layers::escortTicks : 0;
     }
     unsigned approach() const { return (nitro?200:55)+backstage(); }
     // A stationary beat inside the sparks before the original salute.
@@ -267,16 +267,18 @@ float stageDepth(unsigned tick, unsigned duration, bool souled) {
 
 void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     if (tick<e.backstage()) {
-        // One continuous walk. The camera tracks back down the service
-        // corridor before cutting on the same foot to the venue's entrance.
         megamix::layers::corridorFrame=int(tick);
-        const float z=1200+4*(e.backstage()-tick);
-        const float wide=ease((tick-10.f)/44.f)*(1-ease((tick-116.f)/40.f));
-        vec(r,o+0x254,0,0,z);
-        write32(r,o+0x260,2048);
+        const auto pos=megamix::layers::hallway(tick);
+        vec(r,o+0x254,-pos.x,0,pos.z);
+        write32(r,o+0x260,int(std::round(2048+651.89865f*pos.turn)));
         write16(r,o+pose,walk);
         write16(r,o+poseFrame,tick%39);
-        shot(r,-14+30*ease(tick/float(e.backstage())),151-30*wide,z-152-264*wide,151-53*wide,z);
+        // Start opposite the open door. Dolly round to the aisle as the
+        // guards join him, then track backwards towards the Arena sign.
+        const float arc=ease((tick-18.f)/73.f);
+        const float push=ease((tick-132.f)/62.f);
+        shot(r,169-172*arc,134-22*arc+24*push,pos.z-12-372*arc+125*push,
+             106+24*push,pos.z,-180*(1-arc));
         return;
     }
     tick-=e.backstage();
@@ -336,8 +338,11 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
         shot(r,-x*.62f,158+52*bend,lens,111+16*tight,z,-x*.94f);
         return;
     }
+    // The beach skyline is lower than the Nitro truss. Frame the hut
+    // and the walker's first steps together from the boardwalk.
+    const float lift=megamix::isBash()?54.f:e.nitro?260.f:175.f;
     shot(r, -100*opening, 138+113*opening, z - (640 + 60*opening - 310*tight),
-         114 + (e.nitro?260:175)*opening + 18*tight, z, x*.62f);
+         114 + lift*opening + 18*tight, z, x*.62f);
 }
 
 // The four cross-sections of RAW mesh 0x576 in arena space.
@@ -695,7 +700,11 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
     unsigned phase = state%6;
     if (phase == 3 && !word(r, transition)) {
         const unsigned duration = word(r, introDuration);
-        if (e.ddp) write32(r, introDuration, e.ice()?252:e.gold()?216:e.slot()?96:240);
+        // The escort replaces the old ring pan. Let the game complete
+        // its fade and initialise the solo actor and audio as usual.
+        if (e.gold() && !word(r,multiActor) && !megamix::pyro::stockOnly())
+            write32(r, introDuration, 0);
+        else if (e.ddp) write32(r, introDuration, e.ice()?252:e.gold()?216:e.slot()?96:240);
         // The Nitro edit goes straight from the last blast (315) to the
         // walkout. Never hold Tazz for the old RAW inspection tail.
         else if (e.id == kane && duration == 125 && megamix::pyro::extended())
@@ -782,12 +791,11 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         const auto who=megamix::roster::resolve(e.id);
         const unsigned pop=who==Wrestler::Jericho98?0x4f:who==Wrestler::Benoit?0x48:0x47;
         unsigned reaction=0;
-        // The 0x47 reaction is rate-limited by the guest. Give Booker's
-        // stage pose its own cheer voice as the arms settle, clear of the
-        // frame-23 ignition and the sustained bed under the lower third.
-        const unsigned mark=e.booker()?36:e.gold()?25:e.sprint()?77:
+        // Start the same crowd roar as the ring salute while Booker's arms
+        // rise. Give the cheer a lead over the loud frame-23 flame sound.
+        const unsigned mark=e.booker()?15:e.gold()?25:e.sprint()?77:
             std::min(48u,(e.stageDuration-e.curtain())*2/5);
-        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=e.booker()?0x48:pop;
+        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=pop;
         if (phase==7 && e.finale==e.ringClip()) {
             if (e.ice()) {
                 if (e.tick==72 || e.tick==iceSalute+31) reaction=0x47;
@@ -891,7 +899,12 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     const unsigned o = actor(r);
     if (!o) return;
     if (e.phase == 5 && !word(r, multiActor) && e.revengeIntro()) {
-        if (e.titleDone) write32(r, nameplate, 0);
+        if (e.backstage()) {
+            // Cutaway time must never advance the lower third. Feed the
+            // original 32/96/16 fade from one monotonic stage interval.
+            const unsigned elapsed=tick-e.backstage();
+            write32(r,nameplate,elapsed<144 ? ((e.player<<8)|(elapsed+1)) : 0);
+        } else if (e.titleDone) write32(r, nameplate, 0);
         diamondEntrance(r, o, tick, e);
         return;
     }

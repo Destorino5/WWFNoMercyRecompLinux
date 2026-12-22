@@ -49,7 +49,7 @@ music::Score score;
 uint32_t themeSeed=0, themeIdentity=0;
 // The menu's four opening wrestlers are only valid for match setup and
 // full entrances. Mid-match replacements and story actors have their own IDs.
-const uint8_t* matchRam = nullptr;
+uint8_t* matchRam = nullptr;
 void endMatchMusic() {
     if (matchMusic == Music::None) return;
     media::select("",false);
@@ -181,10 +181,13 @@ bool parse(std::string_view arg, Card& out) {
     const auto i=arg.find(','), j=arg.rfind(',');
     if (i==j) return false;
     auto first=fighter(arg.substr(0,i)), second=fighter(arg.substr(i+1,j-i-1));
-    auto arena=arg.substr(j+1);
-    if (!first || !second || first==second || (arena!="raw" && arena!="nitro" && arena!="havoc" && arena!="souled-out")) return false;
-    out={*first,*second,arena=="raw" ? Venue::Raw : arena=="souled-out" ? Venue::SouledOut : arena=="havoc" ? Venue::Havoc : Venue::Nitro};
-    return true;
+    if (!first || !second || first==second) return false;
+    const auto arena=arg.substr(j+1);
+    if (arena=="raw") { out={*first,*second,Venue::Raw}; return true; }
+    for (const auto& event:venue::events) {
+        if (arena==event.slug) { out={*first,*second,event.key}; return true; }
+    }
+    return false;
 }
 
 bool choose(Card card, const fs::path& profile, const fs::path& path) {
@@ -258,6 +261,7 @@ unsigned importModel(const uint8_t* ram, unsigned actor) {
 unsigned importMoves(unsigned player) {
     return roster::edition(roster::commandOwner(matchRam,player));
 }
+bool isBash() { return active && selected.venue==Venue::Bash; }
 bool isSouledOut() { return active && selected.venue==Venue::SouledOut; }
 bool isHavoc() { return active && selected.venue==Venue::Havoc; }
 bool isNitro() { return active && venue::nitro(selected.venue); }
@@ -282,7 +286,7 @@ void finishEntrance() {
         reels::player.clear();
         media::select("",false);
         pyro::setWalkLight(false);
-        cue::clear();
+        cue::clear(matchRam);
     }
     entrant=4;
 }
@@ -400,10 +404,14 @@ extern "C" void nm_megamix_customise(uint8_t* ram) {
     }
 }
 
-extern "C" uint32_t nm_megamix_entrance_name(uint32_t original, int abbreviated) {
+extern "C" uint32_t nm_megamix_entrance_name(uint32_t original, int primary) {
     using namespace megamix;
     if (!isDdp(entrant)) return original;
-    return 0x80097fe0u + 0x114u * entrant + (abbreviated ? 0xf1 : 0xdc);
+    // Keep the native truss and font. Use the end of the always-terminated
+    // long name as an empty nickname so the guest skips its second draw.
+    const auto record=0x80097fe0u+0x114u*entrant;
+    if (!primary) return record+0xdc+20;
+    return record+(roster::edition(get<uint32_t>(matchRam,0xa4038+4*entrant))==0 ? 0xf1 : 0xdc);
 }
 
 extern "C" void func_8000BBD0(uint8_t*,recomp_context*);
@@ -412,6 +420,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     using namespace megamix;
     if (!phase || player>=4) { finishEntrance(); return; }
     endMatchMusic();
+    if (phase==3 && !tick) cue::clear(ram);
     entrant=player;
     const Wrestler who = roster::resolve(isDdp(player) ? get<uint32_t>(ram,0xa4038+4*player) : id);
     const auto* entry=catalogue::lookup(unsigned(who),get<uint32_t>(ram,0xa8958+4*player));
@@ -424,6 +433,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     if (phase==3 && !tick) {
         // 8010C998 follows the roll selected by the attire, including
         // alternate gimmicks which share an underlying wrestler ID.
+        if (who==Wrestler::Goldberg) loadBackstage(recomp::get_rom());
         if (id==0x101) prepareEntranceActions(recomp::get_rom());
         unsigned roll=0;
         if (!entry || !entry->wcw) {

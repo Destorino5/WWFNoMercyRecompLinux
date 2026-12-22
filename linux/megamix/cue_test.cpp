@@ -163,6 +163,21 @@ int main() {
         for (unsigned i=0;i<3;i++) std::memcpy(&c[i],ram.data()+((0x1056d4+2*i)^2),2);
         return c;
     };
+    profile(0);
+    const std::array<uint16_t,3> blue{23,45,119}, white{127,127,127};
+    for (unsigned phase:{3u,5u,6u,7u}) {
+        tick(kGlacier,phase,10);
+        assert(levels()==blue);
+        if (phase==5) megamix::cue::clear(ram.data());
+        tick(0,3,0);
+        assert(levels()==white && !readCue().id);
+    }
+    tick(kGlacier,3,0);
+    assert(levels()==blue);
+    ram[0x1056d6]=42;
+    megamix::cue::clear(ram.data());
+    assert(levels()[0]==42);
+    profile(0x514);
     tick(kKane, 3, 0);
     tick(kKane, 3, 90);
     assert((levels()==std::array<uint16_t,3>{16,16,16}));
