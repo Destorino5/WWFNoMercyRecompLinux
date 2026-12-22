@@ -174,6 +174,8 @@ bool parse(std::string_view arg, Card& out) {
         if (v=="ddp") return Wrestler::Ddp;
         if (v=="kane") return Wrestler::Kane;
         if (v=="tazz") return Wrestler::Tazz;
+        for (unsigned i=0;i<alternates::count;++i)
+            if (v==alternates::people[i].slug) return static_cast<Wrestler>(alternates::first+i);
         for (auto& w:catalogue::entries)
             if (w.id && (w.attire & 1) && v==w.slug) return static_cast<Wrestler>(w.id);
         return {};

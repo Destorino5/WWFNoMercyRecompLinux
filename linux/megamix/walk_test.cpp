@@ -468,6 +468,12 @@ int main() {
             update(5);
             if (phase==5) {
                 ++stage;
+                if (slot!=2) {
+                    auto expected=tick>=48 && tick<192 ? tick-47 : 0;
+                    assert(readWord(0x106260)==expected);
+                    nm_walk_title(ram.data());
+                    assert(readWord(0x106260)==expected);
+                }
                 if (slot==7 && tick==236) assert(megamix::media::themeLevel==36);
                 if (anim()==0x6d15) {
                     unsigned k=readWord(actor+0x2f4)&0xffff;

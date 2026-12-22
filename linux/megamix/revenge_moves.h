@@ -121,12 +121,12 @@ inline constexpr Binding ddpBindings[]{
     {227, 352, 0x1d49, 0x3b06, 0x4338, false}, // Taunt 025
     {228, 352, 0x1d49, 0x3b06, 0x4338, false}, // Taunt 025
     {229, 352, 0x1d49, 0x3b06, 0x4338, false}, // Taunt 025
-    {230, 352, 0x1d49, 0x3b06, 0x4338, false}, // Taunt 025
+    {230, 353, 0x1d36, 0x3b06, 0x4338, true }, // Selected Revenge taunt
     {231, 354, 0x1d98, 0x3d68, 0x4376, true }, // Crouching taunt 02
     {232, 355, 0x1daf, 0x3e26, 0x4384, false}, // Taunt 003
     {233, 356, 0x1dc9, 0x2c56, 0x42fb, false}, // Taunt 005
     {234, 357, 0x1dd5, 0x3e6c, 0x438e, false}, // Taunt 009
-    {235, 352, 0x1d49, 0x3b06, 0x4338, false}, // Taunt 025
+    {235, 358, 0x1d36, 0x3b06, 0x4338, true }, // Selected Revenge taunt
     {236, 359, 0x19f7, 0x2d50, 0x3dfd, false}, // Mounted Position Punching
     {238, 363, 0x1a2b, 0x2dbe, 0x3e67, false}, // Sitting Reverse Armbar
     {240, 367, 0x1b15, 0x2e0e, 0x402a, false}, // Knee Smash

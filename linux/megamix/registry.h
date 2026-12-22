@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "alternates.h"
 #include <filesystem>
 #include <string_view>
 
@@ -26,7 +27,8 @@ struct Card {
     Venue venue;
     unsigned firstType=0, secondType=0;
     constexpr bool needsDonor() const {
-        return first >= Wrestler::Ddp || second >= Wrestler::Ddp || venue != Venue::Raw;
+        return alternates::separate(unsigned(first)) || alternates::separate(unsigned(second)) ||
+               first >= Wrestler::Ddp || second >= Wrestler::Ddp || venue != Venue::Raw;
     }
 };
 inline constexpr Card raw{Wrestler::Tazz, Wrestler::Kane, Venue::Raw};

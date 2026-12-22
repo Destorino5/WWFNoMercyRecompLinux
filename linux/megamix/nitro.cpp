@@ -16,6 +16,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
+#include <fstream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -87,6 +89,37 @@ constexpr Part lights[] = {
     {0x55e, 0x80b}, {0x55f, 0x80b}, {0x560, 0x80d},
     {0x55a, vfile(0x36b)}, {0x559, vfile(0x36b)}
 };
+
+// The six local broadcast packs are independent of the ROM. Missing or
+// incomplete samples leave the existing venue art intact. Never cache
+// substituted bytes under the cartridge's RAW IDs.
+constexpr unsigned panelBytes=2096, panelCount=4, stageBytes=32+40*960;
+constexpr unsigned layout=heap+0x3000, panels=layout+0x80, picture=heap+0x5400;
+static_assert(panels+panelCount*panelBytes<=picture && picture+stageBytes<=heap+0xf000);
+struct Broadcast { Blob label,stage; };
+std::array<Broadcast,megamix::venue::eventCount> broadcast;
+unsigned eventIndex() {
+    return megamix::isSuperBrawl() ? 5 : megamix::isStarrcade() ? 4 :
+        megamix::isBash() ? 3 : megamix::isSouledOut() ? 2 : megamix::isHavoc() ? 1 : 0;
+}
+void loadBroadcast() {
+    for (unsigned i=0;i<broadcast.size();i++) {
+        const std::string root=std::string("assets/megamix/broadcast/")+megamix::venue::events[i].slug;
+        auto read=[&](const char* suffix,unsigned size) {
+            Blob bytes(size);
+            std::ifstream in(root+suffix,std::ios::binary);
+            if (!in.read(reinterpret_cast<char*>(bytes.data()),size) || in.peek()!=EOF) bytes.clear();
+            return bytes;
+        };
+        auto& item=broadcast[i];
+        item.stage=read(".stage",stageBytes);
+        item.label=read(".plate",panelCount*panelBytes);
+        for (unsigned j=0;j<panelCount && !item.label.empty();j++) {
+            constexpr uint8_t ci4[]{'T','E','X',0,0,64,0,64,4,2,0,16};
+            if (std::memcmp(item.label.data()+j*panelBytes,ci4,sizeof(ci4))) item.label.clear();
+        }
+    }
+}
 
 Blob& file(Files& target, uint16_t id) { return target.at(id - first); }
 uint8_t ci4(const Blob& tex, int x, int y) {
@@ -731,6 +764,7 @@ bool initNitro(std::span<const uint8_t> rom) {
     try {
         Files next;
         load(next,rom);
+        loadBroadcast();
         files = std::move(next);
         ready = true;
         std::fprintf(stderr, "[Nitro] Installed Nitro, Halloween Havoc, Souled Out, Bash at the Beach, Starrcade and SuperBrawl VIII from NW2E.\n");
@@ -950,7 +984,48 @@ extern "C" void nm_nitro_ropes(uint8_t* ram, uint32_t vertices, uint32_t side) {
     for (unsigned i = 0; i < count; ++i)
         putWord(ram, vertices + 16*i + 12, rope[i%4] * 0x01010100u | 255);
 }
+// DF42C is the native VS background cache. Each 64x30 tile is
+// addressed independently. Only tile zero carries the 16-colour TLUT.
+extern "C" uint32_t nm_stage_tile(uint8_t* ram,unsigned id,unsigned tile) {
+    if (!ready || tile>=40 || id!=0x468d+tile || half(ram,0x800457a4)!=0x19 ||
+        !megamix::isNitro()) return 0;
+    const auto& bytes=broadcast[eventIndex()].stage;
+    if (bytes.empty()) return 0;
+    const unsigned offset=tile ? 32+tile*960 : 0;
+    const auto block=std::span(bytes).subspan(offset,tile ? 960 : 992);
+    copy(ram,picture+offset,block);
+    return picture+offset;
+}
+
+extern "C" uint32_t nm_plate_layout(uint8_t* ram,unsigned original) {
+    if (!ready || original!=0x80125280 || !megamix::isNitro() ||
+        half(ram,original)!=0x4674) return original;
+    unsigned event=eventIndex();
+    const auto& plate=broadcast[event].label;
+    if (plate.empty()) return original;
+    copy(ram,panels,plate);
+    // Native 18-byte source/destination rectangles. The final null
+    // record anchors the game's dynamic name, outline and fade.
+    unsigned row=layout;
+    for (unsigned i=0;i<panelCount;i++,row+=18) {
+        constexpr unsigned width=68;
+        const int values[]{0x4673,0,0,64,64,int(width*i)-136,-32,int(width),48};
+        for (unsigned j=0;j<std::size(values);j++) putHalf(ram,row+2*j,uint16_t(values[j]));
+    }
+    for (unsigned i=0;i<18;i+=2) putHalf(ram,row+i,0);
+    // The Rev 1 name drawer centres up to 240 units of type on a
+    // 480-unit horizontal grid. Leave the left logo clear at full width.
+    constexpr unsigned center[]{280,300,303,280,292,240};
+    constexpr unsigned baseline[]{192,189,194,187,187,187};
+    static_assert(std::size(center)==std::size(broadcast) && std::size(baseline)==std::size(broadcast));
+    putHalf(ram,row+10,center[event]);
+    putHalf(ram,row+12,baseline[event]);
+    return layout;
+}
+
 extern "C" uint32_t nm_nitro_badge(uint8_t* ram, uint32_t row, uint32_t original) {
+    if (ready && row-layout<panelCount*18 && (row-layout)%18==0 && megamix::isNitro() &&
+        !broadcast[eventIndex()].label.empty()) return panels+(row-layout)/18*panelBytes;
     // Only redirect the single event logo draw. Native texture references,
     // dynamic plate layout and the original artwork stay owned by the HUD.
     if (!ready || !megamix::isNitro() || row != 0x801252b6 || half(ram,row) != 0x4673)

@@ -61,6 +61,7 @@ struct Fighter {
     std::array<const Binding*, 548> actions{};
     std::array<unsigned,548> master{};
     std::array<uint16_t,548> redirects{};
+    bool nativeRearCorner=false;
     cutter::Pair cutter;
     std::unordered_map<unsigned, Data> motions;
 };
@@ -185,7 +186,7 @@ void weldShirt(Outfit& out, bool diamond) {
     if (out.torsoRings.size()!=8) throw std::runtime_error("Unexpected DDP torso topology");
 }
 
-void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal) {
+void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal, bool twoSided=false) {
     if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
     const unsigned count = model[1] & 127, faces = model[2];
     const unsigned hi = model[3] >> 4, lo = model[3] & 15;
@@ -240,7 +241,7 @@ void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal) {
     out.pair((ci8 ? 0xf5480000 : 0xf5400000) | (line << 9), tile);
     out.pair(0xf2000000, ((width - 1) << 14) | ((height - 1) << 2));
     out.pair(0xd9fff9ff, 0);
-    out.pair(0xd9ffffff, 0x400);
+    if (!twoSided) out.pair(0xd9ffffff, 0x400);
     const auto triangles = model.subspan(8 + count * 8, faces * 3);
     auto triangle = [&](unsigned i) {
         const auto tri = triangles.subspan(i * 3, 3);
@@ -251,6 +252,7 @@ void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal) {
         if (i + 1 == faces) out.pair(0x05000000 | triangle(i), 0);
         else out.pair(0x06000000 | triangle(i), triangle(i + 1));
     }
+    if (twoSided) out.pair(0xd9ffffff, 0x400);
     out.pair(0xe7000000, 0);
     out.pair(0xdf000000, 0);
 }
@@ -347,7 +349,10 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
         if (part==neck) softenCollar(tex,pal);
         if (model.size()<8 || ((model[3]>>4) && !joints[part][0]) || ((model[3]&15) && !joints[part][1]))
             throw std::runtime_error("Invalid Revenge weld");
-        encode(out, out.parts[part], model, tex, pal);
+        // Bulldog has a very short nape. The two welded strips of
+        // 0B11 can fold through each other as the head tips back. Keep
+        // the exact jaw and chest seams and draw both sides of that strip.
+        encode(out, out.parts[part], model, tex, pal, part==neck && id==0x10b);
     }
     if (out.cursor() - out.page > 0x8400 || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
@@ -595,6 +600,50 @@ bool loadBackstage(std::span<const uint8_t> rom) {
     }
 }
 
+namespace {
+// The original Sting bat consists of two crossed 80-unit strips. NW2E
+// uses the same length and local origin as the Rev 1 pickup but the
+// barrel runs down the long axis of a 32x64 texture. Keep both sets of
+// original UVs. The guest still owns pickup physics and grip transforms.
+constexpr unsigned batPage=0x7af000, batVertices=batPage+0xc00, batDraw=batPage+0xd00;
+Outfit blackBat;
+Outfit importBat(Bytes rom) {
+    Outfit bat;
+    bat.page=batPage;
+    for (unsigned i=0; i<2; ++i) {
+        auto model=file(rom, i?0x404:0x401);
+        auto tex=file(rom,0x403), pal=file(rom,0x402);
+        if (model.size()!=52 || model[1]!=4 || model[2]!=4 ||
+            tex.size()!=1032 || tex[0]!=31 || tex[1]!=63 || pal.size()!=32)
+            throw std::runtime_error("Unexpected Revenge bat");
+        encode(bat,bat.parts[i],model,tex,pal);
+    }
+    if (bat.cursor()>batVertices || bat.vertices.size()*4>batDraw-batVertices)
+        throw std::runtime_error("Bat exceeds prop allocation");
+    return bat;
+}
+}
+
+// Called on Rev 1's bat assembly path. Choose the material for this
+// particular instance only. Once equipped its node follows drops and
+// pickups without changing the shared weapon cache.
+extern "C" uint32_t nm_sting_bat(uint8_t* r,unsigned item,unsigned slot,
+                                  unsigned live,unsigned original) {
+    if (item || !ddp || blackBat.gfx.empty() || slot>=8) return original;
+    unsigned player=read<unsigned>(r,live ? 0x16ae10+slot*180+8 : 0x133b94);
+    if (player>=4 || roster::resolve(read<unsigned>(r,0xa4038+4*player))!=Wrestler::Sting ||
+        !(read<unsigned>(r,0xa8958+4*player)&1)) return original;
+    const auto& bat=blackBat;
+    std::memcpy(r+batPage,bat.gfx.data(),4*bat.gfx.size());
+    std::memcpy(r+batVertices,bat.vertices.data(),4*bat.vertices.size());
+    const uint32_t draw[]{
+        0x01004008,batVertices,0xde000000,bat.parts[0].material,
+        0x01004008,batVertices+64,0xde000000,bat.parts[1].material,
+        0xdf000000,0};
+    std::memcpy(r+batDraw,draw,sizeof(draw));
+    return 0x80000000u+batDraw;
+}
+
 bool loadRevengeDdp(std::span<const uint8_t> rom) {
     try {
         if (rom.size() != 0x1000000 || u32(rom, 0x3b) != 0x4e573245)
@@ -637,6 +686,13 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
             if (std::any_of(std::begin(cutter::moves),std::end(cutter::moves),
                     [n](auto& spec){return spec.owner==n;}))
                 profile->cutter.load(rom,profile->moves,profile->motions,n);
+            // The 1971/1972 entries in Konnan's rear-corner bank are
+            // placeholders. Their counter entries still point at 1966/1968.
+            // Keep this whole command family (including generated odd
+            // commands) on the host's coordinated attack/response rules.
+            auto field=[&](unsigned k){ return 0x110bu+u16(profile->moves,2*k); };
+            profile->nativeRearCorner=(field(225)==0x1971 && field(226)==0x1972) ||
+                                      (field(229)==0x1971 && field(230)==0x1972);
             if (n) {
                 for (auto& row:pageRules) {
                     auto offset=u16(profile->moves,2*row.field);
@@ -652,12 +708,16 @@ bool loadRevengeDdp(std::span<const uint8_t> rom) {
                     if (ft != b.sourceFile || !profile->motions.contains(ft))
                         throw std::runtime_error("DDP source move binding mismatch");
                     profile->actions[b.command] = &b;
+                    profile->master[b.command] = b.masterIndex;
+                    profile->redirects[b.command] = cutter::extension(
+                        profile->moves,b.sourceIndex,b.masterIndex);
                 }
             }
             std::fprintf(stderr,"[megamix] %s NW2E %04x, four attires, %zu motions, %zu bytes graphics\n",
                          def.name,def.moves,profile->motions.size(),graphics);
             next[n]=std::move(profile);
         }
+        blackBat=importBat(rom);
         fighters=std::move(next);
         return true;
     } catch (const std::exception& e) {
@@ -797,6 +857,7 @@ extern "C" uint32_t nm_finisher_action(unsigned tableOffset, unsigned command, u
     if (ddp && tableOffset<stride*4 && !(tableOffset%stride) && usesDdpMoves(tableOffset/stride)) {
         const auto slot=importMoves(tableOffset/stride);
         const auto& profile=*fighters[slot];
+        if (profile.nativeRearCorner && command>=130 && command<=139) return original;
         if (command<profile.redirects.size() && original==profile.master[command] &&
             profile.redirects[command]) return profile.redirects[command];
         const auto& commands=profile.moves;

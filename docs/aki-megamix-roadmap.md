@@ -31,7 +31,7 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 10](megamix-test-10.md) | WCW 1998 4, Starrcade, La Parka’s chair and photos for pages 3 and 4. | Check the screen quadrants, Bash’s hut and floor, Goldberg’s corridor, Booker’s cheer, chair rules and running grabs. |
 | [Test 11](megamix-test-11.md) | Last 32 main Revenge wrestlers, SuperBrawl VIII, shared nWo themes, Sting’s cable, La Parka’s grip, Booker’s crowd mix and Juventud’s masks. | Verify both opening weapons, group inheritance, mixed lineups, the stage cheer and the last five pages. |
 | [Test 12](megamix-test-12.md) | Review all 63 move banks, resolve shared and individual motions, transfer verified combat parameters, revisit the last photo crops, SuperBrawl and La Parka. | Check both roles through impact and recovery, stock opponents, No-DQ opening weapons, entrances and saves. |
-| Test 12.5 | Promote the ten distinct named No Mercy alternates to independent entries. Keep The Godfather and The Goodfather together and keep Kanyon and Mortis together. | Preserve attire choices, individual media and legacy save identity. |
+| [Test 12.5](megamix-test-12.5.md) | Split ten WWF alternates into two pages. Restore the Revenge Special taunts, La Parka’s stage motion and Sting’s bat. Test Konnan’s rear corner, Bulldog’s neck and six sets of WCW graphics. | Check former slot partners in the same match, old saves and media. Try Konnan vs DDP with Special. Verify the six stage backdrops and entrance plates, then return to RAW. |
 | Follow-up | Resolve remaining move differences and check AI, damage, submissions and reversals. | Recheck existing saves and mixed lineups before expanding to the next game. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
@@ -66,7 +66,7 @@ The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 
 | 4 | WCW 1998 4, Eddy Guerrero through Alex Wright | Starrcade |
 | 5–9 together | nWo Hollywood, nWo Wolfpac, Raven’s Flock, EWF and DAR | SuperBrawl VIII completes the six venues. Recheck collisions, cameras and lighting on each. |
 
-Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and other incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.
+Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and other incomplete entries for explicit decisions. Test 12.5 puts the ten named No Mercy alternates on two independent WWF pages. Keep The Godfather and The Goodfather together with their distinct presentation.
 
 ### What counts as a finished page
 
@@ -152,7 +152,7 @@ These work areas can span several test builds. The numbers below refer to work a
 | 3. Make move imports independent | Give each source action its own record, including both actors' tracks, timing, damage, spirit, reversals, counters, rope breaks, pin transitions and sound cues. Translate one complete DDP finisher first. | Play a front and a turnbuckle Diamond Cutter against a range of body sizes. Compare contact, landing, counter window and recovery against the donor. Test the CPU, a save/reload and a CAW using the move. |
 | 4A. Select a graphics style before loading | Author an original GameCube-style DDP, a second wrestler, ropes, mat and a small arena kit. Choose Classic or GameCube in the launcher. Load one set per match and fall back per missing asset. | Compare the same recorded match in both styles. Verify silhouettes, contact, poses, shadows, entrances, frame times and memory at 1440p. Match time, input and results must be identical. |
 | 5A. Finish one donor | Expand from DDP and Nitro to the complete Revenge roster and venues. Automate per-wrestler and per-venue inventories. Assign status to every imported component. | Every wrestler is selectable, has a portrait, moves, entrance and tested AI. Every arena supports the entrances, camera limits, ringside interactions and match types it advertises. |
-| 5B. Give named alternates their own slots | Schedule alongside completion of the Revenge roster. Promote 10 of the 11 named No Mercy alternates to independent entries. Preserve the existing media keys and map legacy wrestler and attire pairs to the correct person. | Select Taka vs Funaki and Jim Ross vs Jerry Lawler. Run the equivalent checks for every shared slot, including the four-person groups. Verify portraits, attires, entrances, names, rematches, old saves and intact CAW capacity. |
+| 5B. Give named alternates their own slots | Test 12.5 separates 10 of the 11 named No Mercy alternates. Preserve the existing media keys and map legacy wrestler and attire pairs to the correct person. | Select Taka vs Funaki and Jim Ross vs Jerry Lawler. Run the equivalent checks for every shared slot, including the four-person groups. Verify portraits, attires, entrances, names, rematches, old saves and intact CAW capacity. |
 | 6. Add four further catalogues | Prototype one performer, one distinctive move and one arena from each game before bulk import. Finish each pack only after its preview passes the same checks as Revenge. | Six sources coexist. Removing a donor leaves a named missing entry. Reinstalling it restores favourites, teams and saved cards without changing other data. |
 | 7. Add rules and modes | Start with an existing match and an alternate win condition. Then move to more complex team structures, tournaments and season booking. | Verify win/loss, CPU strategy, referee decisions, time limits, draws, rematches and saves separately. Keep a stock rules preset. |
 
@@ -160,7 +160,7 @@ These work areas can span several test builds. The numbers below refer to work a
 
 ### Named alternates at the Revenge milestone
 
-The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Keep each person's existing outfits when separating six shared slots. **The Godfather and The Goodfather stay in one roster slot.** Keep their separate gimmick-specific entrance sequences, theme and video assignments, selected by attire. Verify that switching attires and rematching restores the correct entrance without changing the other gimmick.
+The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Test 12.5 copies each person’s existing outfits from the six shared slots. **The Godfather and The Goodfather stay in one roster slot.** Keep their separate gimmick-specific entrance sequences, theme and video assignments, selected by attire. Verify that switching attires and rematching restores the correct entrance without changing the other gimmick.
 
 | Original slot | Additional independent entries |
 | --- | --- |
@@ -211,3 +211,7 @@ Separate the visual asset handles from simulation IDs in 4A. Keep one animation 
 ## Future arena lighting
 
 Once entrance lighting is stable, give the **RAW and Nitro metal trusses** rough metal reflections with RT enabled. Aim for a brief, coloured reflection of the pyro that follows the viewing angle. Check which struts have geometry and which are painted into the set. Keep signs, video screens and gaps between struts clear. Test wide and close shots for shimmer, lingering highlights after cuts and frame time at 1440p in 60 and 120 FPS modes. Preserve the original appearance with RT off.
+
+### WCW championship belts · backlog
+
+Import the title belts from the player’s local Revenge cartridge. Catalogue the original belt models, artwork and eligible match types first. Give WCW titles independent identities, holders and save records. Use the existing championship selection, introductions, awards and defences. Test tag champions, vacancies, transfers and old saves without changing WWF champions or scripted story titles.

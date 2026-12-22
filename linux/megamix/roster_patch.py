@@ -19,7 +19,11 @@ extern int nm_event_extra(unsigned);
 extern unsigned nm_event_venue(unsigned);
 extern unsigned nm_event_layout(unsigned);
 extern uint32_t nm_event_name(uint8_t*, unsigned);
+extern uint32_t nm_plate_layout(uint8_t*, uint32_t);
+extern uint32_t nm_stage_tile(uint8_t*, uint32_t, uint32_t);
+extern uint32_t nm_sting_bat(uint8_t*, uint32_t, uint32_t, uint32_t, uint32_t);
 extern uint32_t nm_venue_vs(uint8_t*, uint32_t);
+extern int nm_roster_type(unsigned, unsigned);
 extern int nm_roster_pages(uint8_t*);
 extern uint32_t nm_roster_list(uint8_t*);
 extern uint32_t nm_roster_base(uint8_t*, uint32_t);
@@ -97,6 +101,9 @@ def patch(directory):
     }}""")
 
     enter(59,"1370FC","    if (nm_roster_index(ctx->r4)) { ctx->r2 = 1; return; }")
+    # The native free-costume search serves initial selection, cycling,
+    # Random and duplicate checks. Leave old event loads alone.
+    enter(51,"10A89C","    if (!nm_roster_type(ctx->r4,ctx->r5)) { ctx->r2=S32(-1); return; }")
     # All four types now use the game's ordinary duplicate and attire checks.
     edit(50,"1095B8","ctx->r19 = ADD32(0, 0XB);","ctx->r19 = nm_roster_pages(rdram) - 1;")
     for unit,pc,reg in [(50,"109600",2),(51,"10AA54",17),(51,"10C584",16),(52,"111018",2)]:
@@ -232,6 +239,14 @@ def patch(directory):
          "ctx->r5 = ctx->r16 == 11 ? nm_venue_label(rdram,arenaRow) : MEM_HU(ctx->r5, -0X7FBC);")
     edit(56,"12478C","ctx->r5 = MEM_HU(ctx->r2, 0X0);",
          "ctx->r5 = ctx->r21 == 66 ? nm_venue_preview(rdram) + ctx->r16 : MEM_HU(ctx->r2, 0X0);")
+    edit(46,"10808C","ctx->r17 = MEM_W(ctx->r17, 0X54AC);",
+         "ctx->r17 = S32(nm_plate_layout(rdram, MEM_W(ctx->r17, 0X54AC)));")
+    enter(39,"0DF42C","""    {
+        uint32_t tile=nm_stage_tile(rdram,ctx->r4,ctx->r5);
+        if (tile) { ctx->r2=S32(tile); return; }
+    }""")
+    edit(10,"025098","ctx->r6 = MEM_W(ctx->r6, 0X4DF0);",
+         "ctx->r6 = S32(nm_sting_bat(rdram, ctx->r21, ctx->r16, ctx->r17, MEM_W(ctx->r6, 0X4DF0)));")
     edit(53,"116200","ctx->r18 = MEM_W(ctx->r18, -0X6804);",
          "ctx->r18 = S32(nm_venue_vs(rdram, MEM_W(ctx->r18, -0X6804)));")
 

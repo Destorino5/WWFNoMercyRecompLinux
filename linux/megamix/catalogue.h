@@ -1,5 +1,6 @@
 #pragma once
 #include "registry.h"
+#include "alternates.h"
 #include <algorithm>
 #include <array>
 #include <string>
@@ -167,6 +168,11 @@ inline const Entry* group(const Entry& w) {
     return nullptr;
 }
 inline const Entry* lookup(unsigned id, unsigned attire) {
+    if (alternates::separate(id)) {
+        const auto& person=alternates::people[id-alternates::first];
+        id=person.parent;
+        attire=person.sourceType(attire);
+    }
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;
     return nullptr;
 }

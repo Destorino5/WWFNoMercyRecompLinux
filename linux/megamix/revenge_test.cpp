@@ -15,6 +15,7 @@
 #include <fstream>
 #include <map>
 
+extern "C" uint32_t nm_sting_bat(uint8_t*,unsigned,unsigned,unsigned,unsigned);
 extern "C" void wcw_interp_retain_joint(uint32_t, unsigned) {}
 namespace {
 using namespace megamix;
@@ -157,6 +158,29 @@ void checkPresets(Bytes rom) {
 }
 
 void moves(Bytes rom, Bytes donor, Data& ram) {
+    // Two independent sources choose the same bat model at different
+    // times. Verify both crossed strips and the donor's original CI4.
+    {
+        Data r(0x800000);
+        const unsigned id=roster::participant(Wrestler::Sting), seat=2, type=3;
+        std::memcpy(r.data()+0x133b94,&seat,4);
+        std::memcpy(r.data()+0x16ae10+180+8,&seat,4);
+        std::memcpy(r.data()+0xa4038+4*seat,&id,4);
+        check(nm_sting_bat(r.data(),0,0,0,9)==9,"Regular Sting bat leak");
+        std::memcpy(r.data()+0xa8958+4*seat,&type,4);
+        check(nm_sting_bat(r.data(),11,0,0,9)==9,"Chair material");
+        auto draw=nm_sting_bat(r.data(),0,0,0,9);
+        check(draw!=9 && draw==nm_sting_bat(r.data(),0,1,1,9),"Opening bat");
+        check(nm_sting_bat(r.data(),0,0,1,9)==9,"Bat ownership");
+        auto tex=file(donor,0x403), pal=file(donor,0x402);
+        for (unsigned plane=0;plane<2;plane++) {
+            unsigned m;
+            std::memcpy(&m,r.data()+(draw&0x7fffff)+plane*16+12,4);
+            check(m>=1056 && m<0x800000,"Bat display list");
+            for (unsigned i=0;i<1056;i++)
+                check(r[(m-1056+i)^3]==(i<1024?tex[8+i]:pal[i-1024]),"Revenge bat material");
+        }
+    }
     const auto anim = nativeFile(rom, 0x1f0);
     const auto damage = nativeFile(rom, 0x1f1);
     check(anim.size() == 33640 && damage.size() == anim.size(), "Bad master table size");
@@ -265,7 +289,9 @@ void moves(Bytes rom, Bytes donor, Data& ram) {
     selected=0;
     for (auto binding:ddpBindings) if (binding.equivalent) {
         auto id=nm_finisher_action(0,binding.command,binding.masterIndex);
-        check(cutter::track(id) && cutter::source(id)==binding.sourceFile,"Variant lacks donor motion");
+        if (binding.command==230 || binding.command==235)
+            check(nm_finisher_track(id,0)==0x432e,"DDP special taunt mismatch");
+        else check(cutter::track(id) && cutter::source(id)==binding.sourceFile,"Variant lacks donor motion");
     }
     // The template's named special, punches, running attacks and taunts
     // must all be bound, even if a user only exercises a subset in play.
@@ -336,6 +362,10 @@ void audit(Bytes rom, Bytes donor, Data& ram, const char* path) {
         fields.fill(-1);
         if (selected) for (auto& b:pageRules) fields[b.command]=b.field;
         else for (auto& b:ddpBindings) fields[b.command]=b.sourceIndex;
+        check(fields[230]==353 && fields[235]==358,"Special taunt fields");
+        if (std::string_view(def.slug)=="goldberg")
+            check(u16(assignments,706)+0x110b==0x1d75 &&
+                u16(assignments,706)!=u16(assignments,704),"Goldberg Special taunt");
         unsigned seen=0;
         for (unsigned p=u32(rom,0x44edc)-0x80000000+0xc00;p<0x44edc && u16(rom,p)!=0xffff;p+=10) {
             const unsigned c=u16(rom,p);
@@ -386,7 +416,7 @@ void audit(Bytes rom, Bytes donor, Data& ram, const char* path) {
                 if (!side) matched+=same;
                 exact &= same;
                 if (path) csv<<','<<(same?"Exact":wanted?"Different":"Unassigned");
-                if ((alias || local) && !same) {
+                if ((alias || local || c==230 || c==235) && !same) {
                     std::fprintf(stderr,"Unexpected redirect %s command %u side %u wanted %x got %x\n",
                         def.name,c,side,wanted+0x110b,track);
                     check(false,"Redirect changed the requested keys");

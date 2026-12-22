@@ -1,5 +1,6 @@
 // Standalone synthetic RAM test. No ROM or artwork required.
 #include "roster.h"
+#include "catalogue.h"
 extern "C" void nm_roster_loaded(unsigned);
 #include "display.h"
 #include <algorithm>
@@ -12,6 +13,7 @@ extern "C" void nm_roster_loaded(unsigned);
 #include <vector>
 
 extern "C" {
+int nm_roster_type(unsigned,unsigned);
 int nm_roster_pages(uint8_t*);
 uint32_t nm_roster_list(uint8_t*);
 uint32_t nm_roster_base(uint8_t*, uint32_t);
@@ -63,6 +65,10 @@ int main(int argc,char** argv) {
     write<uint32_t>(0x47e94,0x80200000);
     std::fill_n(r+0x100000,78*8,0x9a);
     std::fill_n(r+0x200000,216*2,0x43);
+    for(auto& a:alternates::people) {
+        for(unsigned t=0;t<4;++t) write<uint8_t>(0x100000+(4*a.index+t)*78,t+32);
+        write<uint32_t>(0x200000+216*a.index,a.index);
+    }
     // Observed US Rev 1 rules and participant counts. The menu must
     // resolve the imported identity before and after changing the rules.
     struct Mode { uint32_t rules; uint16_t slots; };
@@ -73,12 +79,12 @@ int main(int argc,char** argv) {
     for (const auto& mode : modes) {
         write<uint32_t>(0xa957c,mode.rules);
         write<uint16_t>(0xa9582,mode.slots);
-        assert(nm_roster_pages(r)==int(stockPages+pageCount));
+        assert(nm_roster_pages(r)==int(stockPages+pageCount+alternates::pages));
         assert(read<uint16_t>(nm_roster_cell(r,12,0))==firstId);
         assert(nm_roster_random(r,65)==firstIndex);
     }
     auto before=memory;
-    assert(nm_roster_pages(r)==int(stockPages+pageCount));
+    assert(nm_roster_pages(r)==int(stockPages+pageCount+alternates::pages));
     assert(nm_roster_list(r)!=0x8015b8a0);
     for (unsigned i=0;i<12;i++) {
         assert(nm_roster_base(r,56*i)==0x800a9990);
@@ -88,7 +94,7 @@ int main(int argc,char** argv) {
     assert(row==nm_roster_base(r,12*56)+12*56);
     assert(read<uint16_t>(row)==firstId && read<uint16_t>(row+2)==firstIndex);
     assert(read<uint16_t>(row+36)==std::min(count,pageSize) && read<uint8_t>(row+38)=='W');
-    assert(!nm_roster_cell(r,stockPages+pageCount,0));
+    assert(!nm_roster_cell(r,stockPages+pageCount+alternates::pages,0));
     for (unsigned p=0;p<pageCount;p++)
         for (unsigned i=pageStart(p+1)-pageStart(p);i<pageSize;i++)
             assert(nm_roster_cell(r,stockPages+p,i)==0x800459a0);
@@ -102,7 +108,25 @@ int main(int argc,char** argv) {
     assert(resolve(participant(Wrestler::Rock))==Wrestler::Rock);
     assert(nm_roster_id(nm_roster_index(firstId))==firstId && !nm_roster_index(firstId+reserved+std::size(imports)-1));
     for (unsigned i=0;i<65;i++) assert(nm_roster_random(r,i)==i);
-    assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
+    assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count+alternates::count)==0);
+    for (unsigned j=0;j<alternates::count;++j) {
+        auto& a=alternates::people[j];
+        const unsigned id=alternates::first+j, idx=firstIndex+count+j;
+        const auto cell=nm_roster_position(id);
+        assert(nm_roster_index(id)==idx && nm_roster_id(idx)==id);
+        assert(nm_roster_random(r,65+count+j)==idx);
+        assert(read<uint16_t>(nm_roster_cell(r,cell>>8,cell&255))==id);
+        assert(read<uint32_t>(nm_roster_record(r,idx,1))==a.index);
+        for(unsigned t=0;t<4;++t) {
+            assert(bool(nm_roster_type(id,t))==(t<a.types));
+            assert(!nm_roster_type(a.parent,a.sourceType(t)));
+            assert(nm_roster_type(a.parent,0));
+            assert(read<uint8_t>(nm_roster_bio(r,idx,t))==32+a.sourceType(t));
+            auto w=catalogue::lookup(id,t);
+            assert(w && std::string(w->slug)==a.slug && w==catalogue::lookup(a.parent,a.sourceType(t)));
+            assert(nm_roster_type(0x305,t));
+        }
+    }
     unsigned end=0;
     for (unsigned i=0;i<count;i++) {
         unsigned page=12+(count==reserved ? i/9 : unsigned(i>=9)+unsigned(i>=17)+unsigned(i>=23)+unsigned(i>=31)+unsigned(i>=40)+unsigned(i>=45)+unsigned(i>=51)+unsigned(i>=57)), cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
@@ -127,7 +151,7 @@ int main(int argc,char** argv) {
         for (unsigned c=0;c<=shortName.size();++c)
             assert(read<uint8_t>(record+21+c)==shortName[c]);
     }
-    assert(!nm_roster_id(firstIndex+count) && !nm_roster_record(r,firstIndex+count,0));
+    assert(!nm_roster_id(firstIndex+count+alternates::count) && !nm_roster_record(r,firstIndex+count+alternates::count,0));
     if constexpr(count!=reserved) {
         for (unsigned i=1;i<reserved;++i) {
             assert(nm_roster_index(firstId+i)==firstIndex);

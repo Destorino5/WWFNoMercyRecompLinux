@@ -304,7 +304,7 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     if (tick < approachTicks) {
         write16(r, o+pose, e.gait());
         write16(r, o+poseFrame, tick % e.period());
-    } else if (poseTick<hold || e.chair()) {
+    } else if (poseTick<hold) {
         write16(r, o+pose, hunterIdle);
         write16(r, o+poseFrame, poseTick%39);
     } else {
@@ -887,14 +887,23 @@ extern "C" int nm_walk_water_frame(const uint8_t* r) {
     return -1;
 }
 
-// The solo script resets the title after solving the actor pose. Set
-// its native counter at the title pass so the empty stage can introduce
-// Sting exactly once. Keep the fades, shorten the hold before the cut.
+// The solo script can jump straight to the end of its lower third as
+// the actor clears a prop. Drive the native 32/96/16 fade in the title
+// pass, after the actor update, from the extended stage's own clock.
 extern "C" void nm_walk_title(uint8_t* r) {
     const auto& e=entrance;
-    if (!e.active || !e.rafters || !e.tick || e.phase<5 || word(r,multiActor)) return;
+    if (!e.active || !e.tick || e.phase<5 || word(r,multiActor)) return;
     const auto tick=e.tick-1;
-    write32(r,nameplate,e.phase==5 && tick<106 ? ((e.player<<8)|(tick<77 ? tick+1 : tick+39)) : 0);
+    if (e.rafters) {
+        // Shorten the hold before cutting to Sting's descent.
+        write32(r,nameplate,e.phase==5 && tick<106 ? ((e.player<<8)|(tick<77 ? tick+1 : tick+39)) : 0);
+    } else if (e.revengeIntro() && (e.nitro || e.backstage())) {
+        // Give the stage camera a moment to clear the curtain. Goldberg
+        // already has an establishing shot in the corridor.
+        const unsigned start=e.backstage() ? e.backstage() : 48;
+        const unsigned elapsed=tick-start;
+        write32(r,nameplate,e.phase==5 && elapsed<144 ? ((e.player<<8)|(elapsed+1)) : 0);
+    }
 }
 
 extern "C" void nm_walk_draw(uint8_t* r) {
@@ -960,12 +969,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         // Start at the fingers and rotate the whole prop with the wrist.
     }
     if (e.holding && word(r,0x84630)==leftWrist && r[0xa9c73^3]==11) {
-        const float key=float(tick)-e.approach();
-        // Grip the lower rail overhead, slide the hand towards the
-        // hinge to strum, then return to the top edge for the walk.
-        const float high=ease(key/14)*(1-ease((key-23)/19));
-        const float play=ease((key-23)/19)*(1-ease((key-96)/20));
-        vec(r,0xa9c74,e.phase==5?49*high+13*play:0,-8,40);
+        vec(r,0xa9c74,0,-8,40);
         for (unsigned i=0;i<4;++i) write32(r,0xa9c80+4*i,0);
     }
     if (e.rafters && !word(r,multiActor)) {
@@ -990,12 +994,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         }
     }
     if (e.phase == 5 && !word(r, multiActor) && e.revengeIntro()) {
-        if (e.backstage()) {
-            // Cutaway time must never advance the lower third. Feed the
-            // original 32/96/16 fade from one monotonic stage interval.
-            const unsigned elapsed=tick-e.backstage();
-            write32(r,nameplate,elapsed<144 ? ((e.player<<8)|(elapsed+1)) : 0);
-        } else if (e.titleDone) write32(r, nameplate, 0);
+        if (e.titleDone) write32(r, nameplate, 0);
         diamondEntrance(r, o, tick, e);
         return;
     }
@@ -1122,42 +1121,26 @@ extern "C" void nm_walk_gaze(uint8_t* r,unsigned slot) {
         !word(r,multiActor) && word(r,0x84630)==leftWrist && r[0xa9c73^3]==11) {
         const float t=float(e.tick-1);
         const float beat=std::sin(t*6.2831853f/25);
-        const float key=t-e.approach();
-        const bool stage=e.phase==5;
-        const float lift=stage?ease((key+2)/14)*(1-ease((key-23)/19)):0;
-        const float play=stage?ease((key-23)/19)*(1-ease((key-96)/20)):0;
         const float salute=e.phase==6?ease((t-42)/19)*(1-ease((t-94)/22)):0;
-        const float riff=std::sin((key-42)*.414f);
+
         const float slideTime=t-(int(e.aisleTicks)-int(e.entryTicks()+e.matWalk()));
         const float dive=e.phase==6?ease((slideTime+15)/16)*(1-ease((slideTime-slideTicks+12)/22)):0;
         const float dance=e.phase==7?ease(t/10):0;
-        const float arms=1-dance;
+        // 1D28 owns the whole stage pose, including the hands.
+        const float arms=e.phase==5 ? 1-ease((t-e.approach()+8)/8) : 1-dance;
         auto joint=[&](unsigned j,float pitch,float yaw,float roll,float alpha=1.f){
             rotate(j,0,pitch,alpha);rotate(j,1,yaw,alpha);rotate(j,2,roll,alpha);
         };
-        auto blend=[&](float base,float high,float guitar,float raised,float slide){
-            return base+lift*(high-base)+play*(guitar-base)+salute*(raised-base)+dive*(slide-base);
+        auto blend=[&](float base,float raised,float slide){
+            return base+salute*(raised-base)+dive*(slide-base);
         };
-        joint(12,blend(185+6*beat,337,205,326,233),0,blend(208,198,212,202,228),arms);
-        joint(11,blend(213+4*beat,375,307+4*riff,372,267),0,blend(186,163,177,181,185),arms);
-        const float pitch=blend(61+3*beat,90,80,242,-18);
-        const float yaw=blend(-19,90,63+3*riff,-28,-61);
-        const float roll=blend(-57,0,0,-10,-14);
-        joint(9,pitch,yaw,roll);
-        joint(10,pitch,yaw,roll-40);
-        const float action=lift+play;
-        if (action>0) {
-            // A two-handed lift, then the left hand supports the neck
-            // while the right crosses the seat on alternating downstrokes.
-            const float g=play/action;
-            joint(19,337-100*g,0,162-6*g,action);
-            joint(16,375+g*(-120+33*riff),0,197+g*(28+6*riff),action);
-            joint(17,342+g*(-72+26*riff),0,200+g*13,action);
-            joint(18,342+g*(-72+26*riff),0,232+g*13,action);
-            joint(3,184-11*g+g*3*riff,0,180+g*6,action);
-            joint(4,184-12*g,0,180+g*5,action);
-            joint(5,202-g*(32+7*riff),-10*g,180+4*g,action);
-        }
+        joint(12,blend(185+6*beat,326,233),0,blend(208,202,228),arms);
+        joint(11,blend(213+4*beat,372,267),0,blend(186,181,185),arms);
+        const float pitch=blend(61+3*beat,242,-18);
+        const float yaw=blend(-19,-28,-61);
+        const float roll=blend(-57,-10,-14);
+        joint(9,pitch,yaw,roll,arms);
+        joint(10,pitch,yaw,roll-40,arms);
     }
     if (e.ice() && e.phase==7 && e.tick && e.tick<=iceCorner) {
         // The shared climb's 43CF track reaches 282 degrees of pitch.

@@ -158,7 +158,34 @@ int main(int argc,char** argv) {
             }
         }
     }
-    assert(extended==832 && borrowed==148);
+    // Run every rear corner and generated counter through the patched
+    // actor and track readers. Test both roles. A fallback attack may
+    // never be paired with the donor's unrelated counter.
+    pageSlot=unsigned(Wrestler::Konnan)-unsigned(Wrestler::Ddp);
+    constexpr unsigned directions[]{0x1054,0x1056,0x1054,0x1056,0x105e,
+                                    0x1060,0x105e,0x1060,0x1068,0x1072};
+    constexpr unsigned clips[]{0x3d5a,0x3d54,0x3d5a,0x3d54,0x3d52,
+                               0x3d58,0x3d52,0x3d58,0x3d56,0x3d66};
+    for (unsigned i=0;i<10;i++) {
+        auto rule=directions[i], command=130+i;
+        for (const auto& row:revenge::pageRules)
+            if (row.command==command) assert(row.master[pageSlot-1]==rule);
+        recomp_context ctx{};
+        const gpr actor=int32_t(0x80159990);
+        MEM_W(0x2e4,actor)=int32_t(0x80334000);
+        MEM_H(0x8fa70+command*2,0xffffffff80000000ull)=rule;
+        MEM_H(0x15a700+rule*2,0xffffffff80000000ull)=clips[i]-0x3322;
+        ctx.r29=int32_t(0x80333000);
+        ctx.r4=actor; ctx.r5=0; ctx.r6=command;
+        func_800EC698(rdram,&ctx);
+        assert(unsigned(MEM_H(0x30a,actor))==rule);
+        for (unsigned side:{0u,1u}) {
+            ctx.r4=actor; ctx.r5=side;
+            func_80130878(rdram,&ctx);
+            assert(ctx.r2==clips[i]+side);
+        }
+    }
+    assert(extended==824 && borrowed==141);
     std::cout<<extended<<" extended assignments including "<<borrowed<<" shared clips passed\n";
     std::cout<<std::size(cutter::routes)<<" command paths, "<<delivered
              <<" resolved tracks, "<<keys<<" key reads and stock isolation passed\n";

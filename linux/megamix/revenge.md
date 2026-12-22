@@ -98,3 +98,23 @@ The first error message is intentional. A truncated image must fail to load. The
 - Return to a stock match and use The Rock. Verify his moves, appearance and taunts are unchanged. Check CAW storage and ordinary save data.
 
 Community reference for file names and AKI data structures is [AKI-Club/VPWStudio](https://github.com/AKI-Club/VPWStudio). The binding tests use the local cartridges as the source of truth.
+
+## Test 12.5 compatibility notes
+
+The solo stage motion for La Parka reads NW2E 1D28 without changing the arm keys. The chair walk reads Rev 1 306D. The black bat for Sting Types 2 and 4 uses NW2E models 0401 and 0404 with palette 0402 and texture 0403. Only the qualifying bat instance gets that display list. The normal weapon code handles ownership. British Bulldog’s 0B11 neck strip restores back-face culling after its two-sided draw.
+
+Special commands 230 and 235 read fields 353 and 358. Check both across all 63 records with the two-cartridge test. When the rear-corner heavy pair is 1971/1972, as on Konnan, keep the entire 130–139 sequence on native rules. The command reader test includes the generated counter commands between the editable ones.
+
+### Optional local WCW artwork
+
+The broadcast samples and game captures are private inputs. To recreate the pack, compile the converter from the repository root with the RT64 submodule available. Pass the directory containing the six original PNGs as the working directory, including the original filenames and sizes listed in the tool. The stage directory needs six clean, empty in-game frames at 512 × 384 named `nitro.jpg`, `havoc.jpg`, `souled-out.jpg`, `bash-at-the-beach.jpg`, `starrcade.jpg` and `superbrawl.jpg`.
+
+```sh
+root="$PWD"
+c++ -O2 -std=c++20 linux/megamix/tools/plates.cpp -o "$root/pack-plates"
+out="$root/assets/megamix/broadcast"
+mkdir -p "$out"
+(cd "$sample_directory" && "$root/pack-plates" "$out" "$stage_directory")
+```
+
+Set both directory variables to absolute paths first. For a separate installation, copy the resulting `broadcast` directory into its `assets/megamix` directory. Each plate contains four indexed 64 × 64 textures. The VS screen reads a shared palette and forty indexed 64 × 30 tiles. Run the venue cartridge test once with the output present and once without it to check the original fallback. Do not commit local images, converted artwork or ROM data.

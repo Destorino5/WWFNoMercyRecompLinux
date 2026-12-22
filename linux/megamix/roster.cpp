@@ -1,6 +1,7 @@
 // No Mercy USA Rev 1 roster. The original game owns cursors, page
 // animations, selection, confirmation and the twelve-byte participant rows.
 #include "roster.h"
+#include "alternates.h"
 #include "native60_timing.h"
 #include "session.h"
 #include <algorithm>
@@ -22,7 +23,9 @@ static_assert(rowSize*pageCount <= pageList-bank && stride >= commands+commandBy
 static_assert(stockPages+pageCount<=32 && pageList+2*(stockPages+pageCount)<=profiles);
 static_assert(profiles+stride*count <= bank+0x10000);
 bool enabled = false, ready = false, guests = false;
-constexpr unsigned guestIndex=firstIndex+std::max(reserved,count);
+constexpr unsigned peopleCount=count+alternates::count, pages=pageCount+alternates::pages;
+constexpr unsigned guestIndex=firstIndex+std::max(reserved,peopleCount);
+static_assert(rowSize*pages<=pageList-bank && stockPages+pages<=32);
 static_assert(profiles+stride*(guestIndex-firstIndex+8) <= bank+0x10000);
 std::array<unsigned,4> previews{};
 std::array<Actor,4> versus{};
@@ -45,8 +48,8 @@ bool prepare(uint8_t* ram) {
     if (ready) return true;
     const auto bios=read<uint32_t>(ram,0x47e90);
     const auto actions=read<uint32_t>(ram,0x47e94);
-    if (!source(bios,8*profileBytes) || !source(actions,2*commandBytes)) return false;
-    std::memset(ram+bank,0,pageCount*rowSize);
+    if (!source(bios,65*4*profileBytes) || !source(actions,65*commandBytes)) return false;
+    std::memset(ram+bank,0,pages*rowSize);
     for (unsigned p=0;p<pageCount;p++) {
         const auto row=bank+rowSize*p;
         const auto n=pageStart(p+1)-pageStart(p);
@@ -77,6 +80,26 @@ bool prepare(uint8_t* ram) {
         constexpr const char* extra[]={"nWo Hollywood","nWo Wolfpac","Raven's Flock","EWF","DAR"};
         static_assert(count==reserved || pageCount==4+std::size(extra));
         name(ram,row+38,18,p<4 || count==reserved ? "WCW 1998 "+std::to_string(p+1) : extra[p-4]);
+    }
+    // Private 4-Type biography arrays and command banks. Copy the
+    // decoded local records so edits to the original shared slot survive.
+    for (unsigned p=0;p<alternates::pages;++p) {
+        const unsigned row=bank+rowSize*(pageCount+p);
+        const unsigned start=p?4:0, n=p?alternates::count-4:4;
+        put<uint16_t>(ram,row+36,n);
+        name(ram,row+38,18,p?"WWF STAFF":"WWF SUPERSTARS");
+        for (unsigned j=0;j<n;++j) {
+            const unsigned i=start+j, index=count+i, entry=profiles+index*stride;
+            const auto& person=alternates::people[i];
+            put<uint16_t>(ram,row+j*4,alternates::first+i);
+            put<uint16_t>(ram,row+j*4+2,firstIndex+index);
+            for (unsigned t=0;t<4;++t) {
+                const auto src=bios-0x80000000u+(4*person.index+person.sourceType(t))*profileBytes;
+                for (unsigned k=0;k<profileBytes;++k)
+                    put<uint8_t>(ram,entry+t*profileBytes+k,read<uint8_t>(ram,src+k));
+            }
+            std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+person.index*commandBytes,commandBytes);
+        }
     }
     return ready=true;
 }
@@ -185,9 +208,13 @@ extern "C" int nm_opening_weapon(const uint8_t* r,unsigned player) {
 bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
 }
 using namespace megamix::roster;
+namespace alternatives = megamix::alternates;
+extern "C" int nm_roster_type(unsigned id,unsigned type) {
+    return !enabled || !ready || alternatives::selectable(id,type);
+}
 
 extern "C" int nm_roster_pages(uint8_t* r) {
-    return stockPages + (enabled && prepare(r) ? pageCount : 0);
+    return stockPages + (enabled && prepare(r) ? pages : 0);
 }
 extern "C" uint32_t nm_roster_list(uint8_t* r) {
     return nm_roster_pages(r)>int(stockPages) ? 0x80000000u+pageList : 0x8015b8a0u;
@@ -203,10 +230,12 @@ extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
 }
 extern "C" uint32_t nm_roster_index(uint32_t id) {
     if (guests && pyroGuest(id)) return guestIndex+(id&15);
+    if (enabled && alternatives::separate(id)) return firstIndex+count+id-alternatives::first;
     return enabled && imported(id) ? firstIndex+(count==reserved ? id-firstId : edition(id)) : 0;
 }
 extern "C" uint32_t nm_roster_id(uint32_t index) {
     if (guests && index-guestIndex<8 && pyroGuest(0xe00+index-guestIndex)) return 0xe00+index-guestIndex;
+    if (enabled && index-firstIndex-count<alternatives::count) return alternatives::first+index-firstIndex-count;
     return enabled && index-firstIndex<count ? menuId(index-firstIndex) : 0;
 }
 extern "C" uint32_t nm_roster_record(uint8_t* r, uint32_t index, int moves) {
@@ -223,12 +252,16 @@ extern "C" uint32_t nm_roster_bio(uint8_t* r, uint32_t index, uint32_t attire) {
 extern "C" uint32_t nm_roster_position(uint32_t id) {
     if (pyroGuest(id) || !nm_roster_index(id)) return 0;
     const auto i=nm_roster_index(id)-firstIndex;
+    if (i>=count) {
+        const unsigned n=i-count, staff=n>=4;
+        return ((stockPages+pageCount+staff)<<8) | (n-staff*4);
+    }
     unsigned page=0;
     while (page+1<pageCount && pageStart(page+1)<=i) ++page;
     return ((stockPages+page)<<8) | (i-pageStart(page));
 }
 extern "C" uint32_t nm_roster_random(uint8_t* r, uint32_t roll) {
     if (!enabled || !prepare(r)) return roll%65;
-    const unsigned pick=roll%(65+count);
+    const unsigned pick=roll%(65+peopleCount);
     return pick<65 ? pick : pick-65+firstIndex;
 }

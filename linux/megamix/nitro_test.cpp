@@ -14,6 +14,8 @@ extern "C" {
 int nm_nitro_file(uint8_t*, uint32_t, uint32_t, uint32_t);
 uint32_t nm_nitro_list(uint8_t*, uint32_t, uint32_t, uint32_t);
 uint32_t nm_nitro_material(uint8_t*,uint32_t,uint32_t);
+uint32_t nm_stage_tile(uint8_t*,uint32_t,uint32_t);
+uint32_t nm_plate_layout(uint8_t*,uint32_t);
 uint32_t nm_nitro_badge(uint8_t*,uint32_t,uint32_t);
 uint32_t nm_nitro_emitter_height(uint32_t, uint32_t);
 uint32_t nm_nitro_lighting(const uint8_t*, uint32_t);
@@ -45,6 +47,62 @@ static void checkBytes(uint32_t p, std::span<const uint8_t> data) {
     for (auto b : data) assert(readGuest<uint8_t>(p++) == b);
 }
 
+// When the private artwork is available, check every tile and the
+// native name anchor. Source-only builds must retain the factory fallback.
+static void checkBroadcast() {
+    using namespace megamix::venue;
+    constexpr unsigned original=0x80125280;
+    writeGuest<uint16_t>(original,0x4674);
+    writeGuest<uint16_t>(0x800457a4,0x19);
+    assert(nm_plate_layout(ram,original)==original && !nm_stage_tile(ram,0x468d,0));
+    std::set<std::vector<uint8_t>> scenes, bars;
+    for (unsigned e=0;e<eventCount;e++) {
+        active=true; october=e==1; january=e==2; july=e==3; december=e==4; february=e==5;
+        std::string root=std::string("assets/megamix/broadcast/")+events[e].slug;
+        auto read=[&](const char* ext) {
+            std::ifstream in(root+ext,std::ios::binary);
+            return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),{});
+        };
+        auto plate=read(".plate"), shot=read(".stage");
+        const unsigned layout=nm_plate_layout(ram,original);
+        assert(nm_plate_layout(ram,original+18)==original+18);
+        assert(!nm_stage_tile(ram,0x468c,0) && !nm_stage_tile(ram,0x468e,0));
+        assert(!nm_stage_tile(ram,0x468d+40,40));
+        if (plate.empty()) assert(layout==original);
+        else {
+            assert(plate.size()==8384 && bars.insert(plate).second && layout!=original);
+            for (unsigned j=0;j<4;j++) {
+                const unsigned row=layout+18*j;
+                assert(readGuest<uint16_t>(row)==0x4673);
+                const unsigned img=nm_nitro_badge(ram,row,0);
+                assert(img && readGuest<uint32_t>(img)==0x54455800);
+                checkBytes(img,std::span(plate).subspan(j*2096,2096));
+            }
+            const unsigned center=readGuest<uint16_t>(layout+82);
+            constexpr unsigned left[]{120,168,174,144,147,40};
+            constexpr unsigned right[]{440,434,436,414,432,440};
+            assert(!readGuest<uint16_t>(layout+72));
+            assert(center>=left[e]+120 && center+120<=right[e]);
+            assert(nm_nitro_badge(ram,layout+72,99)==99);
+        }
+        if (shot.empty()) assert(!nm_stage_tile(ram,0x468d,0));
+        else {
+            assert(shot.size()==38432 && scenes.insert(shot).second);
+            for (unsigned t=0;t<40;t++) {
+                unsigned ptr=nm_stage_tile(ram,0x468d+t,t);
+                assert(ptr);
+                checkBytes(ptr,std::span(shot).subspan(t?32+960*t:0,t?960:992));
+            }
+        }
+        writeGuest<uint16_t>(0x800457a4,0x1b);
+        assert(!nm_stage_tile(ram,0x468d,0));
+        writeGuest<uint16_t>(0x800457a4,0x19);
+    }
+    writeGuest<uint16_t>(0x800457a4,0);
+    active=october=january=july=december=february=false;
+    std::printf("Verified %zu native plates and %zu matchup stages.\n",bars.size(),scenes.size());
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2 || argc == 3);
     std::ifstream in(argv[1],std::ios::binary);
@@ -61,6 +119,7 @@ int main(int argc, char** argv) {
         assert(in.read(reinterpret_cast<char*>(game.data()),game.size()));
         assert(megamix::initNitroLocal(game));
     }
+    checkBroadcast();
     auto stage = []{ return nm_nitro_list(ram,0x80050370,0x8005038c,13); };
     assert(!stage() && !nm_nitro_material(ram,0x7f8,0x7f7));
     active = true;
