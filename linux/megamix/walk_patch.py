@@ -66,6 +66,15 @@ def apply(directory):
                 raise ValueError(f"{path}: unexpected root transform")
             if before not in src:
                 src = src.replace(call, before)
+        if unit == 47:
+            # The recompiler also emits the shared tail as a second entry.
+            call = "    ctx->r6 = MEM_B(ctx->r17, 0X2A9);\n    // 0x801101B8:"
+            hook = ("    { extern int nm_entrance_prop(unsigned, int);\n"
+                    "      ctx->r6 = S32(nm_entrance_prop(MEM_HU(ctx->r17, 0X264), "
+                    "MEM_B(ctx->r17, 0X2A9))); }\n    // 0x801101B8:")
+            if src.count(call)+src.count(hook)!=2:
+                raise ValueError("Unexpected entrance prop loader")
+            src=src.replace(call,hook)
         if unit == 10:
             call = "    func_80021B10(rdram, ctx);\n"
             after = call + "    nm_walk_rope_built(rdram, (unsigned)ctx->r18-1u);\n"

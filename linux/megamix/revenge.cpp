@@ -27,8 +27,8 @@ using Data = std::vector<uint8_t>;
 // Reserved Expansion Pak pages 0x76–0x79 and 0x7b. The arena owns page 0x7a.
 constexpr unsigned base = 0x790000;
 constexpr unsigned vertexBase = 0x7b0000;
-constexpr unsigned vertexLast = base + 0x8600;
-constexpr unsigned vertexStride = 0x2500; // one copy of the active pose
+constexpr unsigned vertexLast = base + 0x8400;
+constexpr unsigned vertexStride = 0x2600; // one copy of the active pose
 static_assert(vertexBase + 6 * vertexStride <= vertexBase + 0x10000);
 constexpr unsigned scripts = base + 0xd000;
 constexpr unsigned scriptStride = 0x600; // per slot, alternating task parity
@@ -335,6 +335,9 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
         const unsigned i = feature < 3 ? feature : (part < 4 ? part - 1 : part - 3);
         const unsigned models = feature < 3 ? head : body;
         const unsigned textures = feature < 3 ? head + 6 : kit + 2;
+        // A closed mask (Rey) has no separate hair mesh or texture pair.
+        if (part==hair && !u16(rom,models+i*2) &&
+            !u32(rom,textures+i*4)) continue;
         auto model = file(rom, u16(rom, models + i * 2));
         auto pal = file(rom, u16(rom, textures + i * 4));
         auto tex = file(rom, u16(rom, textures + i * 4 + 2));
@@ -498,6 +501,20 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
     };
     const bool trunk = megamix::layers::entrance.load(std::memory_order_relaxed);
     if (trunk) skinTorso(ram,verts,profile,matrices[2],matrices[chest]);
+    // The hall and guards are the background of a painter-sorted group.
+    // A fixed chest attachment could repaint a limb whenever sort order
+    // changed. Prefix the first submitted, visible piece of this actor.
+    unsigned backdrop=0, firstPart=chest;
+    if (slot==0 && layers::corridorFrame>=0) {
+        backdrop=escort::assemble(ram,parity,matrices,layers::corridorFrame);
+        const unsigned count=read<uint16_t>(ram,0x619b4^2);
+        for (unsigned j=0; j<count && j<(0x62b50-0x61d40)/4; ++j) {
+            const auto node=read<uint32_t>(ram,0x61d40+4*j)-0x80000000u;
+            unsigned i=1;
+            while (i<hair && (!node || nodes[i]!=node || i==neck || (trunk && i==2))) ++i;
+            if (i<hair) { firstPart=i; break; }
+        }
+    }
     // Keep the game's draw order. Temporary node links are restored once
     // the game has emitted this group, before the simulation can use them.
     for (unsigned i = 1; i < nodes.size(); ++i) {
@@ -518,14 +535,11 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         // The neck is entirely welded to head and chest. Submit the whole
         // assembly through the face node even when the stock costume omits
         // a connector or hair draw. No extra pose or interpolation state.
-        if (i==chest && slot==0 && layers::corridorFrame>=0) {
-            const unsigned set=escort::assemble(ram,parity,matrices,layers::corridorFrame);
-            if (set) put(0xde000000,set);
-        }
+        if (i==firstPart && backdrop) put(0xde000000,backdrop);
         if (i==chest && trunk) mesh(2,false);
         if (i == headJoint) {
             mesh(neck, false);
-            mesh(hair, false);
+            if (profile.parts[hair].material) mesh(hair, false);
         }
         mesh(i, true);
     }

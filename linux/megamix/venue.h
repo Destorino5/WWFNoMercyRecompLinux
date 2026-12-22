@@ -7,6 +7,7 @@ constexpr unsigned reserved = 20, numbered = 0x7120, brand = numbered+reserved, 
 constexpr unsigned havocLabel=0x7140, havocPreview=havocLabel+1, havocBadge=havocPreview+6;
 constexpr unsigned souledLabel=0x7148, souledPreview=souledLabel+1, souledBadge=souledPreview+6;
 constexpr unsigned bashLabel=0x7270, bashPreview=bashLabel+1, bashBadge=bashPreview+6;
+constexpr unsigned starLabel=0x7300, starPreview=starLabel+1, starBadge=starPreview+6;
 // The selector, general image cache, event card and command line share
 // this table. Only the twenty reserved Nitro records use numbered labels.
 struct Event {
@@ -21,7 +22,8 @@ inline constexpr Event events[] {
     {Venue::Nitro,"nitro","WCW MONDAY NITRO",label,preview,badge},
     {Venue::Havoc,"havoc","HALLOWEEN HAVOC",havocLabel,havocPreview,havocBadge},
     {Venue::SouledOut,"souled-out","SOULED OUT",souledLabel,souledPreview,souledBadge},
-    {Venue::Bash,"bash-at-the-beach","BASH AT THE BEACH",bashLabel,bashPreview,bashBadge}
+    {Venue::Bash,"bash-at-the-beach","BASH AT THE BEACH",bashLabel,bashPreview,bashBadge},
+    {Venue::Starrcade,"starrcade","STARRCADE",starLabel,starPreview,starBadge}
 };
 constexpr unsigned eventCount=sizeof(events)/sizeof(Event);
 #ifdef NM_MEGAMIX_CAPACITY_TEST

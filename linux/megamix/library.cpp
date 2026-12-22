@@ -48,6 +48,13 @@ Candidate match(const fs::path& file) {
     const auto has = [&](std::string_view key) { return name.find(key)!=std::string::npos; };
     bool wcw=has(" wcw ")||has(" 1998 ")||has(" 98 ")||has(" revenge ")||has(" nwo ");
     bool wwf=has(" wwf ")||has(" wwe ")||has(" 2000 ")||has(" no mercy ");
+    // Use an era-labelled parent only if the file itself gives no era.
+    // Keep the directory out of the actual name comparison.
+    if (!wcw && !wwf) {
+        const auto folder=words(file.parent_path().filename().string());
+        wcw=folder==" wcw " || folder==" wcw 1998 " || folder==" revenge ";
+        wwf=folder==" wwf " || folder==" wwf 2000 " || folder==" no mercy ";
+    }
     if (wcw && wwf) return {};
     // Remove common metadata for typo matching, never to break an era tie.
     std::string bare, word;

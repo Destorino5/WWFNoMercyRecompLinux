@@ -121,6 +121,11 @@ struct Set {
         if (cmd+8>start+vertexOffset) { valid=false; return; }
         write(r,cmd,hi); write(r,cmd+4,lo); cmd+=8;
     }
+    // These actors are skinned into world space. Quantising the moving
+    // vertices to whole units makes the diagonals of the uniforms swim.
+    // Preserve eighths through the vertex buffer and cancel the scale in
+    // the basis of the shared view. Translation stays in world units.
+    static constexpr float precision=8.f;
     void begin() {
         // Already in arena coordinates. Pack the current camera once,
         // including the sampled view for the intermediate Smooth pose.
@@ -128,7 +133,7 @@ struct Set {
         for (unsigned i=0;i<16;i+=2) {
             auto fixed=[&](float x){
                 if (!std::isfinite(x) || std::abs(x)>=32768) { valid=false; return 0u; }
-                return unsigned(int32_t(x*65536.f));
+                return unsigned(int32_t(std::lround(x*(i<12?65536.f/precision:65536.f))));
             };
             unsigned a=fixed(view[i]),b=fixed(view[i+1]);
             write(r,start+i*2,(a&0xffff0000)|(b>>16));
@@ -149,6 +154,7 @@ struct Set {
     void vertex(Vec v,Colour c,unsigned uv=0,unsigned shade=255) {
         if (vtx+16>start+materialOffset) { valid=false; return; }
         auto pos=[&](float x) {
+            x*=precision;
             if (!std::isfinite(x) || std::abs(x)>32000) { valid=false;return 0u; }
             return unsigned(uint16_t(std::lround(x)));
         };
@@ -226,14 +232,20 @@ void guard(Set& out,unsigned side,int frame,int half) {
         stride=travel;
     }
     const float scale=side?.97f:.94f;
-    const auto& sample=gait.samples[unsigned(2*stride)%78];
+    const float sample=2*stride;
+    const auto& first=gait.samples[unsigned(sample)%78];
+    const auto& second=gait.samples[(unsigned(sample)+1)%78];
+    const float f=sample-std::floor(sample);
     for (const auto& piece:set.guards[side]) {
         const auto& p=piece.part;
         out.load(p.count);
         for (unsigned n=0;n<p.count;n++) {
             auto a=&set.bank.vertices[p.vertices/4+4*n];
             const auto j=n<p.high?piece.high:n<p.high+p.low?piece.low:piece.joint;
-            const auto& m=sample[j];
+            auto m=first[j];
+            for (int row=0;row<4;row++)
+                for (int col=0;col<3;col++)
+                    m.rows[row][col]+=f*(second[j].rows[row][col]-m.rows[row][col]);
             Vec v=m.rotate({float(int16_t(a[0]>>16)),float(int16_t(a[0])),float(int16_t(a[1]>>16))});
             v=rotate({v.x+m.rows[3][0],v.y+m.rows[3][1],v.z+m.rows[3][2]},heading);
             const Vec normal=rotate(m.rotate({

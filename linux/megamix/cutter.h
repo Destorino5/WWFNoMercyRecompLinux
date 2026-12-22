@@ -40,6 +40,14 @@ inline constexpr Move moves[]{
     // Hart's running tracks share the keys of 12AA/12AC. The Rev 1
     // equivalents 33FD/33FE supply facing, exit state and recovery.
     {171,{0x1c1b,96,20,0},   {0x1c1c,96,22,0,78,93},0,1,3},
+    // WCW 4. Several wrestlers share the same two actor files. Route by
+    // both file IDs in the selected moveset, not by the supplier's slot.
+    // Use host knockdowns for holds with no direct running pin transition.
+    {171,{0x1c1d,66,20,0},   {0x1c1e,66,22,0,55,63},0,1,28},
+    {171,{0x1c1f,70,20,0},   {0x1c20,70,22,0,59,67},0,1,23},
+    {171,{0x1c21,46,20,0},   {0x1c22,50,22,0,38,39},0,1,24},
+    {173,{0x1c29,54,20,0},   {0x1c2a,54,22,0,30,51},0,1,23},
+    {173,{0x1c2b,84,20,0},   {0x1c2c,84,22,0,43,81},0,1,25},
 };
 constexpr unsigned count=std::size(moves)*2;
 constexpr unsigned index(unsigned id) { return uint16_t(id)-action; }
@@ -76,6 +84,8 @@ inline constexpr Route routes[]{
     {138,0x105e,0x3d52,13}, {139,0x105e,0x3d52,13},
     {180,0x14d2,0x3bf2,15}, {208,0x1e5a,0x3bd8,16}, {231,0x3d68,0x4376,17},
     {104,0xe06,0x412c,18},
+    {104,0xdd4,0x4131,19}, {104,0xdd4,0x4131,20}, {104,0xe06,0x412c,21},
+    {105,0xe60,0x417c,22}, {105,0xe74,0x418b,23},
 };
 static_assert([] {
     for (auto a:routes) {
@@ -107,6 +117,10 @@ struct Pair {
             unsigned ref=spec.file;
             if (ref==0x1c19 || ref==0x1c1a) ref=lead+(i&1);
             if (ref==0x1c1b || ref==0x1c1c) ref=(i&1)?0x12ac:0x12aa;
+            if (ref>=0x1c1d && ref<=0x1c20) ref=0x1422+(i&1);
+            if (ref==0x1c21 || ref==0x1c22) ref=(i&1)?0x14a2:0x14a0;
+            if (ref==0x1c29 || ref==0x1c2a) ref=0x15ee + (i&1);
+            if (ref==0x1c2b || ref==0x1c2c) ref=0x1602+(i&1);
             if (ref==0x1c25 || ref==0x1c26) ref=0x159c+(i&1);
             if (ref==0x1965 || ref==0x1967) ref=(i&1)?0x14ac:0x14aa;
             if (ref==0x1966 || ref==0x1968) ref=(i&1)?0x193a:0x1936;
@@ -126,6 +140,7 @@ struct Pair {
                 else if (code==0x1a || code==0x19) --code;
                 // Running Cutter skips the ten-tick standing setup.
                 if (move(id).actor.file==0x1c19 && time>10) time-=10;
+                if (move(id).actor.file==0x1c1f && time>=50) time+=4;
                 add(time,code);
             }
             if (spec.impact && (spec.exit==38 || spec.exit==28) && move(id).release)

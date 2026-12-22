@@ -12,7 +12,7 @@ def file_hook(destination):
         ctx->r2 = ctx->r4;
         return;
     }}
-    if ((uint32_t)ctx->r5 >= 0x7000u && (uint32_t)ctx->r5 < 0x7300u &&
+    if ((uint32_t)ctx->r5 >= 0x7000u && (uint32_t)ctx->r5 < 0x7400u &&
         nm_nitro_file(rdram, (uint32_t)ctx->r4, (uint16_t)ctx->r5, {destination})) {{
         ctx->r2 = ctx->r4;
         return;

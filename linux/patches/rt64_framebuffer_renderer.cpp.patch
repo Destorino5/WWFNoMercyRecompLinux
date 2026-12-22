@@ -56,7 +56,7 @@
 +                (megamix::layers::entrance.load(std::memory_order_relaxed) || megamix::layers::selection.load(std::memory_order_relaxed));
 @@ -1833 +1867 @@
 -            const bool wcwRtProj = (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
-+            const bool wcwRtProj = !nomercy::matchupScene.load() && (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
++            const bool wcwRtProj = !nomercy::matchupScene.load() && !megamix::layers::corridor.load(std::memory_order_relaxed) && (wcwRaytracer != nullptr) && wcwRaytracer->wantsScene() && (proj.type == Projection::Type::Perspective) &&
 @@ -1963,0 +1998,7 @@
 +                        // Keep the guest's painter order for translucent effects,
 +                        // HUD, shadows, decals and screen-space quads. Only solid

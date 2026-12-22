@@ -116,7 +116,15 @@ inline constexpr Entry entries[]{
     {unsigned(Wrestler::Barbarian), 15, "The Barbarian", "barbarian", "barbarian", true},
     {unsigned(Wrestler::Wrath), 15, "Wrath", "wrath", "", true},
     {unsigned(Wrestler::LaParka), 15, "La Parka", "la-parka", "laparka", true},
-    {unsigned(Wrestler::StevieRay), 15, "Stevie Ray", "stevie-ray", "stevie", true}
+    {unsigned(Wrestler::StevieRay), 15, "Stevie Ray", "stevie-ray", "stevie", true},
+    {unsigned(Wrestler::Eddy), 15, "Eddy Guerrero", "eddy-guerrero", "eddie guerrero|latino heat", true},
+    {unsigned(Wrestler::Psychosis), 15, "Psychosis", "psychosis", "psicosis", true},
+    {unsigned(Wrestler::Rey), 15, "Rey Mysterio Jr.", "rey-mysterio", "rey mysterio|rey misterio jr|rey misterio", true},
+    {unsigned(Wrestler::Malenko), 15, "Dean Malenko", "dean-malenko-98", "malenko", true},
+    {unsigned(Wrestler::Juvi), 15, "Juventud Guerrera", "juventud-guerrera", "juvi|juventud", true},
+    {unsigned(Wrestler::Ultimo), 15, "Ultimo Dragon", "ultimo-dragon", "ultimo|ultimate dragon", true},
+    {unsigned(Wrestler::Chavo), 15, "Chavo Guerrero Jr.", "chavo-guerrero", "chavo guerrero|chavo", true},
+    {unsigned(Wrestler::Wright), 15, "Alex Wright", "alex-wright", "das wunderkind|alex wright", true}
 };
 inline const Entry* lookup(unsigned id, unsigned attire) {
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;

@@ -71,11 +71,13 @@ int main(int argc,char** argv) {
             assert(uint32_t(ctx.r2)==0x80000000+cutter::eventAddress(id));
             if (route.command==104 && move.owner==3) {
                 assert(MEM_BU(0,ctx.r2)==(side?78:34));
+            } else if (move.owner>=23) {
+                assert(MEM_BU(0,ctx.r2)>0 && MEM_BU(0,ctx.r2)<=role.ticks);
             } else if (route.command==104) {
                 assert(MEM_BU(0,ctx.r2)==(side?30:8));
                 if (!side) assert(MEM_BU(2,ctx.r2)==25 && MEM_BU(4,ctx.r2)==83);
             }
-            if (route.command==105) assert(MEM_BU(0,ctx.r2)==(side?41:48));
+            if (route.command==105 && !move.owner) assert(MEM_BU(0,ctx.r2)==(side?41:48));
             if (route.command==70) assert(MEM_BU(0,ctx.r2)==(side?40:8));
             for (unsigned i=0;i<14;i+=2) assert(MEM_BU(i,ctx.r2)<=role.ticks);
             // Pass every key through the real double-buffer reader. Neither

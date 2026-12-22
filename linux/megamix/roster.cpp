@@ -155,6 +155,23 @@ unsigned commandOwner(const uint8_t* ram, unsigned player) {
     }
     return read<uint32_t>(ram,0xa4038 + 4*player);
 }
+// The native entrance record uses a one-based prop. Match weapons are
+// zero-based, shared with the free-object allocator and the pickup logic.
+constexpr int metalChair=11;
+extern "C" int nm_entrance_prop(unsigned id,int fallback) {
+    return enabled && resolve(id)==Wrestler::LaParka ? metalChair+1 : fallback;
+}
+extern "C" int nm_opening_weapon(const uint8_t* r,unsigned player) {
+    // 80136450 folds Exhibition's DQ setting into 800A9950. Read the
+    // active rule word used by 80122480, including non-menu matches.
+    if (!enabled || player>=4 || read<uint16_t>(r,0x457a4)!=0x2a ||
+        (read<uint32_t>(r,0xa9950)&0x2000)) return -1;
+    const unsigned actor=0x159990+player*0x358;
+    const auto id=read<uint16_t>(r,actor+0xa0);
+    if (resolve(id)!=Wrestler::LaParka || read<uint16_t>(r,actor+0x9e)!=player ||
+        (read<uint8_t>(r,actor+0xef)&1)) return -1;
+    return metalChair;
+}
 bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
 }
 using namespace megamix::roster;

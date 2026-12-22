@@ -92,6 +92,7 @@ bool headshot(std::span<const uint8_t> rom,unsigned source) {
     const auto head=ptr(ptr(group+4*((source&255)-1)));
     struct Vertex { float x,y,z,s,t; };
     for (unsigned part:{0u,2u,1u}) {
+        if (part==2 && !u16(rom,head+4) && !u32(rom,head+14)) continue;
         auto m=file(rom,u16(rom,head+2*part));
         auto pal=file(rom,u16(rom,head+6+4*part));
         auto tex=file(rom,u16(rom,head+8+4*part));

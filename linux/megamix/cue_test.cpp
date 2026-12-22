@@ -10,7 +10,7 @@
 namespace {
 std::array<uint8_t, 0x140000> ram;
 recomp_context ctx{};
-unsigned sounds, last;
+unsigned sounds, last, voiceChanges;
 void profile(uint32_t bits) {
     std::memcpy(ram.data() + 0x133c2c, &bits, sizeof(bits));
 }
@@ -29,6 +29,12 @@ extern "C" void func_800173C0(uint8_t* r, recomp_context* args) {
     ++sounds;
     last = args->r4;
     args->r4 = 0xffff;
+    args->r2 = 73;
+}
+
+extern "C" void func_80027884(uint8_t* r, recomp_context* args) {
+    assert(r==ram.data() && args->r4==73 && args->r5==80);
+    ++voiceChanges;
 }
 
 int main() {
@@ -267,6 +273,7 @@ int main() {
         megamix::cue::clear();
         assert(!readCue().id);
     }
+    assert(!voiceChanges);
     for (auto id:{kBooker,kGoldberg}) {
         const int fire=id==kBooker ? 23 : 0;
         const auto before=sounds;
@@ -278,6 +285,7 @@ int main() {
         draw(fire); draw(fire);
         assert(readCue().id==id && readCue().seconds==0 && readCue().venue==10);
         assert(sounds==before+1);
+        assert(voiceChanges==1);
         if (id==kGoldberg) {
             draw(270);
             assert(readCue().seconds==9.f && sounds==before+1);

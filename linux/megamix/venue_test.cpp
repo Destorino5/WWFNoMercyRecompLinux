@@ -21,7 +21,8 @@ extern "C" uint32_t nm_venue_vs(uint8_t*, uint32_t);
 
 static bool active, october;
 static bool january=false;
-static bool july=false;
+static bool july=false, december=false;
+bool megamix::isStarrcade(){return december;}
 bool megamix::isBash(){return july;}
 bool megamix::isSouledOut(){return january;}
 bool megamix::isHavoc(){return october;}
@@ -68,7 +69,7 @@ int main() {
         assert(nm_venue_turn(ram,page+4,1)<0 && nm_venue_turn(ram,page,3)<0);
         assert(nm_venue_turn(ram,page,1)==0 && nm_venue_moved(page) && !nm_venue_moved(page));
         assert(nm_venue_decoration(ram,0,&rect)==venue::brand+1);
-        if constexpr (venue::count==4) {
+        if constexpr (venue::count==5) {
             assert(!nm_venue_decoration(ram,1,&rect));
             assert(nm_venue_label(ram,rows)==venue::label);
             assert(!(get(tag(0)-22)&15));
@@ -76,9 +77,14 @@ int main() {
             assert(!(get(tag(1)-22)&15));
             assert(nm_venue_label(ram,rows+2*0x88)==venue::souledLabel);
             assert(nm_venue_label(ram,rows+3*0x88)==venue::bashLabel);
-            for (unsigned i=4;i<10;i++) assert(get(tag(i)-22)&15);
+            assert(nm_venue_label(ram,rows+4*0x88)==venue::starLabel);
+            for (unsigned i=5;i<10;i++) assert(get(tag(i)-22)&15);
             put(page+4,0);
-            assert(nm_venue_scroll(ram,page,1)==1 && nm_venue_scroll(ram,page,9)==3);
+            assert(nm_venue_scroll(ram,page,1)==1 && nm_venue_scroll(ram,page,9)==4);
+            put(page+4,4);
+            assert(nm_venue_preview(ram)==venue::starPreview);
+            assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==34);
+            assert(venue::selected(0)==Venue::Starrcade);
             put(page+4,3);
             assert(nm_venue_preview(ram)==venue::bashPreview);
             assert(!nm_venue_confirm(ram,11) && nm_event_venue(0)==33);
@@ -103,7 +109,8 @@ int main() {
             assert(nm_event_layout(31)==0 && nm_event_extra(31) && venue::selected(0)==Venue::Havoc);
             assert(nm_event_layout(32)==0 && nm_event_extra(32) && venue::selected(0)==Venue::SouledOut);
             assert(nm_event_layout(33)==0 && venue::selected(0)==Venue::Bash);
-            assert(nm_event_layout(34)==34 && !nm_event_extra(34));
+            assert(nm_event_layout(34)==0 && venue::selected(0)==Venue::Starrcade);
+            assert(nm_event_layout(35)==35 && !nm_event_extra(35));
             continue;
         }
         assert(nm_venue_decoration(ram,1,&rect)==venue::track);

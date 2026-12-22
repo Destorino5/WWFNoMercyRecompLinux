@@ -57,7 +57,8 @@ void select(std::string_view clip,bool show,bool stage,bool) {
 }
 namespace megamix {
 bool isDdp(unsigned player) { return ddp && player == 0; }
-static bool january=false, beach=false;
+static bool january=false, beach=false, december=false;
+bool isStarrcade(){return december;}
 bool isBash(){return beach;}
 bool backstageReady(){return true;}
 bool isSouledOut(){return january;}
@@ -403,12 +404,13 @@ int main() {
     assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
     update(29);
 
-    // Walk all three pages of additions to the ring. Count game ticks, even
+    // Walk all four pages of additions to the ring. Count game ticks, even
     // with repeated presentation calls or the original pyro setting.
     useHavoc=true;
     for (unsigned slot=1;slot<std::size(megamix::roster::imports);++slot) {
-        megamix::beach=slot>=17;
-        megamix::january=slot>=9 && !megamix::beach;
+        megamix::december=slot>=23;
+        megamix::beach=slot>=17 && slot<23;
+        megamix::january=slot>=9 && slot<17;
         useHavoc=slot<9;
         reactions.clear();
         set(0xa4038,megamix::roster::menuId(slot));
@@ -465,17 +467,17 @@ int main() {
         const bool stock=megamix::pyro::stockOnly();
         if (slot==7) {
             assert(stage==262+(stock?0:60) && high==1 && (stock || holdChanges>=30));
-            assert((reactions==std::vector<unsigned>{0x47,0x47}));
+            assert((reactions==std::vector<unsigned>{0x48,0x47}));
         }
         assert(steps==432 && phase==7);
         if (slot==13) {
             assert(snow>900);
             assert((reactions==std::vector<unsigned>{0x47,0x47,0x49,0x49,0x47}));
         } else if (slot!=7) assert(reactions.size()==2 && reactions.front()==reactions.back());
-        assert(reactions.front()==(slot==8?0x4f:slot==4?0x48:0x47));
+        assert(reactions.front()==(slot==8?0x4f:(slot==4 || slot==7)?0x48:0x47));
         update(29);
     }
-    megamix::january=megamix::beach=false;
+    megamix::december=megamix::january=megamix::beach=false;
     useHavoc=false;
     if (!megamix::pyro::stockOnly()) {
         useHavoc=true;
@@ -539,7 +541,7 @@ int main() {
         assert(position(0xa113c)<-100 && position(0xa1144)<0 && position(0x800)<0);
         assert(readWord(actor+0x254)==0 && readWord(actor+0x260)==2048);
         update(29);
-        megamix::january=megamix::beach=false;
+        megamix::december=megamix::january=megamix::beach=false;
     useHavoc=false;
         ddp = useNitro = false;
         set(0xa4038, 4);

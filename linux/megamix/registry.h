@@ -8,9 +8,10 @@ enum class Wrestler : uint32_t {
     Rock = 1, Kane = 4, Tazz = 0x0303, DVon = 0x0503, BuhBuhRay = 0x0504, Ddp = 0x57520001,
     Piper, Goldberg, Hart, Benoit, Steiner, Finlay, Booker, Jericho98,
     Disco, Meng, Bulldog98, Neidhart, Glacier, Kanyon, Saturn98, Hammer,
-    Nagata, Zbyszko, Barbarian, Wrath, LaParka, StevieRay
+    Nagata, Zbyszko, Barbarian, Wrath, LaParka, StevieRay,
+    Eddy, Psychosis, Rey, Malenko, Juvi, Ultimo, Chavo, Wright
 };
-enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001, Havoc = 0x564e0015, SouledOut = 0x564e0016, Bash = 0x564e0017 };
+enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001, Havoc = 0x564e0015, SouledOut = 0x564e0016, Bash = 0x564e0017, Starrcade = 0x564e0018 };
 // US Rev 1 event numbers. Nitro shares a host event with RAW.
 constexpr bool flatAisle(unsigned event, bool nitro) {
     return nitro || (event < 10 && event != 0 && event != 2); // RAW 462B, SmackDown 462D
@@ -34,6 +35,7 @@ bool isNitro();
 bool isHavoc();
 bool isSouledOut();
 bool isBash();
+bool isStarrcade();
 bool choose(Card card, const std::filesystem::path& profile, const std::filesystem::path& donor = {});
 bool importDonor(const std::filesystem::path& profile, const std::filesystem::path& path);
 void openExhibition();

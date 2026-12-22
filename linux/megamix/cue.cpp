@@ -3,6 +3,7 @@
 #include "megamix/entrance_frame.h"
 #include "megamix/pyro.h"
 
+extern "C" void func_80027884(uint8_t*, recomp_context*);
 extern "C" void func_800173C0(uint8_t*, recomp_context*);
 
 namespace {
@@ -67,7 +68,7 @@ constexpr unsigned postDrop = 228; // hand drop in the 0x43e4 ring pose
 constexpr unsigned fireSound = 0x40d;
 
 
-void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
+void play(uint8_t* ram, const recomp_context* ctx, unsigned sound, unsigned level=128) {
     if (playback.lastSound == playback.tick) return;
     playback.lastSound = playback.tick;
     // Route through the game's effect bank, volume and voice allocation.
@@ -75,6 +76,14 @@ void play(uint8_t* ram, const recomp_context* ctx, unsigned sound) {
     auto args = *ctx;
     args.r4 = sound;
     func_800173C0(ram, &args);
+    // Apply the gain to this voice alone, using the same handle-based
+    // control as the native crowd routine. Zero means allocation failed.
+    if (level!=128 && int32_t(args.r2)>0) {
+        auto voice=*ctx;
+        voice.r4=args.r2;
+        voice.r5=level;
+        func_80027884(ram,&voice);
+    }
 }
 
 }
@@ -137,7 +146,8 @@ void update(uint8_t* ram, const recomp_context* ctx, uint32_t effect,
         const int at=effect==kBooker ? 23 : 0;
         bool show=phase==5 && poseFrame>=at;
         if (show && poseFrame==at && playback.lastSound<at) {
-            play(ram,ctx,fireSound);
+            // Leave room for Booker’s roar over the sustained flame effect.
+            play(ram,ctx,fireSound,effect==kBooker ? 80 : 128);
             playback.lastSound=at;
         }
         // Match the three salvos in pyro_emitters.hlsli at 30 game ticks/s.

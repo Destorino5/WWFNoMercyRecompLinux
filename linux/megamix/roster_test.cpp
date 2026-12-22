@@ -20,6 +20,8 @@ uint32_t nm_roster_record(uint8_t*, uint32_t, int);
 uint32_t nm_roster_position(uint32_t);
 uint32_t nm_roster_random(uint8_t*, uint32_t);
 uint32_t nm_roster_portrait(uint32_t,uint32_t,uint32_t);
+int nm_opening_weapon(const uint8_t*,unsigned);
+int nm_entrance_prop(unsigned,int);
 int nm_roster_file(uint8_t*,uint32_t,uint32_t,uint32_t);
 }
 
@@ -100,7 +102,7 @@ int main() {
     assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
     unsigned end=0;
     for (unsigned i=0;i<count;i++) {
-        unsigned page=12+(i+(count!=reserved && i>=17))/9, cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
+        unsigned page=12+(count==reserved ? i/9 : unsigned(i>=9)+unsigned(i>=17)+unsigned(i>=23)), cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
         auto entry=nm_roster_cell(r,page,cell);
         assert(read<uint16_t>(entry)==id && read<uint16_t>(entry+2)==index);
         assert(nm_roster_index(id)==index && nm_roster_id(index)==id);
@@ -206,6 +208,28 @@ int main() {
     write<uint16_t>(0xbd5a0,firstId);
     assert(!commandOwner(r,0) && !commandOwner(r,4) && !commandOwner(nullptr,0));
     write<uint32_t>(0x97ec0,1);
+#ifndef NM_MEGAMIX_CAPACITY_TEST
+    const auto saved=memory;
+    const unsigned parka=participant(Wrestler::LaParka);
+    assert(nm_entrance_prop(parka,-1)==12 && nm_entrance_prop(firstId,-1)==-1);
+    write<uint16_t>(0x457a4,0x2a);
+    for (unsigned seat=0;seat<4;++seat) {
+        unsigned actor=0x159990+seat*0x358;
+        write<uint16_t>(actor+0x9e,seat);
+        write<uint16_t>(actor+0xa0,parka);
+        write<uint8_t>(actor+0xef,0);
+        write<uint32_t>(0xa9950,0x2a32);
+        assert(nm_opening_weapon(r,seat)==-1);
+        write<uint32_t>(0xa9950,0xa32);
+        assert(nm_opening_weapon(r,seat)==11);
+        write<uint8_t>(actor+0xef,3);
+        assert(nm_opening_weapon(r,seat)==-1);
+        write<uint8_t>(actor+0xef,0);
+        write<uint16_t>(actor+0xa0,firstId);
+        assert(nm_opening_weapon(r,seat)==-1);
+    }
+    std::copy(saved.begin(),saved.end(),memory.begin());
+#endif
     assert(commandOwner(r,0)==rock);
 
     // Championship can cast The Rock in the player's old slot, then

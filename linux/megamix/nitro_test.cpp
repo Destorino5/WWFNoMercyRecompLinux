@@ -22,6 +22,8 @@ void nm_nitro_ropes(uint8_t*,uint32_t,uint32_t);
 static bool active, october;
 static bool january=false;
 static bool july=false;
+static bool december=false;
+bool megamix::isStarrcade(){return december;}
 bool megamix::isBash(){return july;}
 bool megamix::isSouledOut(){return january;}
 bool megamix::isHavoc(){return active && october;}
@@ -287,21 +289,73 @@ int main(int argc, char** argv) {
     assert(readGuest<uint16_t>(sk+0x102)==0x728c);
     assert(nm_nitro_material(ram,0x7fa,0x7f9)==0x7290);
     assert(detailed()==closeup && part(2)==0x72a2);
+    // Validate actual guest buffers, including the two separate room lists.
+    // Each screen occupies one quadrant of the same frame.
+    unsigned quadrants=0;
+    auto quadrant=[&](unsigned start) {
+        unsigned minS=255,maxS=0,minT=255,maxT=0;
+        for (unsigned n=start;n<start+4;n++) {
+            unsigned u=readGuest<uint8_t>(dest+8+8*n+3),v=readGuest<uint8_t>(dest+8+8*n+4);
+            minS=std::min(minS,u);maxS=std::max(maxS,u);
+            minT=std::min(minT,v);maxT=std::max(maxT,v);
+        }
+        assert((minS==0 && maxS==32) || (minS==32 && maxS==63));
+        assert((minT==0 && maxT==32) || (minT==32 && maxT==63));
+        unsigned bit=1u<<((minS+2*minT)/32);
+        assert(!(quadrants&bit));
+        quadrants|=bit;
+    };
+    auto checkWall=[&](unsigned palette) {
+        assert(nm_nitro_file(ram,desc,palette,other) && readGuest<uint32_t>(desc+8)==32);
+        assert(nm_nitro_file(ram,desc,palette+1,other) && readGuest<uint32_t>(desc+8)==2056);
+    };
+    checkWall(0x729c);
     unsigned beachMeshes=0;
     for (unsigned i=2;i<73;i++) {
         if (part(i)==0x7014 || part(i)==0x70dd) continue;
         assert(part(i)==0x72a0+i);
         const auto p=readGuest<uint16_t>(closeup+0x100+2*i);
-        assert(p>=0x72d0 && p<0x7300 && !(p&1));
+        assert(p==0x729c || (p>=0x72d0 && p<0x7300 && !(p&1)));
         assert(nm_nitro_file(ram,desc,p,other) && nm_nitro_file(ram,desc,p+1,other));
         assert(nm_nitro_file(ram,desc,part(i),dest));
         unsigned nv=readGuest<uint8_t>(dest+1),nf=readGuest<uint8_t>(dest+2);
         assert(nv && nv<=32 && nf && nf<=32);
         for (unsigned j=0;j<3*nf;++j) assert(readGuest<uint8_t>(dest+8+8*nv+j)<nv);
+        if (p==0x729c) { assert(nv==4); quadrant(0); }
         ++beachMeshes;
     }
-    assert(beachMeshes==23);
+    assert(beachMeshes==23 && quadrants==15);
     july=false;
+    december=true;
+    checkWall(0x731c);
+    assert(nm_nitro_file(ram,desc,megamix::venue::starBadge,dest));
+    assert(readGuest<uint32_t>(dest)==0x54455800);
+    assert(nm_nitro_material(ram,0x7fa,0x7f9)==0x731a);
+    assert(stage()==base && readGuest<uint16_t>(base)==0x7320);
+    quadrants=0;
+    for (unsigned i=0;i<7;i++) {
+        if (readGuest<uint16_t>(base+0x100+2*i)!=0x731c) continue;
+        assert(nm_nitro_file(ram,desc,readGuest<uint16_t>(base+2*i),dest));
+        assert(readGuest<uint8_t>(dest+1)==8);
+        quadrant(0); quadrant(4);
+    }
+    assert(quadrants==15);
+    quadrants=0;
+    assert(detailed()==closeup);
+    for (unsigned i=2;i<73;i++) {
+        if (part(i)==0x7014 || part(i)==0x70dd) continue;
+        assert(part(i)==0x7330+i);
+        const auto p=readGuest<uint16_t>(closeup+0x100+2*i);
+        assert(p==0x731c || (p>=0x7360 && p<0x7378 && !(p&1)));
+        assert(nm_nitro_file(ram,desc,p,other) && nm_nitro_file(ram,desc,p+1,other));
+        assert(nm_nitro_file(ram,desc,part(i),dest));
+        unsigned nv=readGuest<uint8_t>(dest+1),nf=readGuest<uint8_t>(dest+2);
+        assert(nv && nv<=32 && nf && nf<=32);
+        for (unsigned j=0;j<3*nf;++j) assert(readGuest<uint8_t>(dest+8+8*nv+j)<nv);
+        if (p==0x731c) { assert(nv==4); quadrant(0); }
+    }
+    assert(quadrants==15);
+    december=false;
     assert(nm_nitro_list(ram,0x800507b4,0x80050360,8)==sk);
     assert(readGuest<uint16_t>(sk+2)==0x7014 && !readGuest<uint16_t>(sk+0x102));
     assert(nm_nitro_material(ram,0x7fa,0x7f9)!=pad);
@@ -335,5 +389,5 @@ int main(int argc, char** argv) {
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());
-    std::puts("Nitro, Halloween Havoc, Souled Out and Bash at the Beach, both stage lists and arena isolation checks passed.");
+    std::puts("Nitro, Halloween Havoc, Souled Out, Bash at the Beach and Starrcade, both stage lists and arena isolation checks passed.");
 }

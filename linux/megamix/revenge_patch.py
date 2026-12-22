@@ -13,7 +13,31 @@ def patch(directory):
     if (ctx->r2 == 0) {"""
     live = "    // 0x800EC71C: sh          $v0, 0x30A($a3)"
     lookup = "    // 0x80130878: lh          $v0, 0x30A($a0)"
+    # The opening match state has already built all four actors and
+    # reserved stage furniture. Go through the game's pickup path, once.
+    opening = '    // 0x801148B4: lui         $v0, 0x8016'
+    pickup = '    // 0x801407D4: andi        $v0, $s5, 0x4'
     hooks = [
+        (29, opening, 'nm_opening_weapon', """    {
+        extern int nm_opening_weapon(const uint8_t *, unsigned);
+        extern void func_80140694(uint8_t *, recomp_context *);
+        for (unsigned seat=0; seat<4; ++seat) {
+            int item=nm_opening_weapon(rdram,seat);
+            if (item<0) continue;
+            recomp_context take=*ctx;
+            take.r4=S32(0x80159990u+seat*0x358);
+            take.r5=0x10002; // explicit item, set both held and visible IDs
+            take.r6=item;
+            func_80140694(rdram,&take);
+        }
+    }
+""" + opening),
+        (36, pickup, 'nm_explicit_weapon', """    // nm_explicit_weapon uses a private mode only at match opening.
+    if (ctx->r21 == 0x10002) {
+        ctx->r16=ctx->r6;
+        goto L_801408EC;
+    }
+""" + pickup),
         (22, live, 'nm_finisher_action', f"""    extern uint32_t nm_finisher_action(unsigned, unsigned, unsigned);
     ctx->r2 = nm_finisher_action((uint32_t)ctx->r5, (uint32_t)ctx->r6, (uint16_t)ctx->r2);
 {live}"""),

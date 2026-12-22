@@ -28,7 +28,7 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 8](megamix-test-8.md) | WCW 1998 2, Souled Out and Glacier. Share Kanyon’s slot with Mortis and keep independent media. | Check the central screen and route, the second-rope pose, snow and laser routine, both alternate assignments and the Havoc fixes. |
 | [Test 8.1](megamix-test-8.1.md) | Keep each Type and name through VS, protect local media and share depth for opaque models. Refine Glacier and Booker and introduce Goldberg’s security walk. | Check both player orders, brand changes on row zero, skip handling, camera occlusion and the profile copy after a restart. |
 | [Test 9](megamix-test-9.md) | WCW 1998 3 and Bash at the Beach. Rebuild Goldberg’s escort with the native corridor and CAW parts. | Check Glacier’s exit, both crowd cues for Booker, single nameplates, frame delivery, the six new profiles and both stage views. |
-| Portrait review | The private build uses supplied photos for WCW 1 and 2. Keep the third page’s cartridge faces until the next batch arrives. | Compare the new photo crops with DDP and a stock page. |
+| [Test 10](megamix-test-10.md) | WCW 1998 4, Starrcade, La Parka’s chair and photos for pages 3 and 4. | Check the screen quadrants, Bash’s hut and floor, Goldberg’s corridor, Booker’s cheer, chair rules and running grabs. |
 | [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
@@ -60,8 +60,8 @@ The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 
 | 1 | WCW 1998 1 with DDP and eight additions | Halloween Havoc |
 | 2 | WCW 1998 2, Disco Inferno through Van Hammer | Souled Out |
 | 3 | WCW 1998 3, Nagata through Stevie Ray | Bash at the Beach |
-| 4 | WCW 1998 4, remaining cruiserweight group | SuperBrawl VIII |
-| 5 | nWo Hollywood | Starrcade |
+| 4 | WCW 1998 4, Eddy Guerrero through Alex Wright | Starrcade |
+| 5 | nWo Hollywood | SuperBrawl VIII |
 | 6–9 | One page each for the Wolfpac, Raven's Flock and each of the two fictional groups | All six Revenge venues should now exist. Pick one per round for a deeper collision, camera, stage or lighting pass. |
 
 Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and other incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.

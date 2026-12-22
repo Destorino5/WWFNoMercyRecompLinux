@@ -17,13 +17,15 @@ constexpr uint64_t rawLogo = 0xf0e93246a3d6fbbeULL;
 constexpr unsigned density = 10;
 constexpr unsigned side = 64 * density;
 using Movie = std::shared_ptr<const media::Frame>;
-enum class Surface { Main, Left, Right, OvalLeft, OvalRight, Narrow, Octagon, ArchLeft, ArchRight, Top, Bottom };
+enum class Surface { Main, Left, Right, OvalLeft, OvalRight, Narrow, Octagon, ArchLeft, ArchRight, Wall, Top, Bottom };
 struct Tile {
     uint64_t hash;
     Surface surface;
     unsigned w=64, h=64;
 };
 inline constexpr Tile tiles[] = {
+    {0x1cfe6872d1cfb901ULL, Surface::Wall}, // Bash hut, opaque screen
+    {0x42814bb381011c2aULL, Surface::Wall}, // Starrcade, four UV quadrants
     {0xd8ac42775b894a11ULL, Surface::Main}, // NW2E 0358/0359, both Souled Out distances
     {0xf0e93246a3d6fbbeULL, Surface::Main}, // 081E
     {0xe7a7267beb0c1478ULL, Surface::Main}, // 0838

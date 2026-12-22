@@ -34,11 +34,24 @@ int main(int argc, char** argv) {
         std::ofstream(path)<<"local";
         return path;
     };
-    for (auto slug:{"yuji-nagata","larry-zbyszko","barbarian","wrath","la-parka","stevie-ray"}) {
+    for (auto slug:{"yuji-nagata","larry-zbyszko","barbarian","wrath","la-parka","stevie-ray",
+                    "eddy-guerrero","psychosis","rey-mysterio","dean-malenko-98","juventud-guerrera","ultimo-dragon","chavo-guerrero","alex-wright"}) {
         const auto path=add((std::string("WCW 1998/")+slug+".mp4").c_str());
         const auto batch=scan(scanRoot,{});
         assert(batch.suggestions.at(std::string("wcw-1998/")+slug)[Video]==path);
         fs::remove(path);
+    }
+    {
+        const auto a=add("WWF 2000/Dean Malenko.mp4"), b=add("WCW 1998/Dean Malenko.mp4");
+        const auto c=add("WCW 1998/Chavo Guerrero.mp4"), d=add("WCW 1998/Eddie Guerrero.mp4");
+        const auto loose=add("Dean Malenko.mp4");
+        const auto batch=scan(scanRoot,{});
+        assert(batch.suggestions.at("wwf-2000/dean-malenko")[Video]==a);
+        assert(batch.suggestions.at("wcw-1998/dean-malenko-98")[Video]==b);
+        assert(batch.suggestions.at("wcw-1998/chavo-guerrero")[Video]==c);
+        assert(batch.suggestions.at("wcw-1998/eddy-guerrero")[Video]==d);
+        assert(batch.review.size()==1 && batch.review.front()==loose);
+        for (auto& path : {a,b,c,d,loose}) fs::remove(path);
     }
     auto v=add("WM/KANE 2000 [HD].Mp4");
     auto m=add("songs/Kane Theme.FLAC");

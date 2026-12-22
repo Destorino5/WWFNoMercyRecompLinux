@@ -44,8 +44,16 @@ inline constexpr Import imports[]{
     {"WRATH","WRATH","wrath", 0x403,0x20b,0x1d2a,0x1d66,80,297},
     {"LA PARKA","LA PARKA","la-parka", 0x308,0x1a5,0x1d28,0x1d63,76,232},
     {"STEVIE RAY","RAY","stevie-ray", 0x108,0x1f6,0x1d19,0x1d51,77,292},
+    {"EDDY GUERRERO","EDDY","eddy-guerrero", 0x302,0x15d,0x1d23,0x1d60,69,205},
+    {"PSYCHOSIS","PSYCHOSIS","psychosis", 0x309,0x1d5,0x1d23,0x1d64,70,200},
+    {"REY MYSTERIO JR.","REY","rey-mysterio", 0x304,0x1ba,0x1d25,0x1d61,66,155},
+    {"DEAN MALENKO","MALENKO","dean-malenko-98", 0x306,0x1ae,0x1d27,0x1d40,69,216},
+    {"JUVENTUD GUERRERA","JUVI","juventud-guerrera", 0x305,0x190,0x1d26,0x1d62,65,165},
+    {"ULTIMO DRAGON","ULTIMO","ultimo-dragon", 0x301,0x15a,0x1d22,0x1d5f,67,175},
+    {"CHAVO GUERRERO JR.","CHAVO","chavo-guerrero", 0x307,0x14e,0x1d32,0x1d6e,68,198},
+    {"ALEX WRIGHT","WRIGHT","alex-wright", 0x10f,0x12d,0x1d31,0x1d6d,73,218},
 };
-static_assert(std::size(imports)==unsigned(Wrestler::StevieRay)-unsigned(Wrestler::Ddp)+1);
+static_assert(std::size(imports)==unsigned(Wrestler::Wright)-unsigned(Wrestler::Ddp)+1);
 #ifdef NM_MEGAMIX_CAPACITY_TEST
 inline constexpr unsigned count = reserved;
 #else
@@ -53,7 +61,7 @@ inline constexpr unsigned count = std::size(imports);
 #endif
 // The source stables have different lengths. Positions are sparse, IDs and
 // participant records are dense. The numbered stress roster fills every cell.
-inline constexpr unsigned starts[]{0,9,17,count};
+inline constexpr unsigned starts[]{0,9,17,23,count};
 inline constexpr unsigned pageCount = count==reserved ? (count+pageSize-1)/pageSize : std::size(starts)-1;
 constexpr unsigned pageStart(unsigned page) {
     if constexpr (count==reserved) return page==pageCount ? count : page*pageSize;
@@ -76,7 +84,7 @@ constexpr Wrestler resolve(unsigned id) {
     return imported(id) ? Wrestler(unsigned(Wrestler::Ddp)+edition(id)) : static_cast<Wrestler>(id);
 }
 constexpr unsigned participant(Wrestler w) {
-    return w>=Wrestler::Ddp && w<=Wrestler::StevieRay ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
+    return w>=Wrestler::Ddp && w<=Wrestler::Wright ? menuId(unsigned(w)-unsigned(Wrestler::Ddp)) : unsigned(w);
 }
 constexpr bool mortis(unsigned id,unsigned attire) {
     return resolve(id)==Wrestler::Kanyon && (attire&1);

@@ -261,6 +261,7 @@ unsigned importModel(const uint8_t* ram, unsigned actor) {
 unsigned importMoves(unsigned player) {
     return roster::edition(roster::commandOwner(matchRam,player));
 }
+bool isStarrcade() { return active && selected.venue==Venue::Starrcade; }
 bool isBash() { return active && selected.venue==Venue::Bash; }
 bool isSouledOut() { return active && selected.venue==Venue::SouledOut; }
 bool isHavoc() { return active && selected.venue==Venue::Havoc; }
@@ -452,7 +453,7 @@ extern "C" void nm_megamix_entrance(uint8_t* ram, unsigned player, unsigned id, 
     if (phase > 5) viewer = false;
     const bool toggle = phase <= 5 && (get<uint16_t>(ram,0x10663e) & 0x2000);
     if (toggle) viewer = !viewer;
-    const bool panel = isSouledOut() || (!isNitro() && (venue <= 5 || venue == 7));
+    const bool panel = isStarrcade() || isBash() || isSouledOut() || (!isNitro() && (venue <= 5 || venue == 7));
     reel.tick(panel);
     pyro::setWalkLight(phase==6 || phase==7);
     if (!tick || toggle) {

@@ -221,6 +221,15 @@ void moves(Bytes rom, Bytes donor, Data& ram) {
                 check(src.size()==host.size() && std::equal(src.begin()+4,src.end(),host.begin()+4),
                       "Running neckbreaker keys");
             }
+        } else if (selected>=23 && selected<=28) {
+            for (unsigned side:{0u,1u}) {
+                auto cmd=104+side;
+                auto routed=nm_finisher_action(0,cmd,nm_ddp_move(ram.data(),0,cmd,0));
+                for (unsigned partner:{0u,1u})
+                    check(cutter::track(routed+partner) &&
+                          cutter::source(routed+partner)==0x110b+u16(moveFile,342+side*4+partner*2),
+                          "WCW running pair disagrees with the cartridge");
+            }
         } else check(action==run,"Inferred grapple got someone else's move");
     }
     selected=0;
@@ -334,7 +343,7 @@ void graphics(Data& ram) {
         nm_ddp_draw_begin(ram.data(), parity);
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
-            const unsigned verts = (player == 3 ? 0x798600 : 0x7b0000 + 0x4a00*player) + 0x2500*parity;
+            const unsigned verts = (player == 3 ? 0x798400 : 0x7b0000 + 0x4c00*player) + 0x2600*parity;
             struct Binding { unsigned matrix, shade, uv; };
             std::array<std::map<uint64_t, Binding>, 21> meshes;
             unsigned count = 0;
@@ -362,14 +371,14 @@ void graphics(Data& ram) {
                         address += 8;
                         if (op >> 24 == 0xde) {
                             const unsigned page=0x790000-player*0x10000;
-                            check(arg>=page && arg<page+0x8600, "Wrong costume material");
+                            check(arg>=page && arg<page+0x8400, "Wrong costume material");
                             check(op == (id == part ? 0xde010000u : 0xde000000u), "Bad material link");
                             if (player == 1 && (id == 2 || id == 3)) {
                                 for (unsigned cmd = arg; cmd < arg + 16*8; cmd += 8) {
                                     if (get(cmd) == 0xfd100000) palette[id] = get(cmd+4);
                                     if (get(cmd) == 0xfd500000) tex[id] = get(cmd+4);
                                 }
-                                check(tex[id] >= page && tex[id]+2048 <= page+0x8600 &&
+                                check(tex[id] >= page && tex[id]+2048 <= page+0x8400 &&
                                       palette[id] == tex[id]+2048, "Invalid diamond texture");
                             }
                             break;
@@ -378,7 +387,7 @@ void graphics(Data& ram) {
                         if (op == 0xdb0c0000) continue;
                         check(op >> 24 == 1 && matrix, "Invalid joint script");
                         const unsigned n = (op >> 12) & 0xff;
-                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2500-16*n, "Vertex outside parity");
+                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2600-16*n, "Vertex outside parity");
                         for (unsigned p = arg; p < arg+16*n; p += 16) {
                             const uint64_t xyz = (uint64_t(get(p)) << 32) | get(p+4);
                             meshes[id][xyz] = {matrix, get(p+12), get(p+8)};
@@ -442,9 +451,9 @@ void graphics(Data& ram) {
         for (unsigned slot=0;slot<4;++slot) models[slot]=(i+slot)%std::size(roster::imports);
         std::array<Data,4> outfits;
         for (firstType=0;firstType<4;++firstType) {
-            std::fill(ram.begin()+0x790000,ram.begin()+0x798600,0);
+            std::fill(ram.begin()+0x790000,ram.begin()+0x798400,0);
             nm_ddp_draw_begin(ram.data(), firstType&1);
-            outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798600);
+            outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798400);
             for (unsigned j=0;j<firstType;++j)
                 check((outfits[j]==outfits[firstType])==(roster::resolve(roster::menuId(i))==Wrestler::Wrath),
                       "Unexpected WCW outfit variant");

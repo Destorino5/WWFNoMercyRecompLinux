@@ -334,8 +334,11 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
         // the barricade. Track across the opening and down the aisle.
         const float bend=ease((z+220)/290);
         const float pull=640+92*opening-310*tight;
-        const float lens=std::lerp(z-pull,-263.f,bend);
-        shot(r,-x*.62f,158+52*bend,lens,111+16*tight,z,-x*.94f);
+        // Give all four screens a shared establishing shot as the
+        // entrant clears the sign, then move in for the stage taunt.
+        const float reveal=megamix::isStarrcade() ? ease(approach/67.f)*(1-ease((approach-104.f)/72.f)) : 0;
+        const float lens=std::lerp(z-pull,-263.f,bend)-reveal*1080;
+        shot(r,-x*.62f,158+52*bend+180*reveal,lens,111+16*tight+44*reveal,z,-x*(.94f-.78f*reveal));
         return;
     }
     // The beach skyline is lower than the Nitro truss. Frame the hut
@@ -669,6 +672,7 @@ extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
         cornerContact(r,ctx,0);
     if (entrance.active) nm_megamix_entrance(r, 0, 0, 0, 0, 0, nullptr);
     megamix::layers::corridorFrame=-1;
+    megamix::layers::corridor=false;
     entrance = {};
 }
 
@@ -690,7 +694,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.ddp = megamix::isDdp(player);
         e.nitro = megamix::isNitro();
         e.havoc = megamix::isHavoc();
-        e.souled = megamix::isSouledOut();
+        e.souled = megamix::isSouledOut() || megamix::isStarrcade();
         e.stride = 4;
         if (e.ddp) {
             const auto animation = motion(e.stageClip());
@@ -791,11 +795,11 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         const auto who=megamix::roster::resolve(e.id);
         const unsigned pop=who==Wrestler::Jericho98?0x4f:who==Wrestler::Benoit?0x48:0x47;
         unsigned reaction=0;
-        // Start the same crowd roar as the ring salute while Booker's arms
-        // rise. Give the cheer a lead over the loud frame-23 flame sound.
-        const unsigned mark=e.booker()?15:e.gold()?25:e.sprint()?77:
+        // The previous swell overlapped the ignition at pose key
+        // 23. Queue the longer arena roar on the raised-arm hold instead.
+        const unsigned mark=e.booker()?30:e.gold()?25:e.sprint()?77:
             std::min(48u,(e.stageDuration-e.curtain())*2/5);
-        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=pop;
+        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=e.booker()?0x48:pop;
         if (phase==7 && e.finale==e.ringClip()) {
             if (e.ice()) {
                 if (e.tick==72 || e.tick==iceSalute+31) reaction=0x47;
@@ -855,6 +859,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     auto& e = entrance;
     megamix::layers::corridorFrame=-1;
     const bool behind=e.active && e.phase==5 && e.tick && e.tick<=e.backstage() && !word(r,multiActor);
+    megamix::layers::corridor.store(behind,std::memory_order_relaxed);
     const bool mist=!behind && megamix::isHavoc() && !megamix::pyro::stockOnly() &&
         (e.active ? e.phase==5 : word(r,0x159628)==10 && half(r,0x457a4)==0x2a);
     megamix::pyro::graveMist(mist);
