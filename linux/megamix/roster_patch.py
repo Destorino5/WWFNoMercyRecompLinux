@@ -144,7 +144,7 @@ def patch(directory):
     # resolver runs. Keep all venue art in sync with the event catalogue.
     edit(39,"0DF2D8","ctx->r2 = ctx->r16 < 0X4C03 ? 1 : 0;",
          "extern int nm_venue_image(unsigned);\n"
-         "    ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7100 && ctx->r16 <= 0x711f) || nm_venue_image(ctx->r16);")
+         "    ctx->r2 = ctx->r16 < 0X4C03 || (ctx->r16 >= 0x7500 && ctx->r16 < 0x7580) || nm_venue_image(ctx->r16);")
 
     # The native portrait lookup returns a *signed byte* relative to 45B3.
     # Route to an independent image after that conversion, before the cache.

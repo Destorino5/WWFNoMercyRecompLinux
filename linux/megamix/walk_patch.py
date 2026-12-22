@@ -27,6 +27,7 @@ HOOKS = {
         "800DA710": "nm_walk_stop(rdram, ctx);",
     },
     42: {"800E609C": "if (nm_motion_resolve(rdram, ctx)) return;"},
+    45: {"801075DC": "nm_walk_title(rdram);"},
     47: {"8010B778": "nm_walk_begin(rdram, ctx);"},
 }
 
@@ -69,8 +70,8 @@ def apply(directory):
         if unit == 47:
             # The recompiler also emits the shared tail as a second entry.
             call = "    ctx->r6 = MEM_B(ctx->r17, 0X2A9);\n    // 0x801101B8:"
-            hook = ("    { extern int nm_entrance_prop(unsigned, int);\n"
-                    "      ctx->r6 = S32(nm_entrance_prop(MEM_HU(ctx->r17, 0X264), "
+            hook = ("    { extern int nm_entrance_prop(const unsigned char*, unsigned, int);\n"
+                    "      ctx->r6 = S32(nm_entrance_prop(rdram, MEM_HU(ctx->r17, 0X264), "
                     "MEM_B(ctx->r17, 0X2A9))); }\n    // 0x801101B8:")
             if src.count(call)+src.count(hook)!=2:
                 raise ValueError("Unexpected entrance prop loader")

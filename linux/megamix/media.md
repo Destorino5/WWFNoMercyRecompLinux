@@ -2,6 +2,12 @@
 
 The game reads optional local files. Playback is offline. Only an explicit link import requests a download. Use **Entrances** in the launcher to make changes before starting the game. Playback requires the `ffmpeg` command in the game's PATH. If a clip or decoder is unavailable, the game keeps its own entrance for that stream.
 
+## Shared nWo entrances
+
+Assign a track once in **nWo White** for Hollywood or **nWo Red** for Wolfpac. Each wrestler can still have a personal video and a personal music override. The group membership comes from the Revenge roster page and stays the same across Types. The game checks the personal music override first, then the group track or the group video’s audio. Without one of those, a personal video can supply its own audio. An assigned group movie also fills empty video slots. A personal video takes precedence on the screen.
+
+The launcher shows the inherited group in an empty field. Clearing an individual override restores inheritance. Group paths live in their own entries in the profile, so changing a default requires no edits to the individual rows.
+
 ## Launcher library
 
 **Copy to profile** is opt-in. **Save & close** applies it to existing and new assignments in a background task. External sources go under `megamix/media/library/` in separate directories with the original filenames. The same canonical source is copied once per save. Files already inside the profile stay there. Turning the setting off leaves existing copies in place. **Shared** shows other assignments for the same path on hover.

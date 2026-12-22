@@ -180,12 +180,20 @@ bool parse(std::string_view arg, Card& out) {
     };
     const auto i=arg.find(','), j=arg.rfind(',');
     if (i==j) return false;
-    auto first=fighter(arg.substr(0,i)), second=fighter(arg.substr(i+1,j-i-1));
+    unsigned types[2]{};
+    auto entrant=[&](std::string_view name,unsigned player) {
+        if (name.size()>2 && name[name.size()-2]==':' && name.back()>='1' && name.back()<='4') {
+            types[player]=name.back()-'1';
+            name.remove_suffix(2);
+        }
+        return fighter(name);
+    };
+    auto first=entrant(arg.substr(0,i),0), second=entrant(arg.substr(i+1,j-i-1),1);
     if (!first || !second || first==second) return false;
     const auto arena=arg.substr(j+1);
-    if (arena=="raw") { out={*first,*second,Venue::Raw}; return true; }
+    if (arena=="raw") { out={*first,*second,Venue::Raw,types[0],types[1]}; return true; }
     for (const auto& event:venue::events) {
-        if (arena==event.slug) { out={*first,*second,event.key}; return true; }
+        if (arena==event.slug) { out={*first,*second,event.key,types[0],types[1]}; return true; }
     }
     return false;
 }
@@ -261,6 +269,7 @@ unsigned importModel(const uint8_t* ram, unsigned actor) {
 unsigned importMoves(unsigned player) {
     return roster::edition(roster::commandOwner(matchRam,player));
 }
+bool isSuperBrawl() { return active && selected.venue==Venue::SuperBrawl; }
 bool isStarrcade() { return active && selected.venue==Venue::Starrcade; }
 bool isBash() { return active && selected.venue==Venue::Bash; }
 bool isSouledOut() { return active && selected.venue==Venue::SouledOut; }
@@ -382,9 +391,10 @@ extern "C" int nm_megamix_card(uint8_t* ram,const recomp_context* ctx) {
         const int32_t pad = i==0 ? 1 : i==1 ? 0 : -1;
         put<int32_t>(ram,0xa4038+i*4,rig);
         put<int32_t>(ram,0xa6028+i*4,pad);
-        put<int32_t>(ram,0xa8958+i*4,i<2 ? 0 : -1);
+        const int type=i==0 ? int(selected.firstType) : i==1 ? int(selected.secondType) : -1;
+        put<int32_t>(ram,0xa8958+i*4,type);
         put<int16_t>(ram,0xa95a0+i*12,rig);
-        put<int8_t>(ram,0xa95a2+i*12,i<2 ? 0 : -1);
+        put<int8_t>(ram,0xa95a2+i*12,type);
         put<int8_t>(ram,0xa95a3+i*12,i==0 ? 1 : 0);
     }
     return 1;

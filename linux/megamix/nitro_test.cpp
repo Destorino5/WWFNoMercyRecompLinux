@@ -23,6 +23,8 @@ static bool active, october;
 static bool january=false;
 static bool july=false;
 static bool december=false;
+static bool february=false;
+bool megamix::isSuperBrawl(){return february;}
 bool megamix::isStarrcade(){return december;}
 bool megamix::isBash(){return july;}
 bool megamix::isSouledOut(){return january;}
@@ -356,6 +358,29 @@ int main(int argc, char** argv) {
     }
     assert(quadrants==15);
     december=false;
+    february=true;
+    assert(nm_nitro_list(ram,0x80050040,0x80050048,1)==mat);
+    assert(readGuest<uint16_t>(mat)==0x7016 && readGuest<uint16_t>(mat+0x100)==0x720c);
+    assert(nm_nitro_list(ram,0x800507b4,0x80050360,8)==sk);
+    for (unsigned i=0;i<4;i++) {
+        assert(readGuest<uint16_t>(sk+0x100+4*i)==0x741c);
+        assert(!readGuest<uint16_t>(sk+0x102+4*i));
+    }
+    assert(nm_nitro_file(ram,desc,megamix::venue::superBadge,dest));
+    assert(nm_nitro_material(ram,0x7fa,0x7f9)==0x7420);
+    assert(stage()==base);
+    for (unsigned i=0;i<8;i++) {
+        assert(readGuest<uint16_t>(base+2*i)==0x7430+i);
+        assert(nm_nitro_file(ram,desc,readGuest<uint16_t>(base+0x100+2*i),other));
+    }
+    assert(detailed()==closeup);
+    for (unsigned i=2;i<10;i++) {
+        assert(part(i)==0x7440+i && nm_nitro_file(ram,desc,part(i),dest));
+        unsigned n=readGuest<uint8_t>(dest+1),faces=readGuest<uint8_t>(dest+2);
+        assert(n && n<=32 && faces && faces<=32);
+        for (unsigned j=0;j<3*faces;j++) assert(readGuest<uint8_t>(dest+8+8*n+j)<n);
+    }
+    february=false;
     assert(nm_nitro_list(ram,0x800507b4,0x80050360,8)==sk);
     assert(readGuest<uint16_t>(sk+2)==0x7014 && !readGuest<uint16_t>(sk+0x102));
     assert(nm_nitro_material(ram,0x7fa,0x7f9)!=pad);
@@ -389,5 +414,5 @@ int main(int argc, char** argv) {
     }
     assert(nm_nitro_badge(ram,0x801252b6,dest) == dest);
     assert(!stage());
-    std::puts("Nitro, Halloween Havoc, Souled Out, Bash at the Beach and Starrcade, both stage lists and arena isolation checks passed.");
+    std::puts("Nitro, Halloween Havoc, Souled Out, Bash at the Beach, Starrcade and SuperBrawl VIII, both stage lists and arena isolation checks passed.");
 }

@@ -7,12 +7,12 @@ import sys
 def file_hook(destination):
     return f"""    extern int nm_nitro_file(uint8_t*, uint32_t, uint32_t, uint32_t);
     extern int nm_roster_file(uint8_t*, uint32_t, uint32_t, uint32_t);
-    if (((uint16_t)ctx->r5 >= 0x7100u && (uint16_t)ctx->r5 < 0x7120u) &&
+    if (((uint16_t)ctx->r5 >= 0x7500u && (uint16_t)ctx->r5 < 0x7580u) &&
         nm_roster_file(rdram, (uint32_t)ctx->r4, (uint16_t)ctx->r5, {destination})) {{
         ctx->r2 = ctx->r4;
         return;
     }}
-    if ((uint32_t)ctx->r5 >= 0x7000u && (uint32_t)ctx->r5 < 0x7400u &&
+    if ((uint32_t)ctx->r5 >= 0x7000u && (uint32_t)ctx->r5 < 0x7500u &&
         nm_nitro_file(rdram, (uint32_t)ctx->r4, (uint16_t)ctx->r5, {destination})) {{
         ctx->r2 = ctx->r4;
         return;

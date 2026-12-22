@@ -221,7 +221,7 @@ void moves(Bytes rom, Bytes donor, Data& ram) {
                 check(src.size()==host.size() && std::equal(src.begin()+4,src.end(),host.begin()+4),
                       "Running neckbreaker keys");
             }
-        } else if (selected>=23 && selected<=28) {
+        } else if ((selected>=23 && selected<=28) || selected==36 || selected==41 || selected==43 || selected==50) {
             for (unsigned side:{0u,1u}) {
                 auto cmd=104+side;
                 auto routed=nm_finisher_action(0,cmd,nm_ddp_move(ram.data(),0,cmd,0));
@@ -343,7 +343,7 @@ void graphics(Data& ram) {
         nm_ddp_draw_begin(ram.data(), parity);
         for (unsigned player = 0; player < 4; ++player) {
             const unsigned start = 0x79d000 + 0x600*(player*2+parity);
-            const unsigned verts = (player == 3 ? 0x798400 : 0x7b0000 + 0x4c00*player) + 0x2600*parity;
+            const unsigned verts = (player == 3 ? 0x768400 : 0x7b0000 + 0x5200*player) + 0x2900*parity;
             struct Binding { unsigned matrix, shade, uv; };
             std::array<std::map<uint64_t, Binding>, 21> meshes;
             unsigned count = 0;
@@ -387,7 +387,7 @@ void graphics(Data& ram) {
                         if (op == 0xdb0c0000) continue;
                         check(op >> 24 == 1 && matrix, "Invalid joint script");
                         const unsigned n = (op >> 12) & 0xff;
-                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2600-16*n, "Vertex outside parity");
+                        check(n && n <= 32 && arg >= verts && arg <= verts+0x2900-16*n, "Vertex outside parity");
                         for (unsigned p = arg; p < arg+16*n; p += 16) {
                             const uint64_t xyz = (uint64_t(get(p)) << 32) | get(p+4);
                             meshes[id][xyz] = {matrix, get(p+12), get(p+8)};

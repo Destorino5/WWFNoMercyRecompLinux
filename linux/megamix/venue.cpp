@@ -190,7 +190,7 @@ extern "C" uint32_t nm_venue_vs(uint8_t* r, uint32_t original) {
         read<uint16_t>(r,original+12)!=0x4671) return original;
     constexpr unsigned group=0x807a2000;
     std::memcpy(r+0x7a2000,r+0x149658,48);
-    put(r,group+12,megamix::isStarrcade() ? starBadge : megamix::isBash() ? bashBadge : megamix::isSouledOut() ? souledBadge : megamix::isHavoc() ? havocBadge : badge);
+    put(r,group+12,megamix::isSuperBrawl() ? superBadge : megamix::isStarrcade() ? starBadge : megamix::isBash() ? bashBadge : megamix::isSouledOut() ? souledBadge : megamix::isHavoc() ? havocBadge : badge);
     put(r,group+18,56);
     put(r,group+20,56);
     return group;

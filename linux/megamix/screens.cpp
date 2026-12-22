@@ -404,7 +404,7 @@ struct Manager final : Rml::EventListener {
             size_t i=order[j];
             auto& e=catalogue::entries[i];
             html<<"<div class='row'><div class='name'>"<<esc(e.name)<<"<div class='small'>"
-                <<(e.wcw?"(WCW 1998)":"(WWF 2000)")<<(e.id?"":"  /  Media only")<<"</div></div>";
+                <<(e.wcw?"(WCW 1998)":"(WWF 2000)")<<(e.id?"":"  /  Group default")<<"</div></div>";
             auto& pair=edits.at(e.key());
             for (unsigned k=0;k<2;++k) {
                 auto& p=pair[k];
@@ -412,6 +412,11 @@ struct Manager final : Rml::EventListener {
                 const bool missing=!p.empty() && !playable(p);
                 const bool edited=p!=original.at(e.key())[k];
                 string fallback = !k ? "Choose video" : (pair[0].empty()?"Choose music":"Use video audio");
+                if (const auto* g=catalogue::group(e)) {
+                    const auto& inherited=edits.at(g->key());
+                    if (!inherited[k].empty() || (k==1 && !inherited[0].empty()))
+                        fallback=string("Using ")+g->name+(k==1?" theme":" video");
+                }
                 const string names=shared(e.key(),k);
                 const string detail=names.empty()?p.string():"Shared with "+names+" · "+p.string();
                 string label=p.empty()?fallback:(missing?"Missing · ":names.empty()?"":"Shared · ")+p.filename().string();

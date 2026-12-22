@@ -80,7 +80,12 @@ struct Entrance {
     float stride, lastDepth, groundOffset;
     bool timed, fired;
     bool ddp, nitro, active, extended, titleDone, manager;
-    bool havoc, souled;
+    bool havoc, souled, rafters, holding;
+    std::array<unsigned,7> grip;
+    bool chair() const { return ddp && megamix::roster::resolve(id)==megamix::Wrestler::LaParka; }
+    // 80130690 uses 306D + 7 * grip class. Chair is class zero.
+    unsigned gait() const { return chair()?0x306d: ::walk; }
+    unsigned period() const { return chair()?25:39; }
     bool prop() const { return havoc || souled; }
     bool ice() const { return ddp && megamix::roster::resolve(id)==megamix::Wrestler::Glacier; }
     unsigned slot() const { return megamix::roster::edition(id); }
@@ -198,7 +203,7 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
     e.walk = walking >= walk && walking <= run ? walking : walk;
     if (e.revengeIntro()) {
         std::fprintf(stderr,"[megamix] Walkout %x, approach %u, curtain %u, total %u, exit %u\n",e.id,e.approach(),e.curtain(),e.stageDuration,e.tick);
-        e.walk = walk;
+        e.walk = e.gait();
         e.stride = e.sprint() ? runStride : 3.f;
     }
     // 4468 has about 56 units of heel travel over each planted half-cycle.
@@ -218,6 +223,7 @@ void ringView(uint8_t* r, const recomp_context* ctx, Entrance& e, unsigned o) {
     func_80011A54(r, &args);
     e.duration = e.ice() ? iceEnd : std::clamp<unsigned>(args.r2, 30, 300);
     e.aisleTicks += e.entryTicks() + e.matWalk();
+    if (e.rafters) e.aisleTicks=168;
     if (e.game()) {
         e.aisleTicks=unsigned((rampStart-430)/4)+cornerTicks;
         e.duration=apronShow;
@@ -295,8 +301,8 @@ void diamondEntrance(uint8_t* r, unsigned o, unsigned tick, const Entrance& e) {
     const float slope=e.prop()?(lane(z+2,width)-lane(z-2,width))*.25f:0.f;
     write32(r,o+0x260,int(2048+652.f*std::atan(slope)) & 4095);
     if (tick < approachTicks) {
-        write16(r, o+pose, walk);
-        write16(r, o+poseFrame, tick % 39);
+        write16(r, o+pose, e.gait());
+        write16(r, o+poseFrame, tick % e.period());
     } else if (poseTick<hold) {
         write16(r, o+pose, hunterIdle);
         write16(r, o+poseFrame, poseTick%39);
@@ -672,8 +678,15 @@ extern "C" void nm_walk_stop(uint8_t* r, const recomp_context* ctx) {
         cornerContact(r,ctx,0);
     if (entrance.active) nm_megamix_entrance(r, 0, 0, 0, 0, 0, nullptr);
     megamix::layers::corridorFrame=-1;
+    megamix::layers::cableFrame=-1;
     megamix::layers::corridor=false;
+    if (entrance.holding && word(r,0x84630)==0x80091cc0+10*0xdc) {
+        write32(r,0x84630,0x80092b5c);
+        for (unsigned i=0;i<entrance.grip.size();i++)
+            write32(r,0xa9c74+i*4,entrance.grip[i]);
+    }
     entrance = {};
+    megamix::media::themeLevel.store(128,std::memory_order_relaxed);
 }
 
 extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
@@ -697,6 +710,8 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.souled = megamix::isSouledOut() || megamix::isStarrcade();
         e.stride = 4;
         if (e.ddp) {
+            e.rafters=megamix::roster::resolve(e.id)==megamix::Wrestler::Sting &&
+                      (word(r,0xa8958+4*player)&1) && !word(r,multiActor);
             const auto animation = motion(e.stageClip());
             if (!animation.empty()) e.stageDuration = be16(animation, 2)+e.curtain()+e.saluteHold();
         }
@@ -753,7 +768,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
                 // The stock solo script can jump ahead to 256 as soon as
                 // walking starts. Latch the end of its lower third once.
                 if (clock >= 335) e.titleDone = true;
-                if (e.tick >= e.approach() + e.stageDuration) ringView(r, ctx, e, o);
+                if (e.tick >= (e.rafters ? 106 : e.approach() + e.stageDuration)) ringView(r, ctx, e, o);
                 else if (e.titleDone) write32(r, phaseTicks, 256);
             } else if (mode == 8 && clock >= 286 && (!e.game() || !apronKeys.empty()))
                 ringView(r, ctx, e, o);
@@ -788,6 +803,15 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         e.phase = phase;
         e.tick = 0;
     }
+    // In the stock Dudley entrance the crowd follows the last explosion
+    // by several seconds. Here it overlaps the fire. Ride the backing
+    // track down for the attack and recover as Booker lowers his arms.
+    if (e.booker()) {
+        const float f=float(e.tick)-e.approach();
+        const float depth=phase==5 && !word(r,transition) && !word(r,multiActor)
+            ? ease((f-21)/8)*(1-ease((f-78)/34)) : 0;
+        megamix::media::themeLevel.store(128-unsigned(92*depth),std::memory_order_relaxed);
+    }
     if (e.revengeIntro() && !word(r,transition) && !word(r,multiActor)) {
         // A private motion has no host sound record. Dispatch once in the
         // 30 Hz update so the extra pose draws never replay a crowd cue.
@@ -799,7 +823,8 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
         // 23. Queue the longer arena roar on the raised-arm hold instead.
         const unsigned mark=e.booker()?30:e.gold()?25:e.sprint()?77:
             std::min(48u,(e.stageDuration-e.curtain())*2/5);
-        if (phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=e.booker()?0x48:pop;
+        if (e.rafters && phase==6 && e.tick==23) reaction=0x47;
+        if (!e.rafters && phase==5 && e.tick==e.approach()+e.curtain()+mark) reaction=e.booker()?0x48:pop;
         if (phase==7 && e.finale==e.ringClip()) {
             if (e.ice()) {
                 if (e.tick==72 || e.tick==iceSalute+31) reaction=0x47;
@@ -813,7 +838,7 @@ extern "C" void nm_walk_begin(uint8_t* r, const recomp_context* ctx) {
             func_80017568(r,&args);
         }
     }
-    const bool slideCut = phase==6 && !e.game() && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks;
+    const bool slideCut = phase==6 && !e.rafters && !e.game() && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks;
     const bool poseCut = phase==7 && e.tick==40 && e.nitro && e.finale==ddpRing;
     const bool iceCut=e.ice() && ((phase==6 && e.tick+e.entryTicks()+e.matWalk()==e.aisleTicks) ||
         (phase==7 && (e.tick==iceCorner || e.tick==iceCentre)));
@@ -855,9 +880,20 @@ extern "C" int nm_walk_water_frame(const uint8_t* r) {
     return -1;
 }
 
+// The solo script resets the title after solving the actor pose. Set
+// its native counter at the title pass so the empty stage can introduce
+// Sting exactly once. Keep the fades, shorten the hold before the cut.
+extern "C" void nm_walk_title(uint8_t* r) {
+    const auto& e=entrance;
+    if (!e.active || !e.rafters || !e.tick || e.phase<5 || word(r,multiActor)) return;
+    const auto tick=e.tick-1;
+    write32(r,nameplate,e.phase==5 && tick<106 ? ((e.player<<8)|(tick<77 ? tick+1 : tick+39)) : 0);
+}
+
 extern "C" void nm_walk_draw(uint8_t* r) {
     auto& e = entrance;
     megamix::layers::corridorFrame=-1;
+    megamix::layers::cableFrame=-1;
     const bool behind=e.active && e.phase==5 && e.tick && e.tick<=e.backstage() && !word(r,multiActor);
     megamix::layers::corridor.store(behind,std::memory_order_relaxed);
     const bool mist=!behind && megamix::isHavoc() && !megamix::pyro::stockOnly() &&
@@ -903,6 +939,43 @@ extern "C" void nm_walk_draw(uint8_t* r) {
     if (e.phase != 5 && !e.extended) return;
     const unsigned o = actor(r);
     if (!o) return;
+    // The entrance loader always attaches the held item to node 17.
+    // Use the other wrist only while the chair belongs to this solo actor.
+    // The match allocator still sees an untouched native attachment.
+    if (e.chair() && !word(r,multiActor) && r[0xa9c73^3]==11 &&
+        word(r,0x84630)==0x80092b5c) {
+        if (!e.holding) {
+            for (unsigned i=0;i<e.grip.size();i++) e.grip[i]=word(r,0xa9c74+i*4);
+            e.holding=true;
+        }
+        write32(r,0x84630,0x80091cc0+10*0xdc);
+        // Rotate the chair about the handle instead of its centre.
+        // The wrist-local grip is (10,-5,0), 40 units from the centre.
+        constexpr float roll=-640*6.28318530718f/4096;
+        vec(r,0xa9c74,10,-5-40*std::sin(roll),40*std::cos(roll));
+        write32(r,0xa9c80,uint32_t(-640));
+    }
+    if (e.rafters && !word(r,multiActor)) {
+        if (e.phase==5) {
+            // Hold the real stage and its media, with the wrestler off set.
+            place(r,o,1800,0,350,0,hunterIdle,tick%39);
+            const float push=ease(tick/106.f);
+            shot(r,88*(1-push),178-32*push,-815+211*push,178-61*push,12);
+            return;
+        }
+        if (e.phase==6) {
+            // Brake into a soft two-foot landing and take up the slack
+            // before the celebration. No ramp or slide transition.
+            const float t=ease(tick/145.f);
+            const float y=90+923*(1-t);
+            const float x=22*std::sin(.044f*tick)*(1-t);
+            place(r,o,x,y,0,256*(1-t),0x3073,tick%24);
+            write32(r,0x1056e0,-6);
+            megamix::layers::cableFrame=int(tick);
+            shot(r,-312+462*t,321+336*(1-t),-690+153*t,y+100,0,x);
+            return;
+        }
+    }
     if (e.phase == 5 && !word(r, multiActor) && e.revengeIntro()) {
         if (e.backstage()) {
             // Cutaway time must never advance the lower third. Feed the
@@ -974,7 +1047,7 @@ extern "C" void nm_walk_draw(uint8_t* r) {
         write16(r, o+pose, e.sprint() ? run : e.walk);
         if (e.revengeIntro()) {
             write32(r,o+0x260,2048);
-            write16(r, o+poseFrame, tick % (e.sprint()?runCycle:39));
+            write16(r, o+poseFrame, tick % (e.sprint()?runCycle:e.period()));
         }
         else if (e.giant() && e.walk==walk)
             write16(r,o+poseFrame,(tick+39+24-aisle%39)%39);

@@ -48,6 +48,8 @@ inline constexpr Move moves[]{
     {171,{0x1c21,46,20,0},   {0x1c22,50,22,0,38,39},0,1,24},
     {173,{0x1c29,54,20,0},   {0x1c2a,54,22,0,30,51},0,1,23},
     {173,{0x1c2b,84,20,0},   {0x1c2c,84,22,0,43,81},0,1,25},
+    {171,{0x1c23,62,20,0},   {0x1c24,62,22,0,50,60},0,1,41},
+    {173,{0x1c27,75,2,0x60}, {0x1c28,61,23,0,41,54},38,1,41},
 };
 constexpr unsigned count=std::size(moves)*2;
 constexpr unsigned index(unsigned id) { return uint16_t(id)-action; }
@@ -86,6 +88,7 @@ inline constexpr Route routes[]{
     {104,0xe06,0x412c,18},
     {104,0xdd4,0x4131,19}, {104,0xdd4,0x4131,20}, {104,0xe06,0x412c,21},
     {105,0xe60,0x417c,22}, {105,0xe74,0x418b,23},
+    {104,0xe06,0x412c,24}, {105,0xe60,0x417c,25},
 };
 static_assert([] {
     for (auto a:routes) {
@@ -121,7 +124,8 @@ struct Pair {
             if (ref==0x1c21 || ref==0x1c22) ref=(i&1)?0x14a2:0x14a0;
             if (ref==0x1c29 || ref==0x1c2a) ref=0x15ee + (i&1);
             if (ref==0x1c2b || ref==0x1c2c) ref=0x1602+(i&1);
-            if (ref==0x1c25 || ref==0x1c26) ref=0x159c+(i&1);
+            if (ref==0x1c23 || ref==0x1c24) ref=0x14a6+(i&1);
+            if (ref>=0x1c25 && ref<=0x1c28) ref=0x159c+(i&1);
             if (ref==0x1965 || ref==0x1967) ref=(i&1)?0x14ac:0x14aa;
             if (ref==0x1966 || ref==0x1968) ref=(i&1)?0x193a:0x1936;
             auto row=Bytes(records).subspan((ref-0xe39)*36,36);

@@ -26,6 +26,7 @@ inline HallPose hallway(unsigned frame) {
     return {-64.f+64.f*std::cos(angle),hallOrigin-64.f+64.f*std::sin(angle),angle};
 }
 inline int corridorFrame=-1;
+inline int cableFrame=-1;
 inline std::atomic_bool corridor{false};
 inline std::atomic<unsigned> cutSerial{0};
 inline std::atomic_bool entrance{false};

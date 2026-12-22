@@ -17,7 +17,10 @@ struct Entry {
     std::string key() const { return (wcw ? "wcw-1998/" : "wwf-2000/") + std::string(slug); }
     std::string label() const { return std::string(name) + (wcw ? " (WCW 1998)" : " (WWF 2000)"); }
 };
+// Media-only rows have no roster ID or attire and cannot enter a match.
 inline constexpr Entry entries[]{
+    {0,0,"nWo White","nwo-white","nwo hollywood|nwo black and white",true,Affiliation::Nwo},
+    {0,0,"nWo Red","nwo-red","nwo wolfpac|wolfpac|wolfpack",true,Affiliation::Wolfpac},
     {0x0001, 0x0f, "The Rock", "rock", "rock|dwayne johnson"},
     {0x0002, 0x0f, "Steve Austin", "steve-austin", "austin|stone cold|stone cold steve austin|scsa"},
     {0x0003, 0x0f, "Undertaker", "undertaker", "the undertaker|taker"},
@@ -124,8 +127,45 @@ inline constexpr Entry entries[]{
     {unsigned(Wrestler::Juvi), 15, "Juventud Guerrera", "juventud-guerrera", "juvi|juventud", true},
     {unsigned(Wrestler::Ultimo), 15, "Ultimo Dragon", "ultimo-dragon", "ultimo|ultimate dragon", true},
     {unsigned(Wrestler::Chavo), 15, "Chavo Guerrero Jr.", "chavo-guerrero", "chavo guerrero|chavo", true},
-    {unsigned(Wrestler::Wright), 15, "Alex Wright", "alex-wright", "das wunderkind|alex wright", true}
+    {unsigned(Wrestler::Wright), 15, "Alex Wright", "alex-wright", "das wunderkind|alex wright", true},
+    {unsigned(Wrestler::Hogan), 15, "Hollywood Hogan", "hollywood-hogan", "hogan|hulk hogan", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Giant), 15, "The Giant", "the-giant", "giant", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Adams), 15, "Brian Adams", "brian-adams", "brian adams", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Hall), 15, "Scott Hall", "scott-hall", "hall|razor ramon", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Norton), 15, "Scott Norton", "scott-norton", "norton", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Bagwell), 15, "Buff Bagwell", "buff-bagwell", "buff|bagwell", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Bischoff), 15, "Eric Bischoff", "eric-bischoff", "bischoff", true, Affiliation::Nwo},
+    {unsigned(Wrestler::ScottSteiner), 15, "Scott Steiner", "scott-steiner", "big poppa pump", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Hennig), 15, "Curt Hennig", "curt-hennig", "hennig|mr perfect", true, Affiliation::Nwo},
+    {unsigned(Wrestler::Nash), 15, "Kevin Nash", "kevin-nash", "nash|diesel", true, Affiliation::Wolfpac},
+    {unsigned(Wrestler::Sting), 15, "Sting", "sting", "sting|crow sting", true, Affiliation::Wolfpac},
+    {unsigned(Wrestler::Luger), 15, "Lex Luger", "lex-luger", "luger", true, Affiliation::Wolfpac},
+    {unsigned(Wrestler::Savage), 15, "Macho Man", "macho-man", "randy savage|macho man randy savage", true, Affiliation::Wolfpac},
+    {unsigned(Wrestler::Konnan), 15, "Konnan", "konnan", "k dawg", true, Affiliation::Wolfpac},
+    {unsigned(Wrestler::Raven), 15, "Raven", "raven", "", true},
+    {unsigned(Wrestler::Lodi), 15, "Lodi", "lodi", "", true},
+    {unsigned(Wrestler::Riggs), 15, "Riggs", "riggs", "scotty riggs", true},
+    {unsigned(Wrestler::SickBoy), 15, "Sick Boy", "sick-boy", "", true},
+    {unsigned(Wrestler::Reese), 15, "Reese", "reese", "", true},
+    {unsigned(Wrestler::Kidman), 15, "Kidman", "kidman", "billy kidman", true},
+    {unsigned(Wrestler::AkiMan), 15, "AKI Man", "aki-man", "akiman", true},
+    {unsigned(Wrestler::Shogun), 15, "Shogun", "shogun", "", true},
+    {unsigned(Wrestler::Executioner), 15, "Executioner", "executioner", "", true},
+    {unsigned(Wrestler::DrFrank), 15, "Dr. Frank", "dr-frank", "", true},
+    {unsigned(Wrestler::Jekel), 15, "Jekel", "jekel", "jekyll", true},
+    {unsigned(Wrestler::Maya), 15, "Maya Inca Boy", "maya-inca-boy", "mib", true},
+    {unsigned(Wrestler::HawkHana), 15, "Hawk Hana", "hawk-hana", "", true},
+    {unsigned(Wrestler::KimChee), 15, "Kim Chee", "kim-chee", "", true},
+    {unsigned(Wrestler::DakeKen), 15, "Dake Ken", "dake-ken", "", true},
+    {unsigned(Wrestler::Brickowski), 15, "Brickowski", "brickowski", "", true},
+    {unsigned(Wrestler::MingChee), 15, "Ming Chee", "ming-chee", "", true},
+    {unsigned(Wrestler::HanZoMon), 15, "Han Zo Mon", "han-zo-mon", "hanzomon", true}
 };
+inline const Entry* group(const Entry& w) {
+    if (!w.id || w.affiliation==Affiliation::Wcw) return nullptr;
+    for (auto& g:entries) if (!g.id && g.affiliation==w.affiliation) return &g;
+    return nullptr;
+}
 inline const Entry* lookup(unsigned id, unsigned attire) {
     for (auto& w : entries) if (w.id == id && (w.attire & (1u << (attire & 3)))) return &w;
     return nullptr;

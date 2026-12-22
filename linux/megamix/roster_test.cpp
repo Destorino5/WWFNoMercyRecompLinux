@@ -6,6 +6,9 @@ extern "C" void nm_roster_loaded(unsigned);
 #include <cassert>
 #include <cstring>
 #include <iostream>
+#include <fstream>
+#include <iterator>
+#include <filesystem>
 #include <vector>
 
 extern "C" {
@@ -21,7 +24,7 @@ uint32_t nm_roster_position(uint32_t);
 uint32_t nm_roster_random(uint8_t*, uint32_t);
 uint32_t nm_roster_portrait(uint32_t,uint32_t,uint32_t);
 int nm_opening_weapon(const uint8_t*,unsigned);
-int nm_entrance_prop(unsigned,int);
+int nm_entrance_prop(const uint8_t*,unsigned,int);
 int nm_roster_file(uint8_t*,uint32_t,uint32_t,uint32_t);
 }
 
@@ -38,7 +41,7 @@ template<class T> void write(unsigned address, T v) {
     std::memcpy(memory.data()+(address^(4-sizeof(T))),&v,sizeof(T));
 }
 }
-int main() {
+int main(int argc,char** argv) {
     uint8_t* r=memory.data();
     write<uint32_t>(0xa957c,1);
     write<uint16_t>(0xa9582,2);
@@ -102,7 +105,7 @@ int main() {
     assert(nm_roster_random(r,65)==firstIndex && nm_roster_random(r,65+count)==0);
     unsigned end=0;
     for (unsigned i=0;i<count;i++) {
-        unsigned page=12+(count==reserved ? i/9 : unsigned(i>=9)+unsigned(i>=17)+unsigned(i>=23)), cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
+        unsigned page=12+(count==reserved ? i/9 : unsigned(i>=9)+unsigned(i>=17)+unsigned(i>=23)+unsigned(i>=31)+unsigned(i>=40)+unsigned(i>=45)+unsigned(i>=51)+unsigned(i>=57)), cell=i-pageStart(page-12), id=menuId(i), index=firstIndex+i;
         auto entry=nm_roster_cell(r,page,cell);
         assert(read<uint16_t>(entry)==id && read<uint16_t>(entry+2)==index);
         assert(nm_roster_index(id)==index && nm_roster_id(index)==id);
@@ -124,7 +127,7 @@ int main() {
         for (unsigned c=0;c<=shortName.size();++c)
             assert(read<uint8_t>(record+21+c)==shortName[c]);
     }
-    assert(!nm_roster_id(firstIndex+reserved) && !nm_roster_record(r,firstIndex+reserved,0));
+    assert(!nm_roster_id(firstIndex+count) && !nm_roster_record(r,firstIndex+count,0));
     if constexpr(count!=reserved) {
         for (unsigned i=1;i<reserved;++i) {
             assert(nm_roster_index(firstId+i)==firstIndex);
@@ -211,7 +214,7 @@ int main() {
 #ifndef NM_MEGAMIX_CAPACITY_TEST
     const auto saved=memory;
     const unsigned parka=participant(Wrestler::LaParka);
-    assert(nm_entrance_prop(parka,-1)==12 && nm_entrance_prop(firstId,-1)==-1);
+    assert(nm_entrance_prop(r,parka,-1)==12 && nm_entrance_prop(r,firstId,-1)==-1);
     write<uint16_t>(0x457a4,0x2a);
     for (unsigned seat=0;seat<4;++seat) {
         unsigned actor=0x159990+seat*0x358;
@@ -222,6 +225,18 @@ int main() {
         assert(nm_opening_weapon(r,seat)==-1);
         write<uint32_t>(0xa9950,0xa32);
         assert(nm_opening_weapon(r,seat)==11);
+        const auto sting=participant(Wrestler::Sting);
+        write<uint16_t>(actor+0xa0,sting);
+        write<uint32_t>(0x133b94,seat);
+        for (unsigned type=0;type<4;type++) {
+            write<uint32_t>(0xa8958+4*seat,type);
+            assert(nm_entrance_prop(r,sting,0)==int(type&1));
+            assert(nm_opening_weapon(r,seat)==(type&1?0:-1));
+            write<uint32_t>(0xa9950,0x2a32);
+            assert(nm_opening_weapon(r,seat)==-1);
+            write<uint32_t>(0xa9950,0xa32);
+        }
+        write<uint16_t>(actor+0xa0,parka);
         write<uint8_t>(actor+0xef,3);
         assert(nm_opening_weapon(r,seat)==-1);
         write<uint8_t>(actor+0xef,0);
@@ -274,6 +289,29 @@ int main() {
             assert(resolve(firstId+n)==Wrestler::Ddp);
             assert(nm_roster_record(r,nm_roster_index(firstId+n),0)==bio);
             assert(nm_roster_record(r,nm_roster_index(firstId+n),1)==moves);
+        }
+    }
+    if (argc>1 && count!=reserved) {
+        std::ifstream donor(argv[1],std::ios::binary);
+        std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(donor),{}};
+        assert(bytes.size()==0x1000000);
+        loadPortrait(bytes);
+        for (unsigned i=0;i<count;i++) {
+            const auto id=menuId(i);
+            for (unsigned type=0;type<4;type++) {
+                const auto key=nm_roster_portrait(id,type,0);
+                assert(key>=portraitFile && key<portraitFile+std::size(imports)+4);
+                assert(nm_roster_file(r,0x80001000,key,0x80002000));
+                assert(read<uint32_t>(0x2000)==0x54455800);
+                if (resolve(id)>=Wrestler::AkiMan)
+                    assert(key==portraitFile+i);
+            }
+        }
+        if (std::filesystem::exists("assets/megamix/juventud-unmasked.png")) {
+            auto pic=[](Wrestler w,unsigned n){return nm_roster_portrait(participant(w),n-1,0);};
+            const auto j=Wrestler::Juvi,s=Wrestler::Sting;
+            assert(pic(j,1)==pic(j,3) && pic(j,2)==pic(j,4) && pic(j,1)!=pic(j,2));
+            assert(pic(s,1)!=pic(s,2) && pic(s,2)==pic(s,4) && pic(s,1)!=pic(s,3) && pic(s,2)!=pic(s,3));
         }
     }
     std::puts("Roster pages, names, actors, command owners and portrait passed.");

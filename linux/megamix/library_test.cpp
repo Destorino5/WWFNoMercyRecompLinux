@@ -34,6 +34,26 @@ int main(int argc, char** argv) {
         std::ofstream(path)<<"local";
         return path;
     };
+    {
+        auto& white=*catalogue::lookup(unsigned(Wrestler::Hogan),0);
+        auto& red=*catalogue::lookup(unsigned(Wrestler::Sting),3);
+        auto& raven=*catalogue::lookup(unsigned(Wrestler::Raven),1);
+        auto a=add("nWo White.mp3"),b=add("nWo Red.mp4"),c=add("Sting.mp4");
+        auto scanResult=scan(scanRoot,{});
+        assert(scanResult.suggestions.at("wcw-1998/nwo-white")[Music]==a);
+        assert(scanResult.suggestions.at("wcw-1998/nwo-red")[Video]==b);
+        auto paths=scanResult.suggestions;
+        assert(playbackFiles(paths,white)[Music]==a);
+        assert(playbackFiles(paths,red)==Pair({c,b}));
+        assert(playbackFiles(paths,raven)==Pair{});
+        paths[red.key()][Music]=a;
+        assert(playbackFiles(paths,red)==Pair({c,a}));
+        paths[red.key()][Music].clear();
+        assert(playbackFiles(paths,red)==Pair({c,b}));
+        fs::remove(b);
+        assert(playbackFiles(paths,red)==Pair({c,c}));
+        fs::remove(a); fs::remove(c);
+    }
     for (auto slug:{"yuji-nagata","larry-zbyszko","barbarian","wrath","la-parka","stevie-ray",
                     "eddy-guerrero","psychosis","rey-mysterio","dean-malenko-98","juventud-guerrera","ultimo-dragon","chavo-guerrero","alex-wright"}) {
         const auto path=add((std::string("WCW 1998/")+slug+".mp4").c_str());

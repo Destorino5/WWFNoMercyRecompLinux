@@ -13,6 +13,7 @@ int nm_walk_snow_frame(void);
 int nm_walk_water_frame(const uint8_t* rdram);
 int nm_walk_diamond_frame(const uint8_t* rdram);
 void nm_walk_gaze(uint8_t* rdram, unsigned slot);
+void nm_walk_title(uint8_t* rdram);
 void nm_walk_draw(uint8_t* rdram);
 void nm_walk_stage_root(uint8_t* rdram, unsigned pos, unsigned root, unsigned angle);
 void nm_walk_rope_built(uint8_t* rdram,unsigned side);

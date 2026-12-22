@@ -19,6 +19,7 @@ using namespace std::chrono_literals;
 namespace media = megamix::media;
 namespace panel = megamix::panel;
 constexpr auto wall = media::Surface::Titantron;
+extern "C" int nm_media_voice_volume(const uint8_t*, uint32_t,int);
 extern "C" int nm_media_music_voice(const uint8_t*, uint32_t);
 
 static std::array<int16_t, 960> input;
@@ -97,6 +98,12 @@ int main(int argc, char** argv) {
     uint32_t handle = 0x50000000, voice = 0x80070000;
     std::memcpy(memory.data() + 0x70044, &handle, 4);
     assert(!nm_media_music_voice(memory.data(), voice));
+    megamix::media::themeLevel=36;
+    assert(nm_media_voice_volume(memory.data(),voice,128)==128);
+    std::memcpy(memory.data()+0x7639c,&handle,4);
+    assert(nm_media_voice_volume(memory.data(),voice,128)==144);
+    std::memset(memory.data()+0x7639c,0,4);
+    megamix::media::themeLevel=128;
     std::memcpy(memory.data() + 0x43620, &handle, 4);
     assert(nm_media_music_voice(memory.data(), voice));
     assert(!nm_media_music_voice(memory.data(), 0x807fffff));

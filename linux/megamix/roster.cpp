@@ -22,8 +22,8 @@ static_assert(rowSize*pageCount <= pageList-bank && stride >= commands+commandBy
 static_assert(stockPages+pageCount<=32 && pageList+2*(stockPages+pageCount)<=profiles);
 static_assert(profiles+stride*count <= bank+0x10000);
 bool enabled = false, ready = false, guests = false;
-constexpr unsigned guestIndex=firstIndex+reserved;
-static_assert(profiles+stride*(reserved+8) <= bank+0x10000);
+constexpr unsigned guestIndex=firstIndex+std::max(reserved,count);
+static_assert(profiles+stride*(guestIndex-firstIndex+8) <= bank+0x10000);
 std::array<unsigned,4> previews{};
 std::array<Actor,4> versus{};
 
@@ -74,7 +74,9 @@ bool prepare(uint8_t* ram) {
             }
         }
         put<uint16_t>(ram,row+36,n);
-        name(ram,row+38,18,"WCW 1998 "+std::to_string(p+1));
+        constexpr const char* extra[]={"nWo Hollywood","nWo Wolfpac","Raven's Flock","EWF","DAR"};
+        static_assert(count==reserved || pageCount==4+std::size(extra));
+        name(ram,row+38,18,p<4 || count==reserved ? "WCW 1998 "+std::to_string(p+1) : extra[p-4]);
     }
     return ready=true;
 }
@@ -157,9 +159,17 @@ unsigned commandOwner(const uint8_t* ram, unsigned player) {
 }
 // The native entrance record uses a one-based prop. Match weapons are
 // zero-based, shared with the free-object allocator and the pickup logic.
-constexpr int metalChair=11;
-extern "C" int nm_entrance_prop(unsigned id,int fallback) {
-    return enabled && resolve(id)==Wrestler::LaParka ? metalChair+1 : fallback;
+constexpr int metalChair=11, baseballBat=0;
+static int weapon(unsigned id,unsigned type) {
+    if (resolve(id)==Wrestler::LaParka) return metalChair;
+    if (resolve(id)==Wrestler::Sting && type<4 && (type&1)) return baseballBat;
+    return -1;
+}
+extern "C" int nm_entrance_prop(const uint8_t* ram,unsigned id,int fallback) {
+    if (!enabled) return fallback;
+    const unsigned seat=read<uint32_t>(ram,0x133b94);
+    const int item=weapon(id,seat<4?read<uint32_t>(ram,0xa8958+4*seat):0);
+    return item<0 ? fallback : item+1;
 }
 extern "C" int nm_opening_weapon(const uint8_t* r,unsigned player) {
     // 80136450 folds Exhibition's DQ setting into 800A9950. Read the
@@ -168,9 +178,9 @@ extern "C" int nm_opening_weapon(const uint8_t* r,unsigned player) {
         (read<uint32_t>(r,0xa9950)&0x2000)) return -1;
     const unsigned actor=0x159990+player*0x358;
     const auto id=read<uint16_t>(r,actor+0xa0);
-    if (resolve(id)!=Wrestler::LaParka || read<uint16_t>(r,actor+0x9e)!=player ||
+    if (read<uint16_t>(r,actor+0x9e)!=player ||
         (read<uint8_t>(r,actor+0xef)&1)) return -1;
-    return metalChair;
+    return weapon(id,read<uint32_t>(r,0xa8958+player*4));
 }
 bool preview(unsigned actor) { return actor<previews.size() && imported(previews[actor]); }
 }

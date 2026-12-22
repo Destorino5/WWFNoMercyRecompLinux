@@ -253,6 +253,27 @@ Map effective(const fs::path& directory, const Settings& settings) {
     return result;
 }
 
+Pair playbackFiles(const Map& paths,const catalogue::Entry& entry) {
+    auto read=[&](const catalogue::Entry& e) {
+        auto it=paths.find(e.key());
+        if (it==paths.end()) return Pair{};
+        auto files=it->second;
+        for (unsigned i=0;i<files.size();++i)
+            if (!files[i].is_absolute() || type(files[i])!=i || !playable(files[i]))
+                files[i].clear();
+        return files;
+    };
+    auto files=read(entry);
+    if (auto* group=catalogue::group(entry)) {
+        const auto shared=read(*group);
+        if (files[Video].empty()) files[Video]=shared[Video];
+        if (files[Music].empty())
+            files[Music]=shared[Music].empty()?shared[Video]:shared[Music];
+    }
+    if (files[Music].empty()) files[Music]=files[Video];
+    return files;
+}
+
 Scan scan(const fs::path& folder, const Map& current, std::stop_token cancel) {
     if (cancel.stop_requested()) return {};
     Scan result;

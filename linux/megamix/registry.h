@@ -9,9 +9,14 @@ enum class Wrestler : uint32_t {
     Piper, Goldberg, Hart, Benoit, Steiner, Finlay, Booker, Jericho98,
     Disco, Meng, Bulldog98, Neidhart, Glacier, Kanyon, Saturn98, Hammer,
     Nagata, Zbyszko, Barbarian, Wrath, LaParka, StevieRay,
-    Eddy, Psychosis, Rey, Malenko, Juvi, Ultimo, Chavo, Wright
+    Eddy, Psychosis, Rey, Malenko, Juvi, Ultimo, Chavo, Wright,
+    Hogan, Giant, Adams, Hall, Norton, Bagwell, Bischoff, ScottSteiner, Hennig,
+    Nash, Sting, Luger, Savage, Konnan,
+    Raven, Lodi, Riggs, SickBoy, Reese, Kidman,
+    AkiMan, Shogun, Executioner, DrFrank, Jekel, Maya,
+    HawkHana, KimChee, DakeKen, Brickowski, MingChee, HanZoMon
 };
-enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001, Havoc = 0x564e0015, SouledOut = 0x564e0016, Bash = 0x564e0017, Starrcade = 0x564e0018 };
+enum class Venue : uint32_t { Raw = 0, Nitro = 0x564e0001, Havoc = 0x564e0015, SouledOut = 0x564e0016, Bash = 0x564e0017, Starrcade = 0x564e0018, SuperBrawl = 0x564e0019 };
 // US Rev 1 event numbers. Nitro shares a host event with RAW.
 constexpr bool flatAisle(unsigned event, bool nitro) {
     return nitro || (event < 10 && event != 0 && event != 2); // RAW 462B, SmackDown 462D
@@ -19,6 +24,7 @@ constexpr bool flatAisle(unsigned event, bool nitro) {
 struct Card {
     Wrestler first, second;
     Venue venue;
+    unsigned firstType=0, secondType=0;
     constexpr bool needsDonor() const {
         return first >= Wrestler::Ddp || second >= Wrestler::Ddp || venue != Venue::Raw;
     }
@@ -36,6 +42,7 @@ bool isHavoc();
 bool isSouledOut();
 bool isBash();
 bool isStarrcade();
+bool isSuperBrawl();
 bool choose(Card card, const std::filesystem::path& profile, const std::filesystem::path& donor = {});
 bool importDonor(const std::filesystem::path& profile, const std::filesystem::path& path);
 void openExhibition();

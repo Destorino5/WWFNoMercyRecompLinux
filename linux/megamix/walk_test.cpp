@@ -42,6 +42,7 @@ void update(unsigned state) {
     ctx.r4 = state;
     nm_walk_begin(ram.data(), &ctx);
     nm_walk_draw(ram.data());
+    nm_walk_title(ram.data());
 }
 }
 
@@ -113,7 +114,7 @@ void func_80021B10(uint8_t*,recomp_context* c) {
 void func_8002173C(uint8_t*, recomp_context* c) { assert(!c->r4); }
 void func_8011D2F8(uint8_t* r, recomp_context* c) { assert(c->r4 == r[0xbd5a0 ^ 3]); }
 void func_80011A54(uint8_t*, recomp_context* c) {
-    assert(c->r4 == 0x43e4 || (c->r4>=0x6d36 && c->r4<=0x6d74) || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
+    assert(nm_motion_private(c->r4) || c->r4 == 0x43e4 || (c->r4>=0x6d36 && c->r4<=0x6d74) || c->r4 == 0x442e || c->r4==0x43cf || c->r4==0x2dde);
     c->r2 = c->r4 == 0x43e4 ? 259 : 126;
 }
 void func_80013EB0(uint8_t*, recomp_context* c) { assert(c->r4 < 4); ++cleared; }
@@ -404,7 +405,49 @@ int main() {
     assert(lastDepth == 362 && phase == 7 && readWord(0xa10d4) == 2);
     update(29);
 
-    // Walk all four pages of additions to the ring. Count game ticks, even
+    // Attires 2 and 4 share an empty stage and a cable descent.
+    // Complete the first entrance, then skip during the second descent.
+    for (unsigned type : {1u,3u}) {
+        set(0xa4038,megamix::roster::participant(megamix::Wrestler::Sting));
+        set(0xa8958,type);
+        set(0xa10d4,0);
+        reactions.clear();
+        update(3);
+        update(4);
+        float last=2000;
+        unsigned count=0;
+        for (int i=0;i<490 && !readWord(0xa10d4);i++) {
+            update(5);
+            if (phase==5) assert(position(actor+0x254)==-1800 && (readWord(0x106260)&255));
+            if (phase==6) {
+                assert(megamix::layers::cableFrame==int(tick) && anim()==0x3073 && !readWord(0x106260));
+                float h=position(actor+0x258);
+                assert(h<=last && h>=90);
+                last=h;
+                ++count;
+                if (type==3 && tick==74) break;
+            }
+        }
+        if (type==1) assert(phase==7 && count==168 && last==90);
+        else assert(count==75);
+        update(29);
+        assert(megamix::layers::cableFrame<0);
+    }
+    set(0xa8958,0);
+    set(0xa4038,megamix::roster::participant(megamix::Wrestler::LaParka));
+    set(0xa10d4,0);
+    set(0x84630,0x80092b5c);
+    set(0xa9c70,11);
+    set(0xa9c74,0x1234);
+    update(3);
+    update(4);
+    update(5);
+    assert(readWord(0x84630)==0x80091cc0+10*0xdc);
+    update(29);
+    assert(readWord(0x84630)==0x80092b5c && readWord(0xa9c74)==0x1234);
+    set(0xa9c70,0);
+
+    // Walk all nine pages of additions to the ring. Count game ticks, even
     // with repeated presentation calls or the original pyro setting.
     useHavoc=true;
     for (unsigned slot=1;slot<std::size(megamix::roster::imports);++slot) {
@@ -424,6 +467,7 @@ int main() {
             update(5);
             if (phase==5) {
                 ++stage;
+                if (slot==7 && tick==236) assert(megamix::media::themeLevel==36);
                 if (anim()==0x6d15) {
                     unsigned k=readWord(actor+0x2f4)&0xffff;
                     assert(k<62);
@@ -436,7 +480,8 @@ int main() {
                 }
             }
             if (phase==6 && tick<432) {
-                assert(anim()==0x4468);
+                assert(anim()==(slot==21?0x306d:0x4468));
+                assert(megamix::media::themeLevel==128);
                 assert(position(actor+0x25c)==1646.f-3.f*tick);
                 if (slot==13) {
                     assert(std::abs(position(0x104478))<180);

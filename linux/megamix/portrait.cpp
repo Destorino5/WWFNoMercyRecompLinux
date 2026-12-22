@@ -14,8 +14,11 @@ namespace megamix::roster {
 namespace {
 constexpr unsigned side=64, colors=15, header=16, palette=32;
 std::array<uint8_t,header+palette+side*side/2> texture{};
-std::array<decltype(texture),std::size(imports)+1> portraits{};
-std::array<bool,std::size(imports)+1> loaded{};
+constexpr const char* alternate[]{"mortis","juventud-unmasked","sting-crow","sting-three"};
+constexpr unsigned total=std::size(imports)+std::size(alternate);
+static_assert(total<=128);
+std::array<decltype(texture),total> portraits{};
+std::array<bool,total> loaded{};
 
 struct Color {
     int r{},g{},b{};
@@ -142,7 +145,7 @@ bool headshot(std::span<const uint8_t> rom,unsigned source) {
 void loadPortrait(std::span<const uint8_t> rom) {
     for (unsigned i=0;i<loaded.size();++i) {
         int w=0,h=0;
-        const std::string path="assets/megamix/"+std::string(i==std::size(imports) ? "mortis" : imports[i].slug)+".png";
+        const std::string path="assets/megamix/"+std::string(i<std::size(imports) ? imports[i].slug : alternate[i-std::size(imports)])+".png";
         loaded[i]=false;
         if (stbi_info(path.c_str(),&w,&h,nullptr) && w>0 && h>0 && w<=4096 && h<=4096) {
             auto p=stbi_load(path.c_str(),&w,&h,nullptr,4);
@@ -160,7 +163,13 @@ void loadPortrait(std::span<const uint8_t> rom) {
 extern "C" uint32_t nm_roster_portrait(uint32_t id,uint32_t type,uint32_t original) {
     using namespace megamix::roster;
     if (!imported(id)) return original;
-    if (mortis(id,type) && loaded.back()) return portraitFile+std::size(imports);
+    const auto fighter=resolve(id);
+    unsigned slot=edition(id);
+    if (mortis(id,type)) slot=std::size(imports);
+    if (fighter==megamix::Wrestler::Juvi && !(type&1)) slot=std::size(imports)+1;
+    if (fighter==megamix::Wrestler::Sting && (type&3))
+        slot=std::size(imports)+(type&1 ? 2 : 3);
+    if (loaded[slot]) return portraitFile+slot;
     return loaded[edition(id)] ? portraitFile+edition(id) : original;
 }
 extern "C" int nm_roster_file(uint8_t* ram,uint32_t desc,uint32_t id,uint32_t dest) {

@@ -27,12 +27,12 @@ using Data = std::vector<uint8_t>;
 // Reserved Expansion Pak pages 0x76–0x79 and 0x7b. The arena owns page 0x7a.
 constexpr unsigned base = 0x790000;
 constexpr unsigned vertexBase = 0x7b0000;
-constexpr unsigned vertexLast = base + 0x8400;
-constexpr unsigned vertexStride = 0x2600; // one copy of the active pose
+constexpr unsigned vertexLast = base - 3*0x10000 + 0x8400;
+constexpr unsigned vertexStride = 0x2900; // one copy of the active pose
 static_assert(vertexBase + 6 * vertexStride <= vertexBase + 0x10000);
 constexpr unsigned scripts = base + 0xd000;
 constexpr unsigned scriptStride = 0x600; // per slot, alternating task parity
-static_assert(vertexLast + 2 * vertexStride == scripts);
+static_assert(vertexLast + 2 * vertexStride <= base - 2*0x10000);
 static_assert(scripts + scriptStride * 8 == base + 0x10000);
 
 struct Part {
@@ -348,10 +348,11 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
             throw std::runtime_error("Invalid Revenge weld");
         encode(out, out.parts[part], model, tex, pal);
     }
-    if (out.cursor() - out.page > vertexLast - base || out.vertices.size() * 4 > vertexStride)
+    if (out.cursor() - out.page > 0x8400 || out.vertices.size() * 4 > vertexStride)
         throw std::runtime_error("DDP model exceeded reserved memory");
-    if (out.parts[neck].high + out.parts[neck].low != out.parts[neck].count)
-        throw std::runtime_error("Unexpected DDP neck joint binding");
+    // Sting and Dr. Frank also have collar vertices outside both
+    // boundary strips. These use the chest bind space. The host neck
+    // has no drawable surface and its matrix can be stale after a cut.
     bindSeams(out);
     weldShirt(out, id==4 && choice(1)==7);
 }
@@ -457,7 +458,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         nodes[i] = node;
     }
 
-    // The fourth slot uses the last two buffers in page 0x79. Keep the
+    // The fourth slot uses the space after its own materials in page 0x76. Keep the
     // previous task's vertex colours untouched until its parity is reused.
     const unsigned verts = slot == 3 ? vertexLast + parity * vertexStride :
                            vertexBase + (slot * 2 + parity) * vertexStride;
@@ -496,7 +497,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         };
         vertices(joints[i][0], p.high);
         vertices(joints[i][1], p.low);
-        vertices(i == hair ? headJoint : i, p.count - p.high - p.low);
+        vertices(i==neck ? chest : i==hair ? headJoint : i, p.count - p.high - p.low);
         put(last ? 0xde010000 : 0xde000000, p.material - slot * 0x10000);
     };
     const bool trunk = megamix::layers::entrance.load(std::memory_order_relaxed);
@@ -505,8 +506,9 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
     // A fixed chest attachment could repaint a limb whenever sort order
     // changed. Prefix the first submitted, visible piece of this actor.
     unsigned backdrop=0, firstPart=chest;
-    if (slot==0 && layers::corridorFrame>=0) {
-        backdrop=escort::assemble(ram,parity,matrices,layers::corridorFrame);
+    if (slot==0 && (layers::corridorFrame>=0 || layers::cableFrame>=0)) {
+        backdrop=layers::cableFrame>=0 ? escort::cable(ram,parity,matrices,layers::cableFrame)
+                                       : escort::assemble(ram,parity,matrices,layers::corridorFrame);
         const unsigned count=read<uint16_t>(ram,0x619b4^2);
         for (unsigned j=0; j<count && j<(0x62b50-0x61d40)/4; ++j) {
             const auto node=read<uint32_t>(ram,0x61d40+4*j)-0x80000000u;
@@ -532,7 +534,7 @@ void draw(uint8_t* ram, unsigned slot, unsigned parity, const Outfit& profile) {
         const bool drawPart = i < hair && i != neck && !(trunk && i==2);
         write(ram, node + 52, drawPart ? 0x80000000 + pos : 0);
         if (!drawPart) continue;
-        // The neck is entirely welded to head and chest. Submit the whole
+        // Keep the collar and its end joints together. Submit the whole
         // assembly through the face node even when the stock costume omits
         // a connector or hair draw. No extra pose or interpolation state.
         if (i==firstPart && backdrop) put(0xde000000,backdrop);

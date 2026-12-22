@@ -20,7 +20,7 @@
 
 namespace {
 using Blob = std::vector<uint8_t>;
-using Files = std::array<Blob, 0x400>;
+using Files = std::array<Blob, 0x500>;
 constexpr uint32_t heap = 0x807a0000;
 constexpr uint16_t first = 0x7000;
 constexpr uint16_t vfile(unsigned revengeId) { return first + (revengeId - 0x2e0); }
@@ -434,7 +434,7 @@ Blob menuLabel(std::span<const uint8_t> rom, megamix::Venue event=megamix::Venue
         glyph(sd,74,10); glyph(surv,10,9); glyph(wm,45,9);
         return out;
     }
-    if (event==Venue::Havoc || event==Venue::Bash) {
+    if (event==Venue::Havoc || event==Venue::Bash || event==Venue::SuperBrawl) {
         // Borrow the H from BACKLASH, the L and E from WRESTLEMANIA
         // and the V from SURVIVOR SERIES. Set a full single line, then
         // fit it to the wider stock labels with area-filtered coverage.
@@ -448,7 +448,18 @@ Blob menuLabel(std::span<const uint8_t> rom, megamix::Venue event=megamix::Venue
             }
             pen+=width+1;
         };
-        if (event==Venue::Bash) {
+        if (event==Venue::SuperBrawl) {
+            letter(sd,10,10); letter(surv,10,9);
+            // The P shares the bowl and stem of the stock R.
+            const unsigned stem=pen;
+            letter(raw,17,10);
+            for (unsigned y=16;y<=23;y++) for (unsigned i=4;i<10;i++) line[y][stem+i]=0;
+            letter(wm,60,7); letter(raw,17,10); letter(back,22,10);
+            letter(raw,17,10); letter(sd,33,10); letter(sd,85,15); letter(wm,54,6);
+            pen+=3;
+            letter(surv,41,9);
+            for (int i=0;i<3;i++) letter(king,13,4);
+        } else if (event==Venue::Bash) {
             letter(back,22,10); letter(sd,33,10); letter(sd,10,10); letter(back,91,10);
             pen+=3;
             letter(sd,33,10); letter(wm,45,9);
@@ -548,6 +559,7 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
         file(target,track+wcw)=std::move(bar);
     }
     file(target,havocLabel)=menuLabel(rom,megamix::Venue::Havoc);
+    file(target,superLabel)=menuLabel(rom,megamix::Venue::SuperBrawl);
     file(target,starLabel)=menuLabel(rom,megamix::Venue::Starrcade);
     file(target,bashLabel)=menuLabel(rom,megamix::Venue::Bash);
     file(target,souledLabel)=menuLabel(rom,megamix::Venue::SouledOut);
@@ -562,6 +574,7 @@ void menuArt(Files& target, std::span<const uint8_t> rom) {
 #include "souled.inc"
 #include "bash.inc"
 #include "starrcade.inc"
+#include "superbrawl.inc"
 
 void makePreview(Files& target, megamix::Venue event=megamix::Venue::Nitro) {
     using megamix::Venue;
@@ -569,6 +582,7 @@ void makePreview(Files& target, megamix::Venue event=megamix::Venue::Nitro) {
     unsigned firstTile=preview;
     uint16_t (*materialFile)(unsigned)=vfile;
     switch (event) {
+        case Venue::SuperBrawl: firstTile=superPreview; materialFile=brawlArt; break;
         case Venue::Starrcade: firstTile=starPreview; materialFile=starArt; break;
         case Venue::Bash:      firstTile=bashPreview;   materialFile=beachArt; break;
         case Venue::SouledOut: firstTile=souledPreview; materialFile=jart; break;
@@ -593,7 +607,12 @@ void makePreview(Files& target, megamix::Venue event=megamix::Venue::Nitro) {
             if (pal[c*2+1]&1) scene[(y+v)*128+x+u]=bank+c;
         }
     };
-    if (event==Venue::Starrcade) {
+    if (event==Venue::SuperBrawl) {
+        draw(0x38d,37,23,54,65);
+        draw(0x38b,0,42,30,16); draw(0x38b,98,42,30,16);
+        draw(0x38b,26,8,76,19);
+        draw(0x38f,0,81,128,15);
+    } else if (event==Venue::Starrcade) {
         draw(0x3d6,0,6,64,33,true); draw(0x3d6,64,6,64,33);
         draw(0x3d2,0,31,34,51); draw(0x3d2,94,31,34,51,true);
         draw(0x3d0,34,24,60,63);
@@ -671,6 +690,8 @@ void load(Files& target, std::span<const uint8_t> rom) {
     makePreview(target,megamix::Venue::SouledOut);
     loadBash(target,rom);
     makePreview(target,megamix::Venue::Bash);
+    loadBrawl(target,rom);
+    makePreview(target,megamix::Venue::SuperBrawl);
     loadStarrcade(target,rom);
     makePreview(target,megamix::Venue::Starrcade);
     fitFloor(target);
@@ -712,7 +733,7 @@ bool initNitro(std::span<const uint8_t> rom) {
         load(next,rom);
         files = std::move(next);
         ready = true;
-        std::fprintf(stderr, "[Nitro] Installed Nitro, Halloween Havoc, Souled Out, Bash at the Beach and Starrcade from NW2E.\n");
+        std::fprintf(stderr, "[Nitro] Installed Nitro, Halloween Havoc, Souled Out, Bash at the Beach, Starrcade and SuperBrawl VIII from NW2E.\n");
     } catch (const std::exception& e) {
         std::fprintf(stderr,"[Nitro] %s\n",e.what());
     }
@@ -809,8 +830,8 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
             // The entrance overlay shares the stage list but has no active
             // fight in room 10. Only a match takes the sloping exit.
             const bool fighting=word(ram,0x80159628)==10;
-            if (megamix::isStarrcade() || megamix::isBash() || megamix::isHavoc() || megamix::isSouledOut()) {
-                closeup=megamix::isStarrcade() ? closeStar : megamix::isBash() ? closeBash : megamix::isHavoc() ? closeHavoc : closeSouled;
+            if (megamix::isSuperBrawl() || megamix::isStarrcade() || megamix::isBash() || megamix::isHavoc() || megamix::isSouledOut()) {
+                closeup=megamix::isSuperBrawl() ? closeBrawl : megamix::isStarrcade() ? closeStar : megamix::isBash() ? closeBash : megamix::isHavoc() ? closeHavoc : closeSouled;
                 if (fighting) {
                     if (megamix::isBash()) closeup[0].model=matchFloor;
                     closeup[1].model=returnRamp;
@@ -825,6 +846,16 @@ extern "C" uint32_t nm_nitro_list(uint8_t* ram, uint32_t models, uint32_t palett
             return custom(7,std::span(closeup).first(count));
     }
     if (half(ram,0x8007d798) != 0) return 0;
+    if (megamix::isSuperBrawl()) {
+        if (models==0x80050370 && palettes==0x8005038c) return custom(0,distantBrawl);
+        if (models==0x80050040 && palettes==0x80050048) return custom(1,brawlMat);
+        if (models==0x80050064 && palettes==0x8005006c) return custom(4,souledOutside);
+        if (models==0x800507b4) {
+            auto sides=std::to_array(skirts);
+            for (auto& p:sides) if (p.palette) p.palette=brawlArt(0x38f);
+            return custom(2,sides);
+        }
+    }
     if (megamix::isStarrcade()) {
         if (models==0x80050370 && palettes==0x8005038c) return custom(0,distantStar);
         if (models==0x80050040 && palettes==0x80050048) return custom(1,starMat);
@@ -902,7 +933,7 @@ extern "C" uint32_t nm_nitro_material(uint8_t* ram, uint32_t texture, uint32_t p
         std::fprintf(stderr,"[Nitro] material %04x\n",palette);
     switch (palette) {
         case 0x7f7: return post;
-        case 0x7f9: return megamix::isStarrcade() ? starPad : megamix::isBash() ? beachPad : megamix::isSouledOut() ? januaryPad : megamix::isHavoc() ? shroud : pad;
+        case 0x7f9: return megamix::isSuperBrawl() ? brawlPad : megamix::isStarrcade() ? starPad : megamix::isBash() ? beachPad : megamix::isSouledOut() ? januaryPad : megamix::isHavoc() ? shroud : pad;
         case 0x7fb: return postLink;
         case 0x7fd: return rail;
         default: return 0;
@@ -925,7 +956,7 @@ extern "C" uint32_t nm_nitro_badge(uint8_t* ram, uint32_t row, uint32_t original
     if (!ready || !megamix::isNitro() || row != 0x801252b6 || half(ram,row) != 0x4673)
         return original;
     constexpr uint32_t address = heap + 0x1000;
-    copy(ram,address,file(files,megamix::isStarrcade() ? megamix::venue::starBadge : megamix::isBash() ? megamix::venue::bashBadge : megamix::isSouledOut() ? megamix::venue::souledBadge : megamix::isHavoc() ? megamix::venue::havocBadge : badge));
+    copy(ram,address,file(files,megamix::isSuperBrawl() ? megamix::venue::superBadge : megamix::isStarrcade() ? megamix::venue::starBadge : megamix::isBash() ? megamix::venue::bashBadge : megamix::isSouledOut() ? megamix::venue::souledBadge : megamix::isHavoc() ? megamix::venue::havocBadge : badge));
     return address;
 }
 extern "C" uint32_t nm_nitro_lighting(const uint8_t* ram, uint32_t profile) {

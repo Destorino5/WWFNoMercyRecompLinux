@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -8,6 +9,9 @@
 #include <vector>
 
 namespace megamix::media {
+// Published once per game tick, sampled independently by the host
+// PCM mixer and guest sequencer. 128 is unity for both.
+inline std::atomic_uint themeLevel{128};
 struct Frame {
     int width, height;
     std::uint64_t index;

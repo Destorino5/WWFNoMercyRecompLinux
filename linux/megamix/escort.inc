@@ -273,4 +273,31 @@ unsigned assemble(uint8_t* r,unsigned parity,const Pose& body,int frame) {
     stage.emit(0xdf000000,0);
     return stage.valid ? stage.start+64 : 0;
 }
+// The harness and tether share the in-ring camera, including both
+// samples of Smooth 60. Render behind the actor, using the same scratch
+// page as the mutually exclusive corridor shot.
+unsigned cable(uint8_t* r,unsigned parity,const Pose& body,int tick) {
+    Set out(r,parity);
+    out.begin();
+    const auto& joint=body[chest].rows[3];
+    const float rise=std::max(0,tick-146)*float(std::max(0,tick-146))*2.4f;
+    const Vec hook{joint[0],joint[1]+60+rise,joint[2]+5};
+    auto strand=[&](Vec a, Vec b, float w) {
+        out.load(6);
+        for (int i=-1;i<=1;i++) {
+            const unsigned color=i<0?0x171822:i?0x393b47:0x838491;
+            out.vertex({a.x+w*i,a.y,a.z},color);
+            out.vertex({b.x+w*i,b.y,b.z},color);
+        }
+        out.emit(0x06000204,0x00040602);
+        out.emit(0x06040608,0x00080a06);
+    };
+    strand(hook,{0,2900,12},2.3f);
+    for (int sign:{-1,1})
+        strand({hook.x+sign*14,joint[1]+25+rise,hook.z},hook,1.6f);
+    out.emit(0xe7000000,0);
+    out.emit(0xd7000002,0xffffffff);
+    out.emit(0xdf000000,0);
+    return out.valid ? out.start+64 : 0;
+}
 } // namespace escort

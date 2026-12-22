@@ -29,8 +29,8 @@ def install(folder: Path) -> None:
             text=text[:pos]+"\n"+extra+text[pos:]
     dispatch.write_text(text)
     target = b'RECOMP_FUNC void func_80028888('
-    declaration = b'extern int nm_media_music_voice(const uint8_t*, uint32_t);'
-    insertion = b'    if (nm_media_music_voice(rdram, (uint32_t)ctx->r16)) ctx->r3 = 0;'
+    declaration = b'extern int nm_media_voice_volume(const uint8_t*, uint32_t, int);'
+    insertion = b'    ctx->r3 = S32(nm_media_voice_volume(rdram, (uint32_t)ctx->r16, (int)ctx->r3));'
     candidates = [path for path in folder.glob('funcs_*.c') if target in path.read_bytes()]
     if len(candidates) != 1:
         raise RuntimeError('Expected one Rev 1 music mixer at 0x80028888')

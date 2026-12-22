@@ -56,7 +56,7 @@ struct Session {
     std::atomic_bool started{false};
     // Owned by the serialized game audio callback.
     double position = 0;
-    float gain = 0;
+    float gain = 0, backing = 1;
 };
 
 // No shell, URLs, remote playlists or downloaded executables. Only local,
@@ -254,15 +254,9 @@ void init(const fs::path& directory) {
     const auto paths = library::effective(folder,settings);
     for (auto& entry : catalogue::entries) {
         if (!entry.id) continue;
-        auto key=entry.key();
-        auto files=paths.at(key);
-        for (unsigned i=0;i<2;++i) {
-            if (!files[i].is_absolute() || library::type(files[i])!=i || !library::playable(files[i]))
-                files[i].clear();
-        }
+        auto files=library::playbackFiles(paths,entry);
         if (files[0].empty() && files[1].empty()) continue;
         Clip clip{entry.slug,files[0],files[1]};
-        if (clip.soundtrack.empty()) clip.soundtrack = clip.movie;
         player.clips.push_back(clip);
         std::fprintf(stderr, "[megamix] %s video=%s sound=%s\n", clip.name.data(),
                      clip.movie.filename().c_str(), clip.soundtrack.filename().c_str());
@@ -345,6 +339,7 @@ void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t q
     // buffer only when enough PCM is ready for both. Video-only clips and
     // failed decodes always leave the original score alone.
     s->playingAudio = available > static_cast<uint64_t>(last + frames * step) + 1;
+    const float target = themeLevel.load(std::memory_order_relaxed)/128.f;
     const float amplitude = std::clamp(volume, 0.f, 1.f) * 0.85f;
     if (hasAudio) {
         for (size_t i = 0; i < frames; ++i) {
@@ -353,8 +348,9 @@ void mix(int16_t* samples, size_t count, uint32_t rate, float volume, uint32_t q
             const Stereo a = s->pcm[at % audioSlots], b = s->pcm[(at + 1) % audioSlots];
             const float t = float(cursor - at);
             s->gain = std::min(1.f, s->gain + 1.f / (0.025f * rate));
+            s->backing += std::clamp(target-s->backing,-40.f/rate,40.f/rate);
             const auto add = [&](int16_t original, int16_t before, int16_t after) {
-                const float out = original + (before + (after - before) * t) * (s->gain * amplitude);
+                const float out = original + (before + (after - before) * t) * (s->gain * amplitude * s->backing);
                 return static_cast<int16_t>(std::clamp(std::lround(out), -32768L, 32767L));
             };
             samples[2 * i] = add(samples[2 * i], a.l, b.l);
@@ -385,18 +381,30 @@ std::shared_ptr<const Frame> frame(Surface surface) {
 // USA Rev 1. 80027884 sets voice+9E only for voices matching the handle at
 // voice+44. The game stores the music handle at 80043620 or four simultaneous
 // handles at 8004850C..18 (80017C64). Leave game memory and SFX voices intact.
+extern "C" int nm_media_voice_volume(const uint8_t*, uint32_t, int);
 extern "C" int nm_media_music_voice(const uint8_t* ram, uint32_t voice) {
+    return nm_media_voice_volume(ram,voice,128)==0;
+}
+
+extern "C" int nm_media_voice_volume(const uint8_t* ram, uint32_t voice, int gain) {
     const auto s = player.current.load();
-    if (!s || !s->playingAudio.load() || s->cancelled.load() || !ram ||
-        voice < 0x80000000u || voice > 0x807fffb8u) return 0;
+    const auto level=themeLevel.load(std::memory_order_relaxed);
+    const bool external=s && s->playingAudio.load() && !s->cancelled.load();
+    if ((!external && level==128) || !ram || voice<0x80000000u || voice>0x807fffb8u) return gain;
     auto word = [&](uint32_t offset) {
         uint32_t value;
         std::memcpy(&value, ram + offset, sizeof(value));
         return value;
     };
     const uint32_t handle = word(voice - 0x80000000u + 0x44);
-    if (!handle) return 0;
-    return handle == word(0x43620) || handle == word(0x4850c) || handle == word(0x48510) ||
-           handle == word(0x48514) || handle == word(0x48518);
+    if (!handle) return gain;
+    if (handle==word(0x43620) || handle==word(0x4850c) || handle==word(0x48510) ||
+        handle==word(0x48514) || handle==word(0x48518))
+        return external ? 0 : gain*int(level)/128;
+    // Only the stock raised-arm cheer (cue 48 maps to sample 47).
+    // Scale before the game's voice clamp and user volume slider.
+    if (level<128 && handle==word(0x76280+4*0x47))
+        return gain*(736+int(128-level))/736;
+    return gain;
 }
 } // namespace megamix::media

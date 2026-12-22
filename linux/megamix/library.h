@@ -13,6 +13,8 @@ namespace fs = std::filesystem;
 enum Track { Video, Music };
 using Pair = std::array<fs::path,2>;
 using Map = std::map<std::string,Pair>;
+// Resolve at playback only. A member never owns a copy of a group assignment.
+Pair playbackFiles(const Map&,const catalogue::Entry&);
 struct SaveResult {
     bool saved = false;
     unsigned unavailable = 0;

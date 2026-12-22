@@ -29,7 +29,8 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 8.1](megamix-test-8.1.md) | Keep each Type and name through VS, protect local media and share depth for opaque models. Refine Glacier and Booker and introduce Goldberg’s security walk. | Check both player orders, brand changes on row zero, skip handling, camera occlusion and the profile copy after a restart. |
 | [Test 9](megamix-test-9.md) | WCW 1998 3 and Bash at the Beach. Rebuild Goldberg’s escort with the native corridor and CAW parts. | Check Glacier’s exit, both crowd cues for Booker, single nameplates, frame delivery, the six new profiles and both stage views. |
 | [Test 10](megamix-test-10.md) | WCW 1998 4, Starrcade, La Parka’s chair and photos for pages 3 and 4. | Check the screen quadrants, Bash’s hut and floor, Goldberg’s corridor, Booker’s cheer, chair rules and running grabs. |
-| [Next rounds](#revenge-import-plan) | Import one page and one arena at a time while new venues remain. | Identify the special entrances with the owner before starting each batch. Resolve identity and conversion issues before expanding. |
+| [Test 11](megamix-test-11.md) | Last 32 main Revenge wrestlers, SuperBrawl VIII, shared nWo themes, Sting’s cable, La Parka’s grip, Booker’s crowd mix and Juventud’s masks. | Verify both opening weapons, group inheritance, mixed lineups, the stage cheer and the last five pages. |
+| Follow-up | Audit the nine pages, all six arenas, original alternates and outstanding move substitutions. | Recheck existing saves, identity, AI and paired moves before expanding to the next game. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
 
@@ -61,8 +62,7 @@ The supplied USA cartridge's group table at `0x3B0F8` has nine main groups with 
 | 2 | WCW 1998 2, Disco Inferno through Van Hammer | Souled Out |
 | 3 | WCW 1998 3, Nagata through Stevie Ray | Bash at the Beach |
 | 4 | WCW 1998 4, Eddy Guerrero through Alex Wright | Starrcade |
-| 5 | nWo Hollywood | SuperBrawl VIII |
-| 6–9 | One page each for the Wolfpac, Raven's Flock and each of the two fictional groups | All six Revenge venues should now exist. Pick one per round for a deeper collision, camera, stage or lighting pass. |
+| 5–9 together | nWo Hollywood, nWo Wolfpac, Raven’s Flock, EWF and DAR | SuperBrawl VIII completes the six venues. Recheck collisions, cameras and lighting on each. |
 
 Preserve the smaller groups and their empty cells. Keep branded stables separate. Leave managers and other incomplete entries for explicit decisions. The ten named No Mercy alternates are still due near the end of Revenge. Keep The Godfather and The Goodfather together with their distinct presentation.
 
