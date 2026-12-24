@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -86,13 +87,57 @@ Pixel sample(int event,const unsigned char* image,int u,int v) {
     return {{p[0]*level/100,p[1]*level/100,p[2]*level/100},true};
 }
 
-void writeTiles(std::ostream& out,int event,const unsigned char* image) {
+// For the recording supplied with Test 12.6 use the settled frame 3.25s
+// into the clip, cropped to 960x220 at (160,440). The bat stays intact.
+// Sample clean vertical runs either side of the guest's lettering and
+// interpolate a straight strip so no shake or name survives the conversion.
+Pixel settledHavoc(const unsigned char* image,int u,int v) {
+    const int x=32+u*900/1024, y=20+v*184/256;
+    auto pixel=[&](int a,int b)->Color {
+        const auto p=image+4*(960*b+a);
+        return {p[0],p[1],p[2]};
+    };
+    constexpr int top=65,bottom=183;
+    auto cut=[](int x) {
+        constexpr int edge[][2]={{103,66},{116,49},{126,35},{141,31},{153,32},{184,46},
+            {203,47},{205,61},{214,60},{226,41},{264,35},{302,35},{315,42},{323,39},
+            {367,32},{389,36},{400,48},{413,66}};
+        for (unsigned i=1;i<std::size(edge);i++) if (x>=edge[i-1][0] && x<=edge[i][0]) {
+            auto a=edge[i-1], b=edge[i];
+            return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+        }
+        return 66;
+    };
+    if (y<top) return y>=cut(x) ? Pixel{pixel(x,y),true} : Pixel{};
+    if (y>=bottom)
+        return std::abs(x-260)<(197-y)*3 ? Pixel{pixel(x,y),true} : Pixel{};
+    if (x<37 || x>=925 || (y<top+4 && (x<104 || x>412)) || y>=bottom-6)
+        return {{7,6,19},true};
+    auto band=[&](int col) {
+        Color sum;
+        for (int i=-7;i<=7;i++) sum.add(pixel(col+i,y));
+        return sum.div(15);
+    };
+    const Color left=band(68), mid=band(445), right=band(848);
+    auto mix=[](Color a,Color b,int weight) {
+        const int n=std::clamp(weight,0,100);
+        return Color{(a.r*(100-n)+b.r*n)/100,(a.g*(100-n)+b.g*n)/100,(a.b*(100-n)+b.b*n)/100};
+    };
+    // Taper the bright section behind the typography. Keep the original
+    // torn lower keyline inside the level outer silhouette.
+    Color field=x<445 ? mix(left,mid,(x-68)*100/377) : mix(mid,right,(x-445)*100/403);
+    field=mix(field,{10,10,28},std::min(22,(x-365)/4));
+    const int bat=std::min({x-90,439-x,158-std::abs(x-259)-(y-113)*2});
+    return {mix(field,pixel(x,y),bat*5),true};
+}
+
+void writeTiles(std::ostream& out,int event,const unsigned char* image,bool settled=false) {
     std::array<Pixel,64*256> pixels;
     for (int y=0;y<64;y++) for (int x=0;x<256;x++) {
         Color sum;
         int n=0;
         for (int j=0;j<4;j++) for (int i=0;i<4;i++) {
-            auto p=sample(event,image,4*x+i,4*y+j);
+            auto p=settled ? settledHavoc(image,4*x+i,4*y+j) : sample(event,image,4*x+i,4*y+j);
             if (p.visible) { sum.add(p.rgb); ++n; }
         }
         if (n>=8) pixels[y*256+x]={sum.div(n),true};
@@ -190,6 +235,20 @@ void stage(std::ostream& out,const unsigned char* image) {
 }
 
 int main(int argc,char** argv) {
+    if (argc==4 && std::string_view(argv[1])=="--havoc-frame") {
+        int w,h;
+        auto pixels=stbi_load(argv[2],&w,&h,nullptr,4);
+        if (!pixels || w!=960 || h!=220) {
+            std::fprintf(stderr,"Expected the settled 960x220 crop.\n");
+            stbi_image_free(pixels);
+            return 1;
+        }
+        std::ofstream file(argv[3],std::ios::binary);
+        writeTiles(file,1,pixels,true);
+        stbi_image_free(pixels);
+        file.close();
+        return file ? 0 : 1;
+    }
     if (argc!=3) return 2;
     for (unsigned i=0;i<std::size(source);i++) {
         int w,h;

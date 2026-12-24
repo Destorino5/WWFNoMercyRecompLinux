@@ -32,7 +32,9 @@ extern uint32_t nm_roster_index(uint32_t);
 extern uint32_t nm_roster_id(uint32_t);
 extern uint32_t nm_roster_record(uint8_t*, uint32_t, int);
 extern uint32_t nm_roster_bio(uint8_t*, uint32_t, uint32_t);
-extern uint32_t nm_roster_position(uint32_t);
+extern uint32_t nm_roster_position(uint8_t*,uint32_t);
+extern unsigned nm_roster_order(uint8_t*,unsigned,int);
+extern unsigned nm_roster_step(uint8_t*,unsigned,int);
 extern uint32_t nm_roster_random(uint8_t*, uint32_t);
 extern uint32_t nm_roster_portrait(uint32_t, uint32_t, uint32_t);
 """
@@ -53,8 +55,9 @@ def patch(directory):
         lines = list(re.finditer(marker+r"[^\n]*\n", code))
         for match in reversed(lines):
             at = match.end()
-            original = "    "+expected+"\n"
-            changed = "    "+replacement+"\n"
+            indent = re.match(r" +", code[at:])[0]
+            original = indent+expected+"\n"
+            changed = indent+replacement+"\n"
             if code.startswith(changed, at):
                 continue
             if not code.startswith(original, at):
@@ -79,7 +82,7 @@ def patch(directory):
     # The bidirectional ID lookup also feeds the actor preview and VS card.
     for function, query in {
         "00A7D8":"nm_roster_cell(rdram, ctx->r4, ctx->r5)",
-        "00A6DC":"nm_roster_position(ctx->r4)",
+        "00A6DC":"nm_roster_position(rdram,ctx->r4)",
         "00AE38":"nm_roster_id(ctx->r4)",
         "00AE78":"nm_roster_index(ctx->r4)",
         "00B4B8":"nm_roster_bio(rdram, ctx->r4, ctx->r5)",
@@ -109,6 +112,19 @@ def patch(directory):
     for unit,pc,reg in [(50,"109600",2),(51,"10AA54",17),(51,"10C584",16),(52,"111018",2)]:
         edit(unit,pc,f"ctx->r2 = SIGNED(ctx->r{reg}) < 0XC ? 1 : 0;",
              f"ctx->r2 = SIGNED(ctx->r{reg}) < nm_roster_pages(rdram) ? 1 : 0;")
+
+    # Preserve physical page numbers. Rotate through the same order in
+    # both directions and in the native jump list, including blank skips.
+    for unit,pc,reg,sign,copies in [(50,"1095D0",2,"-",1),(50,"1095F0",2,"",1),
+                                    (51,"10C580",16,"",1),(51,"10C59C",16,"",2)]:
+        edit(unit,pc,f"ctx->r{reg} = ADD32(ctx->r{reg}, {sign}0X1);",
+             f"ctx->r{reg} = nm_roster_step(rdram,ctx->r{reg},{sign}1);",copies)
+    edit(59,"137A4C","ctx->r2 = ctx->r2 & 0X1F;",
+         "ctx->r2 = nm_roster_order(rdram,ctx->r2 & 0X1F,1);")
+    edit(59,"137A5C","ctx->r4 = ADD32(ctx->r16, 0);",
+         "ctx->r4 = nm_roster_order(rdram,ctx->r16,0);",2)
+    edit(59,"137A68","MEM_H(0X0, ctx->r19) = ctx->r16;",
+         "MEM_H(0X0, ctx->r19) = nm_roster_order(rdram,ctx->r16,0);")
 
     # Random uses the same RNG draw and eligibility checks. Include new
     # records in its range without sampling locked or uninitialised rows.

@@ -25,7 +25,11 @@ static_assert(profiles+stride*count <= bank+0x10000);
 bool enabled = false, ready = false, guests = false;
 constexpr unsigned peopleCount=count+alternates::count, pages=pageCount+alternates::pages;
 constexpr unsigned guestIndex=firstIndex+std::max(reserved,peopleCount);
-static_assert(rowSize*pages<=pageList-bank && stockPages+pages<=32);
+// Physical page numbers (including all the stock edit slots) stay stable.
+// Extra rows are views. Never write a virtual ID to a save-backed stable.
+constexpr unsigned ladies=5, hidden=6, super6=stockPages+pageCount;
+constexpr unsigned shadow=bank+(pageCount+2)*rowSize;
+static_assert(shadow+2*rowSize<=pageList && super6+2<=32);
 static_assert(profiles+stride*(guestIndex-firstIndex+8) <= bank+0x10000);
 std::array<unsigned,4> previews{};
 std::array<Actor,4> versus{};
@@ -83,25 +87,60 @@ bool prepare(uint8_t* ram) {
     }
     // Private 4-Type biography arrays and command banks. Copy the
     // decoded local records so edits to the original shared slot survive.
-    for (unsigned p=0;p<alternates::pages;++p) {
-        const unsigned row=bank+rowSize*(pageCount+p);
-        const unsigned start=p?4:0, n=p?alternates::count-4:4;
-        put<uint16_t>(ram,row+36,n);
-        name(ram,row+38,18,p?"WWF STAFF":"WWF SUPERSTARS");
-        for (unsigned j=0;j<n;++j) {
-            const unsigned i=start+j, index=count+i, entry=profiles+index*stride;
-            const auto& person=alternates::people[i];
-            put<uint16_t>(ram,row+j*4,alternates::first+i);
-            put<uint16_t>(ram,row+j*4+2,firstIndex+index);
-            for (unsigned t=0;t<4;++t) {
-                const auto src=bios-0x80000000u+(4*person.index+person.sourceType(t))*profileBytes;
-                for (unsigned k=0;k<profileBytes;++k)
-                    put<uint8_t>(ram,entry+t*profileBytes+k,read<uint8_t>(ram,src+k));
-            }
-            std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+person.index*commandBytes,commandBytes);
+    for (unsigned i=0;i<alternates::count;++i) {
+        const auto& person=alternates::people[i];
+        const unsigned entry=profiles+(count+i)*stride;
+        for (unsigned t=0;t<4;++t) {
+            const auto src=bios-0x80000000u+(4*person.index+person.sourceType(t))*profileBytes;
+            for (unsigned k=0;k<profileBytes;++k)
+                put<uint8_t>(ram,entry+t*profileBytes+k,read<uint8_t>(ram,src+k));
         }
+        std::memcpy(ram+entry+commands,ram+(actions-0x80000000u)+person.index*commandBytes,commandBytes);
     }
     return ready=true;
+}
+
+// Read live stock counts because users can reorganise their own stables.
+// A completely full Ladies AND Hidden 1 needs a tenth spare slot. Expose
+// the spill row only in that case, never evict someone's existing pick.
+unsigned used(const uint8_t* r,unsigned page) {
+    return std::min<unsigned>(pageSize,read<uint16_t>(r,original+page*rowSize+36));
+}
+unsigned position(const uint8_t* r,unsigned person) {
+    const auto women=used(r,ladies), secret=used(r,hidden);
+    if (person==2 && women<pageSize) return ladies*256+women; // Jacqueline
+    if (person==1 && women+1<pageSize) return ladies*256+women+1; // Debra
+    if (person==3 && secret<pageSize) return hidden*256+secret; // Moolah
+    if (!person || person>=4) return super6*256+(person ? person-3 : 0);
+    unsigned spare=7;
+    if (person==1 && women==pageSize) ++spare;
+    if (person==3) spare+=2-std::min(2u,pageSize-women);
+    return (super6+spare/pageSize)*256+spare%pageSize;
+}
+unsigned view(uint8_t* r,unsigned page) {
+    const bool stock=page==ladies || page==hidden;
+    const unsigned row=stock ? shadow+(page-ladies)*rowSize : bank+(page-stockPages)*rowSize;
+    unsigned size=0;
+    if (stock) {
+        size=used(r,page);
+        std::memcpy(r+row,r+original+page*rowSize,rowSize);
+    } else {
+        std::memset(r+row,0,rowSize);
+        name(r,row+38,18,page==super6?"SUPERSTARS 6":"SUPERSTARS 7");
+    }
+    for (unsigned i=0;i<alternates::count;++i) {
+        const unsigned slot=position(r,i);
+        if (slot/256!=page) continue;
+        const unsigned cell=slot%256;
+        put<uint16_t>(r,row+4*cell,alternates::first+i);
+        put<uint16_t>(r,row+4*cell+2,firstIndex+count+i);
+        size=std::max(size,cell+1);
+    }
+    put<uint16_t>(r,row+36,size);
+    return row;
+}
+bool projected(unsigned page) {
+    return alternates::count && (page==ladies || page==hidden || page>=super6);
 }
 }
 std::string displayName(unsigned id, bool abbreviated, unsigned attire) {
@@ -214,18 +253,36 @@ extern "C" int nm_roster_type(unsigned id,unsigned type) {
 }
 
 extern "C" int nm_roster_pages(uint8_t* r) {
-    return stockPages + (enabled && prepare(r) ? pages : 0);
+    if (!enabled || !prepare(r)) return stockPages;
+    const bool spill=alternatives::count && used(r,ladies)==pageSize && used(r,hidden)==pageSize;
+    return stockPages+pages+spill;
+}
+// The page strip, its arrows and the stable picker use the same permutation.
+extern "C" unsigned nm_roster_order(uint8_t* r,unsigned value,int inverse) {
+    const unsigned n=nm_roster_pages(r);
+    if (n<=super6 || value<ladies || value>=n) return value;
+    const unsigned added=n-super6;
+    if (inverse) return value>=super6 ? ladies+(value-super6) : value+added;
+    return value<ladies+added ? super6+(value-ladies) : value-added;
+}
+extern "C" unsigned nm_roster_step(uint8_t* r,unsigned page,int delta) {
+    const int n=nm_roster_pages(r);
+    const int pos=nm_roster_order(r,page,1);
+    return nm_roster_order(r,(pos+n+delta)%n,0);
 }
 extern "C" uint32_t nm_roster_list(uint8_t* r) {
     return nm_roster_pages(r)>int(stockPages) ? 0x80000000u+pageList : 0x8015b8a0u;
 }
 extern "C" uint32_t nm_roster_base(uint8_t* r, uint32_t byteOffset) {
-    const bool extra=byteOffset>=stockPages*rowSize && byteOffset<unsigned(nm_roster_pages(r))*rowSize;
-    return 0x80000000u + (extra ? bank-stockPages*rowSize : original);
+    const auto page=byteOffset/rowSize, n=unsigned(nm_roster_pages(r));
+    if (n>stockPages && page<n && projected(page))
+        return 0x80000000u+view(r,page)-page*rowSize;
+    return 0x80000000u + (page>=stockPages && page<n ? bank-stockPages*rowSize : original);
 }
 extern "C" uint32_t nm_roster_cell(uint8_t* r, uint32_t page, uint32_t cell) {
-    if (page<stockPages || page>=unsigned(nm_roster_pages(r))) return 0;
-    const auto row=bank+(page-stockPages)*rowSize;
+    const unsigned n=nm_roster_pages(r);
+    if (n<=stockPages || page>=n || (page<stockPages && !projected(page))) return 0;
+    const auto row=projected(page) ? view(r,page) : bank+(page-stockPages)*rowSize;
     return cell < read<uint16_t>(r,row+36) ? 0x80000000u+row+cell*4 : 0x800459a0;
 }
 extern "C" uint32_t nm_roster_index(uint32_t id) {
@@ -249,13 +306,10 @@ extern "C" uint32_t nm_roster_bio(uint8_t* r, uint32_t index, uint32_t attire) {
     if (!base || pyroGuest(nm_roster_id(index))) return base;
     return base + (attire & 3u)*profileBytes;
 }
-extern "C" uint32_t nm_roster_position(uint32_t id) {
+extern "C" uint32_t nm_roster_position(uint8_t* r,uint32_t id) {
     if (pyroGuest(id) || !nm_roster_index(id)) return 0;
     const auto i=nm_roster_index(id)-firstIndex;
-    if (i>=count) {
-        const unsigned n=i-count, staff=n>=4;
-        return ((stockPages+pageCount+staff)<<8) | (n-staff*4);
-    }
+    if (i>=count) return position(r,i-count);
     unsigned page=0;
     while (page+1<pageCount && pageStart(page+1)<=i) ++page;
     return ((stockPages+page)<<8) | (i-pageStart(page));

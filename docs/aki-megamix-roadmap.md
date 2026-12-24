@@ -8,6 +8,8 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 
 ## Playtest schedule
 
+Include an Apple silicon Mac build alongside Linux for every test through **30 December 2026 inclusive**. Use the existing profiles. Check Entrances with a saved video, app switching and clean shutdown before moving to gameplay.
+
 | Build | Scope | Acceptance checks |
 | --- | --- | --- |
 | Test 4 | Select DDP in **WCW 1998 1** and choose Nitro. Assign entrance video and music by edition. | Face The Rock on RAW and Nitro in both orders. Check names, moves, entrances, rematches, original saves, both Jericho mappings and frame rate after restart. |
@@ -32,6 +34,7 @@ Follow the [project directives](../CONTRIBUTING.md#aki-megamix-project-directive
 | [Test 11](megamix-test-11.md) | Last 32 main Revenge wrestlers, SuperBrawl VIII, shared nWo themes, Sting’s cable, La Parka’s grip, Booker’s crowd mix and Juventud’s masks. | Verify both opening weapons, group inheritance, mixed lineups, the stage cheer and the last five pages. |
 | [Test 12](megamix-test-12.md) | Review all 63 move banks, resolve shared and individual motions, transfer verified combat parameters, revisit the last photo crops, SuperBrawl and La Parka. | Check both roles through impact and recovery, stock opponents, No-DQ opening weapons, entrances and saves. |
 | [Test 12.5](megamix-test-12.5.md) | Split ten WWF alternates into two pages. Restore the Revenge Special taunts, La Parka’s stage motion and Sting’s bat. Test Konnan’s rear corner, Bulldog’s neck and six sets of WCW graphics. | Check former slot partners in the same match, old saves and media. Try Konnan vs DDP with Special. Verify the six stage backdrops and entrance plates, then return to RAW. |
+| [Test 12.6](megamix-test-12.6.md) | Reorder the WWF stables, retain the WCW stage through confirmation, flatten the Havoc plate and close Bulldog’s collar. Check Mac Entrances, AltTab and exit. | Browse both ways, confirm a WCW card, check Bulldog from behind, reload video assignments and quit from a match. |
 | Follow-up | Resolve remaining move differences and check AI, damage, submissions and reversals. | Recheck existing saves and mixed lineups before expanding to the next game. |
 
 After the initial prompt tests, verify Nintendo and PlayStation layouts on real hardware, including swapped face-button positions, their own symbols, keyboard transitions and mixed local controllers. Each prompt should resolve the active player's actual binding.
@@ -84,6 +87,8 @@ Preserve the smaller groups and their empty cells. Keep branded stables separate
 Use the normal **Arena → WCW** list with the mapped prompts, scrolling, wrapping, preview and native matchup graphics. Verify the ring, apron, posts, floor, crowd, rails, steps, lighting, distant set, close-up walkout and playable 3D stage. Check going up to the stage and returning. Match the actual floor height, blast sockets and screen locations. Try a singles match, tag, Rumble, saved PPV and a return to Nitro and RAW. Preserve every selector Nitro supports and every scripted restriction.
 
 ### Presentation follow-ups
+
+- Revisit Sting’s Starrcade entrance for outfits 2 and 4. Keep outfits 1 and 3 and the existing No DQ bat handoff intact. Confirm the event reference before changing the choreography.
 
 - Explore removable entrance gear with Glacier’s helmet and upper-body armour. Bind each piece to the correct joints, test detachment during an animation and clear it on a skip, camera change, rematch or transition to gameplay. Keep the four match attires intact.
 - Revisit Goldberg’s spark curtain, final arm bursts, smoke and RT illumination. Compare with DDP and the upgraded No Mercy effects for density, timing and contrast. Keep this for polish.
@@ -159,6 +164,8 @@ These work areas can span several test builds. The numbers below refer to work a
 **4B. Switch styles mid-match** is an independent, lower-priority feature. Schedule it after the 4A pilot and its performance checks. It can run alongside roster work and never gates steps 5–7. Start by toggling from pause, then try a live binding at the bell, during a held grapple, under the ropes, on a camera cut and during a pin. Record the worst frame time and peak VRAM. Verify the same inputs, match time and collision results as 4A, even if a load fails.
 
 ### Named alternates at the Revenge milestone
+
+Test 12.6 keeps the split slots and changes their menu placement. Next, build distinct move banks for Funaki and Taka Michinoku and for Jim Ross and Jerry Lawler. Audit normal actions, taunts and specials for each person, then test both members of each pair together, including CPU control, rematches and old cards.
 
 The [current catalogue](../linux/megamix/catalogue.h) distinguishes these people for media assignment. Test 12.5 copies each person’s existing outfits from the six shared slots. **The Godfather and The Goodfather stay in one roster slot.** Keep their separate gimmick-specific entrance sequences, theme and video assignments, selected by attire. Verify that switching attires and rematching restores the correct entrance without changing the other gimmick.
 

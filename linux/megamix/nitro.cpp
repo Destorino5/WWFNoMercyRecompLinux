@@ -987,7 +987,10 @@ extern "C" void nm_nitro_ropes(uint8_t* ram, uint32_t vertices, uint32_t side) {
 // DF42C is the native VS background cache. Each 64x30 tile is
 // addressed independently. Only tile zero carries the 16-colour TLUT.
 extern "C" uint32_t nm_stage_tile(uint8_t* ram,unsigned id,unsigned tile) {
-    if (!ready || tile>=40 || id!=0x468d+tile || half(ram,0x800457a4)!=0x19 ||
+    // After confirmation AKI continues drawing the same VS tiles as
+    // the next screen loads. Keep the venue until the last fade frame.
+    const unsigned screen=half(ram,0x800457a4);
+    if (!ready || tile>=40 || id!=0x468d+tile || (screen!=0x19 && screen!=0x2a && screen!=0x28) ||
         !megamix::isNitro()) return 0;
     const auto& bytes=broadcast[eventIndex()].stage;
     if (bytes.empty()) return 0;
