@@ -1,0 +1,64 @@
+--- a/src/contrib/plume/plume_metal.cpp
++++ b/src/contrib/plume/plume_metal.cpp
+@@ -15,6 +15,8 @@
+ #include <CoreFoundation/CoreFoundation.h>
+
+ #include <algorithm>
++#include <cstring>
++#include <string>
+ #include <mutex>
+
+ #include "plume_metal.h"
+@@ -1319,13 +1321,31 @@
+         assert(format == RenderShaderFormat::METAL);
+
+         this->format = format;
++        auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+         this->functionName = (entryPointName != nullptr) ? NS::String::string(entryPointName, NS::UTF8StringEncoding) : MTLSTR("");
+
+         NS::Error *error = nullptr;
+-        const dispatch_data_t dispatchData = dispatch_data_create(data, size, dispatch_get_main_queue(), ^{});
+-        library = device->mtl->newLibrary(dispatchData, &error);
+-
+-        if (error != nullptr) {
++        // Xcode builds embed a metallib. Cross-builds bundle the same shaders as MSL.
++        functionName->retain();
++        if (size >= 4 && std::memcmp(data, "MTLB", 4) == 0) {
++            const auto binary = dispatch_data_create(data, size, dispatch_get_main_queue(), ^{});
++            library = device->mtl->newLibrary(binary, &error);
++            dispatch_release(binary);
++        }
++        else {
++            std::string text(static_cast<const char*>(data), size);
++            std::lock_guard<std::mutex> lock(device->sourceLibraryMutex);
++            auto found = device->sourceLibraries.find(text);
++            if (found != device->sourceLibraries.end()) {
++                library = found->second->retain();
++            }
++            else {
++                auto source = NS::String::string(text.c_str(), NS::UTF8StringEncoding);
++                library = device->mtl->newLibrary(source, nullptr, &error);
++                if (library) device->sourceLibraries.emplace(std::move(text), library->retain());
++            }
++        }
++        if (!library && error) {
+             fprintf(stderr, "MTLDevice newLibraryWithSource: failed with error %s.\n", error->localizedDescription()->utf8String());
+             return;
+         }
+@@ -1343,7 +1363,7 @@
+         if (debugName) {
+             debugName->release();
+         }
+-        debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding);
++        debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding)->retain();
+         library->setLabel(debugName);
+     }
+
+@@ -3852,6 +3872,7 @@
+     }
+
+     MetalDevice::~MetalDevice() {
++        for (const auto& entry : sourceLibraries) entry.second->release();
+         mtl->release();
+
+         for (const auto& [key, state] : clearRenderPipelineStates) {

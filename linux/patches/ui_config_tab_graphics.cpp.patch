@@ -173,7 +173,16 @@
              if (matched != get_graphics_enum_value<presets::Preset>(graphics::options::preset)) {
                  syncing_preset = true;
                  get_graphics_config().set_option_value(graphics::options::preset, static_cast<uint32_t>(matched));
-@@ -467,11 +464,17 @@
+@@ -462,16 +459,26 @@
+             new_config.res_option = get_graphics_enum_value<ultramodern::renderer::Resolution>(graphics::options::res_option);
+             new_config.wm_option = get_graphics_enum_value<ultramodern::renderer::WindowMode>(graphics::options::wm_option);
+             new_config.hr_option = get_graphics_enum_value<ultramodern::renderer::HUDRatioMode>(graphics::options::hr_option);
++#if defined(__APPLE__)
++            new_config.api_option = ultramodern::renderer::GraphicsApi::Metal;
++#else
+             new_config.api_option = get_graphics_enum_value<ultramodern::renderer::GraphicsApi>(graphics::options::api_option);
++#endif
+             new_config.ar_option = get_graphics_enum_value<ultramodern::renderer::AspectRatio>(graphics::options::ar_option);
              new_config.msaa_option = get_graphics_enum_value<ultramodern::renderer::Antialiasing>(graphics::options::msaa_option);
              new_config.rr_option = get_graphics_enum_value<ultramodern::renderer::RefreshRate>(graphics::options::rr_option);
              new_config.hpfb_option = get_graphics_enum_value<ultramodern::renderer::HighPrecisionFramebuffer>(graphics::options::hpfb_option);
@@ -196,21 +205,47 @@
 
              // [wcw] How many times the output size the game renders at: Downsampling Quality at Original and
              // Original 2x, Supersampling at Auto (graphics_rules.h).
-@@ -484,6 +487,8 @@
+@@ -484,10 +491,16 @@
              RT64::WcwTextureEdges::setSmooth(get_graphics_enum_value<TextureEdgesOption>(graphics::options::texture_edges_option) == TextureEdgesOption::Smooth);
 
              // [wcw rt] Takes effect on the next frame (no renderer restart needed).
++#if defined(__APPLE__)
++            RT64::WcwRaytracer::setUserSettings(false, 0);
++#else
 +            RT64::setVulkanSampling(get_graphics_enum_value<RT64::RtUpdates>(rt_updates_id),
 +                rate.target());
              RT64::WcwRaytracer::setUserSettings(
                  get_graphics_enum_value<RayTracingOption>(graphics::options::rt_option) == RayTracingOption::On,
                  uint32_t(get_graphics_enum_value<RayTracingQuality>(graphics::options::rt_quality_option)));
-@@ -506,6 +511,17 @@
+
++#endif
+             // [wcw crt] Takes effect on the next frame; the first use of a preset compiles its shaders.
+             RT64::CrtFilter::Settings crt_settings;
+             crt_settings.enabled = get_graphics_enum_value<CrtFilterOption>(graphics::options::crt_filter_option) == CrtFilterOption::On;
+@@ -496,6 +509,9 @@
+             const bool crt_japan = get_graphics_enum_value<CrtColorsOption>(graphics::options::crt_colors_option) == CrtColorsOption::Japan;
+             crt_settings.parameters.emplace_back("TNTC", crt_japan ? 1.0f : 0.0f);
+             crt_settings.beamSimulator = get_graphics_enum_value<CrtBeamOption>(graphics::options::crt_beam_option) == CrtBeamOption::On;
++#if defined(__APPLE__)
++            crt_settings.enabled = false;
++#endif
+             RT64::CrtFilter::setUserSettings(crt_settings);
+
+             graphics::apply_hdr_settings();
+@@ -506,6 +522,25 @@
 
          void graphics::update_msaa_supported(bool supported) {
              recomp::config::Config &config = get_graphics_config();
++#if defined(__APPLE__)
++            constexpr bool can_trace = false;
++            config.update_option_disabled(graphics::options::hdr_option, true);
++            config.update_option_disabled(graphics::options::rt_option, true);
++            config.update_option_disabled(graphics::options::crt_filter_option, true);
++            config.update_option_enum_details(graphics::options::crt_filter_option, "Unavailable on Metal");
++#else
 +            // Called after RT64 creates the Vulkan device and its renderer.
 +            const bool can_trace = RT64::vulkanRayTracingAvailable();
++#endif
 +            for (auto preset : {presets::Preset::EnhancedRayTracing, presets::Preset::Max}) {
 +                config.update_enum_option_disabled(graphics::options::preset, static_cast<uint32_t>(preset), !can_trace);
 +            }
@@ -218,12 +253,12 @@
 +            config.update_option_disabled(graphics::options::rt_quality_option, !can_trace);
 +            config.update_option_disabled(rt_updates_id, !can_trace);
 +            if (!can_trace) {
-+                config.update_option_enum_details(graphics::options::rt_option, "Unavailable on this Vulkan device");
++                config.update_option_enum_details(graphics::options::rt_option, "Unavailable on this renderer");
 +            }
              if (!supported) {
                  preset_max_msaa = ultramodern::renderer::Antialiasing::None;
                  config.update_option_enum_details(
-@@ -531,8 +547,8 @@
+@@ -531,8 +566,8 @@
 
          static const std::string hdr_description =
              "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
@@ -234,7 +269,15 @@
              "<br />"
              "<br />"
              "<recomp-color primary>Takes effect after restarting the game.</recomp-color>";
-@@ -626,28 +642,36 @@
+@@ -621,33 +656,49 @@
+             hdr_settings.enabled = get_graphics_enum_value<HdrOption>(graphics::options::hdr_option) == HdrOption::On;
+             hdr_settings.picture = RT64::WcwLogic::HdrPicture(get_graphics_enum_value<HdrPictureOption>(graphics::options::hdr_picture));
+             hdr_settings.customNits = float(get_graphics_number_value<int>(graphics::options::hdr_custom_nits));
++#if defined(__APPLE__)
++            hdr_settings.enabled = false;
++#endif
+             RT64::HdrOutput::setUserSettings(hdr_settings);
+             update_hdr_picture_readout();
          }
 
          void graphics::update_hdr_status(bool requested, bool active) {
@@ -242,6 +285,10 @@
 +            const char *output = active ? "HDR (scRGB)" : "SDR";
 +            get_graphics_config().update_option_enum_details(graphics::options::hdr_option,
 +                std::string("Active: ") + output);
++#if defined(__APPLE__)
++            get_graphics_config().update_option_description(graphics::options::hdr_option,
++                "This Mac build uses standard dynamic range on Metal.");
++#else
 +            const char *lighting = !RT64::WcwRaytracer::active() ? "raster" :
 +                (RT64::vulkanSampling().everyPose() ? "ray tracing (every pose)" : "ray tracing (reuse)");
 +            fprintf(stderr, "[linux graphics] Vulkan output=%s, HDR requested=%s, lighting=%s.\n",
@@ -262,6 +309,7 @@
              }
 
              get_graphics_config().update_option_description(graphics::options::hdr_option, hdr_description + status);
++#endif
              update_hdr_picture_readout();
          }
 
@@ -281,7 +329,18 @@
          }
 
          void graphics::toggle_fullscreen() {
-@@ -691,12 +715,12 @@
+@@ -682,6 +733,10 @@
+             config.add_enum_option(
+                 graphics::options::preset,
+                 "Preset",
++#if defined(__APPLE__)
++                "Enhanced uses widescreen and smooth motion. Authentic restores 4:3 and 30 fps. "
++                "Metal supports standard lighting and SDR. Ray tracing and the CRT filter are unavailable.",
++#else
+                 "Sets the main graphics options in one go; you can still change any of them afterwards."
+                 "<br />"
+                 "<br />"
+@@ -691,12 +746,13 @@
                  "<br />"
                  "<recomp-color primary>Enhanced RT</recomp-color>: Enhanced plus ray tracing (Balanced)."
                  "<br />"
@@ -293,10 +352,11 @@
                  "<br />"
 -                "Ray tracing needs an RTX-class GPU with D3D12; HDR needs Windows HDR and a game restart.",
 +                "Ray tracing needs Vulkan ray queries. Presets leave HDR unchanged. Restart after changing HDR.",
++#endif
                  preset_options,
                  presets::Preset::Enhanced
              );
-@@ -817,48 +841,33 @@
+@@ -817,48 +873,33 @@
                  wm_default()
              );
 
@@ -366,7 +426,24 @@
 
              config.add_enum_option(
                  graphics::options::msaa_option,
-@@ -963,7 +972,7 @@
+@@ -900,12 +941,16 @@
+             config.add_enum_option(
+                 graphics::options::crt_filter_option,
+                 "CRT Filter (Experimental)",
++#if defined(__APPLE__)
++                "The CRT filter is unavailable on this Metal renderer.",
++#else
+                 "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
+                 "Simulates a period CRT television: the video signal, scanlines, phosphor mask and glow. "
+                 "Looks best at higher window resolutions."
+                 "<br />"
+                 "<br />"
+                 "The first use of each signal takes a few seconds to prepare.",
++#endif
+                 crt_filter_options,
+                 enhanced.crt
+             );
+@@ -963,7 +1008,7 @@
 
              config.add_enum_option(
                  graphics::options::hdr_option,
@@ -375,16 +452,24 @@
                  hdr_description,
                  hdr_options,
                  enhanced.hdr
-@@ -1014,7 +1023,7 @@
+@@ -1010,11 +1055,15 @@
+             config.add_enum_option(
+                 graphics::options::rt_option,
+                 "Ray Tracing (Experimental)",
++#if defined(__APPLE__)
++                "RT64 does not yet support ray tracing on Metal. This Mac build uses standard lighting.",
++#else
+                 "<recomp-color warning>Experimental:</recomp-color> still being tuned, so expect rough edges. "
                  "Adds ray-traced shadows from the arena lights and contact shadows, replacing the game's blob shadows."
                  "<br />"
                  "<br />"
 -                "<recomp-color primary>Requires an RTX-class GPU with DirectX Raytracing 1.1 and the D3D12 graphics API.</recomp-color> It has no effect otherwise.",
 +                "<recomp-color primary>Requires Vulkan ray queries and acceleration structures.</recomp-color> Start with Balanced for softer shadows.",
++#endif
                  ray_tracing_options,
                  enhanced.rt
              );
-@@ -1026,8 +1035,7 @@
+@@ -1026,8 +1075,7 @@
                  "<recomp-color primary>Balanced</recomp-color> traces at reduced resolution and adds soft ambient occlusion where surfaces meet "
                  "(under arms, between the legs, where wrestlers touch the mat). "
                  "<recomp-color primary>Quality</recomp-color> traces every pixel up to 1440p (at 4K, two thirds of the lines) for sharper shadows and deeper ambient occlusion. "
@@ -394,7 +479,7 @@
                  ray_tracing_quality_options,
                  enhanced.rt_quality
              );
-@@ -1038,6 +1046,18 @@
+@@ -1038,6 +1086,18 @@
                      RayTracingOption::Off
                  );
              }

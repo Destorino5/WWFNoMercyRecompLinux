@@ -46,6 +46,7 @@ inline std::string videoId(std::string_view url) {
 // Run the same installer as the command line. Only a validated ID reaches
 // the helper, never the clipboard, a shell, cookies or playlist options.
 struct Result { fs::path file; std::string error; };
+#if !defined(__APPLE__)
 inline Result fetch(fs::path helper, fs::path directory, std::string id, bool music, std::stop_token stop) {
     using namespace std::chrono_literals;
     if (id.empty() || videoId("https://youtu.be/"+id)!=id || !fs::is_regular_file(helper))
@@ -92,4 +93,5 @@ inline Result fetch(fs::path helper, fs::path directory, std::string id, bool mu
     fs::create_hard_link(clip,target);
     return {target,{}};
 }
+#endif
 }

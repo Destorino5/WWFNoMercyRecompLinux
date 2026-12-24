@@ -21,6 +21,9 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -51,7 +54,7 @@ struct Session {
     std::atomic_bool visible{false}, titantron{false}, cancelled{false}, playingAudio{false};
     std::atomic_bool audioDone{false}, videoDone{false};
     std::array<Stereo, audioSlots> pcm;
-    std::array<std::atomic<std::shared_ptr<const Frame>>, videoSlots> pictures;
+    std::array<SharedSlot<const Frame>, videoSlots> pictures;
     std::atomic_uint64_t written{0}, consumed{0}, pictureCount{0}, pictureTarget{0};
     std::atomic_bool started{false};
     // Owned by the serialized game audio callback.
@@ -112,16 +115,32 @@ public:
         for (auto& arg : args) av.push_back(arg.data());
         av.push_back(nullptr);
         int fd[2];
+#ifdef __APPLE__
+        if (pipe(fd) < 0) return false;
+        if (fcntl(fd[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(fd[1], F_SETFD, FD_CLOEXEC) < 0) {
+            close(fd[0]);
+            close(fd[1]);
+            return false;
+        }
+        char** envp = *_NSGetEnviron();
+#else
         if (pipe2(fd, O_CLOEXEC) < 0) return false;
+        char** envp = environ;
+#endif
         posix_spawn_file_actions_t actions;
         int result = posix_spawn_file_actions_init(&actions);
         if (!result) {
             result = posix_spawn_file_actions_adddup2(&actions, fd[1], STDOUT_FILENO);
             if (!result) result = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 34)
+#if defined(__APPLE__)
+            if (!result) result = posix_spawn_file_actions_addclose(&actions, fd[0]);
+            if (!result && fd[1] != STDOUT_FILENO) result = posix_spawn_file_actions_addclose(&actions, fd[1]);
+#elif defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 34)
             if (!result) result = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
 #endif
-            if (!result) result = posix_spawnp(&pid, "ffmpeg", &actions, nullptr, av.data(), environ);
+#endif
+            if (!result) result = posix_spawnp(&pid, "ffmpeg", &actions, nullptr, av.data(), envp);
             posix_spawn_file_actions_destroy(&actions);
         }
         close(fd[1]);
@@ -196,7 +215,7 @@ void readVideo(Session& s) {
 
 struct Deck {
     std::vector<Clip> clips;
-    std::atomic<std::shared_ptr<Session>> current;
+    SharedSlot<Session> current;
     std::mutex gate;
     std::condition_variable changed;
     std::thread movie, audio;

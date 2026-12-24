@@ -1,0 +1,11 @@
+--- a/lib/RecompFrontend/recompui/src/config/graphics_presets.cpp
++++ b/lib/RecompFrontend/recompui/src/config/graphics_presets.cpp
+@@ -20,7 +20,7 @@
+             settings.aspect_ratio = AspectRatio::Original;
+             settings.framerate = RefreshRate::Original;
+             settings.msaa = Antialiasing::None;
+-            settings.crt = CrtFilterOption::On;
++            settings.crt = CrtFilterOption::Off;
+             settings.crt_signal = CrtSignalOption::Composite;
+             break;
+         case Preset::Enhanced:

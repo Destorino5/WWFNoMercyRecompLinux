@@ -6,6 +6,10 @@
 #include "native60_timing.h"
 #include "SDL.h"
 #include "nfd.h"
+#if defined(__APPLE__)
+#include <dispatch/dispatch.h>
+#include <pthread.h>
+#endif
 #include "recompui/recompui.h"
 #include "librecomp/game.hpp"
 #include <chrono>
@@ -200,9 +204,21 @@ struct Manager final : Rml::EventListener {
     }
     fs::path browse(bool folder) {
         nfdnchar_t* file=nullptr;
-        auto status=folder?NFD_PickFolderN(&file,nullptr):NFD_OpenDialogN(&file,nullptr,0,nullptr);
+        nfdresult_t status = NFD_CANCEL;
+        auto pick = [&] {
+            status = folder ? NFD_PickFolderN(&file, nullptr) : NFD_OpenDialogN(&file, nullptr, 0, nullptr);
+        };
+#if defined(__APPLE__)
+        // The library runs on the presentation thread. AppKit panels must run on the main thread.
+        if (!pthread_main_np()) {
+            dispatch_sync_f(dispatch_get_main_queue(), &pick, [](void* p) {
+                (*static_cast<decltype(pick)*>(p))();
+            });
+        } else
+#endif
+        pick();
         if (status!=NFD_OKAY) {
-            if (status==NFD_ERROR) message="File picker unavailable. Check the desktop portal.";
+            if (status==NFD_ERROR) message="File picker unavailable.";
             return {};
         }
         fs::path selected(file);
@@ -278,6 +294,7 @@ struct Manager final : Rml::EventListener {
             finish(); return;
         }
         if (discarding) {discarding=false; message="Editing assignments.";}
+#if !defined(__APPLE__)
         if (cmd.starts_with("yt")) {
             if (pending.valid() || incoming.valid()) { message="Wait for the current task to finish.";return; }
             const auto i=std::stoul(cmd.substr(2));
@@ -303,6 +320,7 @@ struct Manager final : Rml::EventListener {
             selectedID.clear();
             return;
         }
+#endif
         if (!selectedID.empty()) return;
         if (cmd=="scan" && incoming.valid()) { message="Finish the download before scanning.";return; }
         if (cmd=="copy") {
@@ -391,7 +409,11 @@ struct Manager final : Rml::EventListener {
         button("scan",pending.valid()?"Scanning...":"Scan folder");
         button(discarding?"discard":"close",discarding?"Discard":"Back");
         button("save","Save &amp; close",true);
+#if defined(__APPLE__)
+        html<<"</div><div class='small'>Choose a local video or music file. Playback uses FFmpeg. A music file overrides video audio.</div>"
+#else
         html<<"</div><div class='small'>Choose a video or copy its link and click YouTube. A separate music file overrides video audio.</div>"
+#endif
             <<"<div class='filters'><div class='query'>"<<(query.empty()?"Type to search all wrestlers":esc(query))<<"</div>";
         button("reset","Clear search");
         button("filter",assigned?"Show all":"Assigned only");
@@ -421,8 +443,10 @@ struct Manager final : Rml::EventListener {
                 const string detail=names.empty()?p.string():"Shared with "+names+" · "+p.string();
                 string label=p.empty()?fallback:(missing?"Missing · ":names.empty()?"":"Shared · ")+p.filename().string();
                 html<<"<div class='asset'>";
+#if !defined(__APPLE__)
                 if (!k && !review)
                     html<<"<div class='tube' data-do='yt"<<i<<"' data-path='Use a YouTube link from the clipboard'>YouTube</div>";
+#endif
                 html<<"<div data-do='set"<<field<<"' class='path "
                     <<(missing?"warn":edited?"new":p.empty()?"empty":"")<<"' data-path=\""<<esc(detail)<<"\">"
                     <<esc(label)<<"</div><div class='clear' data-do='del"<<field<<"'>"<<(p.empty()?"":"×")<<"</div></div>";

@@ -39,7 +39,11 @@ set(NOMERCY_GENERATED_DIR "${CMAKE_SOURCE_DIR}" CACHE PATH
 set(NMR ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime)
 set(RT64DIR ${CMAKE_SOURCE_DIR}/lib/rt64)
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if (APPLE)
+    enable_language(OBJC OBJCXX)
+    find_package(SDL2 2.26 CONFIG REQUIRED)
+    find_package(Threads REQUIRED)
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # RT64, the frontend and main must agree on the SDL window handle type.
     find_package(SDL2 2.26 CONFIG REQUIRED)
     find_package(Threads REQUIRED)
@@ -49,7 +53,23 @@ endif()
 
 # --- RT64 (renderer) ---
 set(RT64_STATIC TRUE)
-set(RT64_SDL_WINDOW_VULKAN TRUE)
+if (APPLE)
+    set(RT64_SDL_WINDOW_VULKAN FALSE)
+    # Mirror the three Apple-specific renderer files in the build tree.
+    # Never modify the pinned RT64 or Plume checkouts.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(macos_dir "${CMAKE_SOURCE_DIR}/macos")
+    file(GLOB metal_patches CONFIGURE_DEPENDS "${macos_dir}/patches/*.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${macos_dir}/stage.py" ${metal_patches}
+        "${RT64DIR}/CMakeLists.txt" "${RT64DIR}/src/contrib/plume/plume_metal.cpp"
+        "${RT64DIR}/src/contrib/plume/plume_metal.h")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${macos_dir}/stage.py"
+        "${RT64DIR}" "${CMAKE_BINARY_DIR}/metal-src" COMMAND_ERROR_IS_FATAL ANY)
+    set(RT64DIR "${CMAKE_BINARY_DIR}/metal-src")
+else()
+    set(RT64_SDL_WINDOW_VULKAN TRUE)
+endif()
 add_compile_definitions(HLSL_CPU)
 add_subdirectory(${RT64DIR} ${CMAKE_BINARY_DIR}/rt64)
 target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
@@ -123,8 +143,8 @@ set(DXC_GS_OPTS "${DXC_COMMON_OPTS}" "-E" "GSMain" "-T gs_6_0")
 set(DXC_RT_OPTS "${DXC_COMMON_OPTS}" "-D" "RT_SHADER" "-T" "lib_6_3" "-fspv-target-env=vulkan1.1spirv1.4" "-fspv-extension=SPV_KHR_ray_tracing" "-fspv-extension=SPV_EXT_descriptor_indexing")
 if (WIN32)
     set(DXC "${RT64DIR}/src/contrib/dxc/bin/x64/dxc.exe")
-elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Reuse RT64's architecture-specific Linux DXC and its library search path.
+elseif (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Share RT64's host DXC executable and library search path.
     get_directory_property(DXC DIRECTORY "${RT64DIR}" DEFINITION DXC)
 endif()
 
@@ -145,7 +165,14 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/lib/RecompFrontend)
 # --- Main executable ---
 add_executable(NoMercyRecompiled)
 target_include_directories(NoMercyRecompiled PRIVATE "${NOMERCY_GENERATED_DIR}/RecompiledFuncs")
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if (APPLE)
+    # Xcode 16 gates the C++20 stop_token headers behind this feature switch.
+    target_compile_definitions(NoMercyRecompiled PRIVATE _LIBCPP_ENABLE_EXPERIMENTAL)
+    include(linux/Dependencies.cmake)
+    target_sources(NoMercyRecompiled PRIVATE linux/native60.cpp)
+    target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2 Threads::Threads
+        "-framework Cocoa" "-framework Foundation" "-framework Metal" "-framework QuartzCore" "-framework IOKit")
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(linux/Dependencies.cmake)
     target_sources(NoMercyRecompiled PRIVATE linux/native60.cpp)
     target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2 Threads::Threads ${CMAKE_DL_LIBS})
@@ -171,7 +198,9 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/nomercy_music_tests.passed
     COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/nomercy_music_tests.passed
     DEPENDS nomercy_music_tests)
 add_custom_target(nomercy_music_tests_run DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/nomercy_music_tests.passed)
-add_dependencies(NoMercyRecompiled nomercy_music_tests_run)
+if (NOT CMAKE_CROSSCOMPILING)
+    add_dependencies(NoMercyRecompiled nomercy_music_tests_run)
+endif()
 
 # App icon: exe resource (Windows title bar/taskbar/Explorer) + embedded PNG bytes for
 # the launcher thumbnail (GameEntry.thumbnail_bytes).

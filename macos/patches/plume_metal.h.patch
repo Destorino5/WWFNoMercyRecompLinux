@@ -1,0 +1,11 @@
+--- a/src/contrib/plume/plume_metal.h
++++ b/src/contrib/plume/plume_metal.h
+@@ -707,4 +707,8 @@
+         bool useDirectBufferAddresses = false;
+
++        // Specialisation constants vary per draw, but the MSL library is shared.
++        mutable std::mutex sourceLibraryMutex;
++        mutable std::unordered_map<std::string, MTL::Library *> sourceLibraries;
++
+         // Resolve functionality
+         MTL::ComputePipelineState *resolveTexturePipelineState;

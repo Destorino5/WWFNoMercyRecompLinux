@@ -1,9 +1,11 @@
 --- a/rt64_framebuffer_renderer.cpp
 +++ b/rt64_framebuffer_renderer.cpp
-@@ -3,4 +3,5 @@
+@@ -3,4 +3,7 @@
  //
 
++#if !defined(__APPLE__)
 +#include "plume_vulkan.h"
++#endif
  #include "rt64_framebuffer_renderer.h"
  #include "native60_timing.h"
 @@ -24,4 +25,5 @@

@@ -9,6 +9,22 @@
 #include <vector>
 
 namespace megamix::media {
+// Some Apple libc++ versions only implement atomic shared ownership via
+// the free functions. Keep the same snapshot semantics for both renderers.
+#ifdef __cpp_lib_atomic_shared_ptr
+template <class T> using SharedSlot = std::atomic<std::shared_ptr<T>>;
+#else
+template <class T> class SharedSlot {
+    std::shared_ptr<T> value;
+public:
+    std::shared_ptr<T> load() const { return std::atomic_load(&value); }
+    void store(std::shared_ptr<T> next) { std::atomic_store(&value, std::move(next)); }
+    std::shared_ptr<T> exchange(std::shared_ptr<T> next) {
+        return std::atomic_exchange(&value, std::move(next));
+    }
+};
+#endif
+
 // Published once per game tick, sampled independently by the host
 // PCM mixer and guest sequencer. 128 is unity for both.
 inline std::atomic_uint themeLevel{128};

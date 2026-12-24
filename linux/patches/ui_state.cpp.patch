@@ -33,7 +33,31 @@
 +        recompui::set_cursor_visible(!ultramodern::is_game_started() || is_any_context_shown());
 
          Rml::ElementDocument* current_document = top_mouse_document();
-@@ -704,4 +701,15 @@
+@@ -531,4 +528,23 @@
+
+ void recompui::queue_event(const SDL_Event& event) {
++#ifdef __APPLE__
++    // SDL delivers points on Retina displays, RmlUi expects drawable pixels.
++    // Scale the UI copy on the SDL thread. Keep gameplay deltas unchanged.
++    if (window && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
++                   event.type == SDL_MOUSEBUTTONUP)) {
++        int w = 0, h = 0, pw = 0, ph = 0;
++        SDL_GetWindowSize(window, &w, &h);
++        SDL_GetWindowSizeInPixels(window, &pw, &ph);
++        if (w > 0 && h > 0 && pw > 0 && ph > 0) {
++            auto ui = event;
++            auto& x = ui.type == SDL_MOUSEMOTION ? ui.motion.x : ui.button.x;
++            auto& y = ui.type == SDL_MOUSEMOTION ? ui.motion.y : ui.button.y;
++            x = x * pw / w;
++            y = y * ph / h;
++            ui_event_queue.enqueue(ui);
++            return;
++        }
++    }
++#endif
+     ui_event_queue.enqueue(event);
+ }
+@@ -704,4 +720,15 @@
 
      while (recompui::try_deque_event(cur_event)) {
 +        if (megamix::screens::handle(cur_event)) {
@@ -49,7 +73,7 @@
 +        }
          bool context_capturing_input = recompui::is_context_capturing_input();
          bool context_capturing_mouse = recompui::is_context_capturing_mouse();
-@@ -889,5 +897,16 @@
+@@ -889,5 +916,16 @@
      ui_state->update_focus(mouse_moved, non_mouse_interacted);
 
 -    if (recompui::is_any_context_shown()) {
@@ -67,13 +91,13 @@
 +    else if (overlay || recompui::is_any_context_shown()) {
          if (recompui::is_context_shown(recompui::get_launcher_context_id())) {
              recompui::update_launcher_menu();
-@@ -903,4 +922,5 @@
+@@ -903,4 +941,5 @@
 
          ui_state->render_interface.start(command_list, width, height);
 +        if (video_visible) ui_state->entrance_overlay.draw(*video_renderer, float(width), float(height));
 
          static int prev_width = 0;
-@@ -923,4 +943,5 @@
+@@ -923,4 +962,5 @@
 
      std::lock_guard lock {ui_state_mutex};
 +    megamix::screens::dispose();

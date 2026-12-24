@@ -101,7 +101,11 @@ uint32_t scoreSeed(const fs::path& profile) {
     std::error_code ec;
     if (fs::exists(path,ec)) return readSeed();
     uint32_t value;
+#if defined(__APPLE__)
+    if (getentropy(&value, sizeof value)) return 0;
+#else
     if (getrandom(&value,sizeof value,GRND_NONBLOCK)!=sizeof value) return 0;
+#endif
     if (auto out=std::fopen(path.c_str(),"wx")) {
         std::fprintf(out,"%u\n",value);
         std::fclose(out);

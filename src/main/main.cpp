@@ -16,9 +16,14 @@
 #include <set>
 #include <chrono>
 
+#ifdef __APPLE__
+#include <unistd.h>
+#include <fcntl.h>
+#endif
+
 #define SDL_MAIN_HANDLED
 #include "SDL.h"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 #include "SDL_syswm.h"
 #endif
 #include "nfd.h"
@@ -45,7 +50,7 @@
 #include "librecomp/addresses.hpp" // recomp::alloc (conversion codes export)
 #include "ovl_patches.hpp"
 #include "conversion_music.h"
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 #include "megamix/registry.h"
 #include "megamix/media.h"
 #include "megamix/display.h"
@@ -217,14 +222,29 @@ ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     return {};
 }
 
+#ifdef __APPLE__
+static SDL_MetalView metal_view = nullptr;
+#endif
+
 ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::gfx_data_t) {
     fprintf(stderr, "[wcw] create_window\n");
     uint32_t flags = SDL_WINDOW_RESIZABLE;
 #if defined(RT64_SDL_WINDOW_VULKAN)
     flags |= SDL_WINDOW_VULKAN;
+#elif defined(__APPLE__)
+    flags |= SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
+    int width = 1280, height = 960;
+#ifdef __APPLE__
+    height = 720;
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
+        width = std::min({width, usable.w * 9 / 10, usable.h * 8 / 5});
+        height = width * 9 / 16;
+    }
 #endif
     window = SDL_CreateWindow("WWF No Mercy: Recompiled",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 960, flags);
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (window == nullptr) {
         exit_error("Failed to create window: %s\n", SDL_GetError());
     }
@@ -233,6 +253,16 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     SDL_VERSION(&wmInfo.version);
     SDL_GetWindowWMInfo(window, &wmInfo);
     return ultramodern::renderer::WindowHandle{ wmInfo.info.win.window, GetCurrentThreadId() };
+#elif defined(__APPLE__)
+    SDL_SysWMinfo info{};
+    SDL_VERSION(&info.version);
+    if (!SDL_GetWindowWMInfo(window, &info) || info.subsystem != SDL_SYSWM_COCOA) {
+        exit_error("Failed to access the Cocoa window: %s\n", SDL_GetError());
+    }
+    metal_view = SDL_Metal_CreateView(window);
+    void* layer = metal_view ? SDL_Metal_GetLayer(metal_view) : nullptr;
+    if (!layer) exit_error("Failed to initialise Metal: %s\n", SDL_GetError());
+    return ultramodern::renderer::WindowHandle{ info.info.cocoa.window, layer };
 #else
     return ultramodern::renderer::WindowHandle{ window };
 #endif
@@ -471,7 +501,7 @@ void queue_samples(int16_t* audio_data, size_t sample_count) {
         }
     }
     uint32_t queued_frames_before = (uint32_t)get_frames_remaining();
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     megamix::media::mix(buf.data(), sample_count, g_sample_rate, volume, queued_frames_before);
 #endif
     if (g_audio_device) {
@@ -1121,7 +1151,7 @@ static void register_texture_packs(const std::filesystem::path& app_folder, bool
     }
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 // The config reader falls back to graphics.json.bak. Keep both generations
 // together outside the loader's search path, including after repeated resets.
 static bool reset_graphics_files(const std::filesystem::path& folder) {
@@ -1163,7 +1193,7 @@ static bool reset_graphics_files(const std::filesystem::path& folder) {
 #endif
 
 int main(int argc, char** argv) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     bool reset_graphics = false;
     bool print_config_dir = false;
     std::filesystem::path revenge_rom;
@@ -1191,7 +1221,7 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "--start") == 0) {
             start_stored = true;
         }
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         else if (strcmp(argv[i], "--revenge") == 0) {
             if (++i == argc || !*argv[i]) {
                 fprintf(stderr, "--revenge requires a path to WCW/nWo Revenge (USA).\n");
@@ -1220,7 +1250,7 @@ int main(int argc, char** argv) {
         }
 #endif
         else if (strcmp(argv[i], "--help") == 0) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
             puts("NoMercyRecompiled [--rom PATH | --start] [--dump-textures] [--reset-graphics] [--native-60]\n"
                  "  --megamix CARD    Play exhibition, raw, nitro or P1,CPU,venue.\n"
                  "                    Use roster names with raw or nitro. Example: rock,ddp,nitro.\n"
@@ -1249,22 +1279,33 @@ int main(int argc, char** argv) {
         }
     }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     // Steam and desktop shortcuts may supply a different working directory.
     // Resolve relative inputs first. RT64 and the UI look for files beside the binary.
     if (!startup_rom.empty()) startup_rom = std::filesystem::absolute(startup_rom);
     if (const char* path = getenv("APP_FOLDER_PATH"); path && *path) {
         setenv("APP_FOLDER_PATH", std::filesystem::absolute(path).c_str(), 1);
     }
+#if defined(__linux__)
     else if (const char* config = getenv("XDG_CONFIG_HOME"); config && config[0] == '/') {
         setenv("APP_FOLDER_PATH", (std::filesystem::path(config) / "NoMercyRecompiled").c_str(), 1);
     }
+#endif
     else {
         unsetenv("APP_FOLDER_PATH");
     }
     std::error_code location_error;
+#ifdef __APPLE__
+    // Finder launches with an arbitrary working directory. Leave user data in Application Support.
+    std::filesystem::current_path(recompui::file::get_program_path(), location_error);
+    const char* path = getenv("PATH");
+    std::string search = path && *path ? path : "/usr/bin:/bin:/usr/sbin:/sbin";
+    search += ":/opt/homebrew/bin:/usr/local/bin";
+    setenv("PATH", search.c_str(), 1);
+#else
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", location_error);
     if (!location_error) std::filesystem::current_path(exe.parent_path(), location_error);
+#endif
     if (location_error || !std::filesystem::is_regular_file("assets/InterVariable.ttf")) {
         fprintf(stderr, "Cannot find launcher assets. Extract the entire folder alongside NoMercyRecompiled.\n");
         return 1;
@@ -1277,7 +1318,7 @@ int main(int argc, char** argv) {
     // Set before anything that resolves the app folder (logging below, config path later).
     recompui::programconfig::set_program_name("WWF No Mercy: Recompiled");
     recompui::programconfig::set_program_id(u8"NoMercyRecompiled");
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     if (print_config_dir) {
         puts(recompui::file::get_app_folder_path().c_str());
         return 0;
@@ -1293,6 +1334,21 @@ int main(int argc, char** argv) {
 
 #ifdef _WIN32
     wcw_setup_logging(show_console);
+#elif defined(__APPLE__)
+    // Finder normally discards diagnostics. Retain one log for the most recent run.
+    if (!show_console && !isatty(STDERR_FILENO)) {
+        auto folder = recompui::file::get_app_folder_path();
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        if (!ec) {
+            int fd = ::open((folder / "NoMercyRecompiled.log").c_str(),
+                O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0600);
+            if (fd >= 0) {
+                dup2(fd, STDERR_FILENO);
+                if (fd != STDERR_FILENO) close(fd);
+            }
+        }
+    }
 #endif
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
@@ -1434,7 +1490,7 @@ int main(int argc, char** argv) {
     }
     recomp::register_config_path(app_folder);
     megamix::prompts::init(app_folder);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     if (!revenge_rom.empty() && !megamix::importDonor(app_folder, revenge_rom)) {
         fprintf(stderr, "Cannot import Revenge. Check the USA ROM or ZIP and the profile's write permissions.\n");
         return 1;
@@ -1530,7 +1586,7 @@ int main(int argc, char** argv) {
     // tab doesn't exist, set_tab is a no-op and the config UI opens on General instead.
     recompui::config::create_mods_tab();
     recompui::config::finalize();
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     recompui::config::sync_launch_graphics();
 #endif
 
@@ -1548,7 +1604,7 @@ int main(int argc, char** argv) {
     }
     if (start_stored) recomp::check_all_stored_roms();
     const bool autoboot = !startup_rom.empty() || (start_stored && recomp::is_rom_valid(game_id));
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     if (exhibition && !autoboot) {
         fprintf(stderr, "Load the No Mercy USA Rev 1 ROM in the launcher first, or add --rom PATH.\n");
         return 1;
@@ -1590,7 +1646,7 @@ int main(int argc, char** argv) {
                 supported_games[0].thumbnail_bytes,
                 recompui::GameOptionsMenuLayout::Center);
             game_options_menu->add_start_game_or_load_rom_option();
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
             // Keep the regular start button and conversion picker independent.
             auto launch_megamix = [] {
                 constexpr auto card = megamix::nitro;
@@ -1807,13 +1863,16 @@ int main(int argc, char** argv) {
     fprintf(stderr, "[wcw] calling recomp::start...\n");
     recomp::start(version, {}, rsp_callbacks, renderer_callbacks, audio_callbacks,
         input_callbacks, gfx_callbacks, events_callbacks, error_callbacks, threads_callbacks);
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     megamix::media::shutdown();
 #endif
     fprintf(stderr, "[wcw] recomp::start returned\n");
 
 #ifndef __linux__
     NFD_Quit();
+#endif
+#ifdef __APPLE__
+    if (metal_view) SDL_Metal_DestroyView(metal_view);
 #endif
     return 0;
 }

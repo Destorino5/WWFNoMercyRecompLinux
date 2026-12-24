@@ -14,7 +14,7 @@
 namespace megamix::reels {
 using Image = std::shared_ptr<const media::Frame>;
 using Bytes = revenge::Bytes;
-inline std::atomic<Image> wall{}, viewer{};
+inline media::SharedSlot<const media::Frame> wall{}, viewer{};
 
 inline std::vector<uint8_t> localFile(Bytes rom, unsigned id) {
     constexpr unsigned base=0x1bd150, table=0x16c31d8;

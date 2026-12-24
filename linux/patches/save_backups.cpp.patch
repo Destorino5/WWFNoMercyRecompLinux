@@ -1,0 +1,14 @@
+--- a/lib/N64ModernRuntime/librecomp/src/save_backups.cpp
++++ b/lib/N64ModernRuntime/librecomp/src/save_backups.cpp
+@@ -117,9 +117,10 @@
+             if (ec) {
+                 return std::nullopt;
+             }
+
+-            const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
++            const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
++                std::chrono::file_clock::to_sys(ftime));
+             return from_time_t(std::chrono::system_clock::to_time_t(sys));
+         }
+
+         // The note holds two lines: the save file's name and the backup's name (both in the save's folder tree).

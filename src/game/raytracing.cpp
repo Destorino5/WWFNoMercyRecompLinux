@@ -128,7 +128,7 @@ extern "C" void wcw_rt_latch_camera_multiply(uint8_t* rdram, uint32_t view_vaddr
     }
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 // The match thread restores the pose as soon as the graphics thread has
 // packed the matrices. Keep the matching camera for all tasks in this frame.
 namespace {
@@ -158,7 +158,7 @@ extern "C" uint32_t wcw_rt_emit_camera(uint8_t* rdram, uint32_t gfx) {
     const uint32_t* projection = camera_proj;
     const uint32_t* combined = &rdram_word(rdram, CAMERA_MATRIX);
     const uint32_t* viewSource = camera_view;
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     if (usePackedCamera) {
         projection = packedProj;
         combined = packedVP;

@@ -1,8 +1,13 @@
 #pragma once
 
 #include "pyro.h"
+#if defined(__APPLE__)
+#include "shaders/PyroVS.hlsl.metal.h"
+#include "shaders/PyroPS.hlsl.metal.h"
+#else
 #include "shaders/PyroVS.hlsl.spirv.h"
 #include "shaders/PyroPS.hlsl.spirv.h"
+#endif
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -78,8 +83,13 @@ struct Pipeline {
         layoutBuilder.addPushConstant(0, 0, sizeof(Constants), RenderShaderStageFlag::VERTEX | RenderShaderStageFlag::PIXEL);
         layoutBuilder.end();
         layout = layoutBuilder.create(device);
+#if defined(__APPLE__)
+        auto vs = device->createShader(PyroVSBlobMSL, std::size(PyroVSBlobMSL), "VSMain", RenderShaderFormat::METAL);
+        auto ps = device->createShader(PyroPSBlobMSL, std::size(PyroPSBlobMSL), "PSMain", RenderShaderFormat::METAL);
+#else
         auto vs = device->createShader(PyroVSBlobSPIRV, std::size(PyroVSBlobSPIRV), "VSMain", RenderShaderFormat::SPIRV);
         auto ps = device->createShader(PyroPSBlobSPIRV, std::size(PyroPSBlobSPIRV), "PSMain", RenderShaderFormat::SPIRV);
+#endif
         if (!vs || !ps || !layout) return;
         RenderGraphicsPipelineDesc desc;
         desc.pipelineLayout = layout.get();
@@ -99,7 +109,11 @@ struct Pipeline {
         b.blendOpAlpha = RenderBlendOperation::ADD;
         b.renderTargetWriteMask = uint8_t(RenderColorWriteEnable::RED) | uint8_t(RenderColorWriteEnable::GREEN) | uint8_t(RenderColorWriteEnable::BLUE);
         pipeline = device->createGraphicsPipeline(desc);
+#if defined(__APPLE__)
+        if (!pipeline) {
+#else
         if (!pipeline || !static_cast<plume::VulkanGraphicsPipeline *>(pipeline.get())->vk) {
+#endif
             pipeline.reset();
             std::fprintf(stderr, "[megamix] Pyro pipeline unavailable. Original scene retained.\n");
         }
