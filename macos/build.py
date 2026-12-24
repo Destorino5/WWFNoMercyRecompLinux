@@ -39,7 +39,7 @@ def main():
                            "-DNOMERCY_GENERATED_DIR=" + str(common.GENERATED),
                            "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0")
     cmd = [sys.executable, ROOT / "macos/package.py", build / common.GAME,
-           "--output", build / "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64.zip"]
+           "--output", build / "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64-r2.zip"]
     if args.art:
         cmd.extend(["--art", args.art.resolve()])
     subprocess.run(cmd, check=True)

@@ -1,6 +1,12 @@
 WWF No Mercy Recompiled • AKI Megamix Test 12.5
 Apple silicon • macOS 14 or later • Metal
-Experimental Mac build 1
+Experimental Mac build 2
+
+Updating from build 1
+
+Quit the old app and replace it in Applications. Keep your existing profile.
+This build changes how Mac mods load and how the launcher shows alerts.
+If both games are already imported, go straight to Start Game or AKI Megamix.
 
 First launch
 

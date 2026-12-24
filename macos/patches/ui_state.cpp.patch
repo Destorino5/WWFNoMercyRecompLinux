@@ -1,0 +1,15 @@
+--- a/ui_state.cpp
++++ b/ui_state.cpp
+@@ -973,8 +973,10 @@
+ }
+
+ void recompui::message_box(const char* msg) {
+-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
+-    printf("[ERROR] %s\n", msg);
++    // Launcher clicks run on the presentation thread. This helper copies
++    // both strings and presents the alert on the AppKit main queue.
++    fprintf(stderr, "[ERROR] %s\n", msg);
++    recompui::file::show_error_message_box(recompui::programconfig::get_program_name().data(), msg);
+ }
+
+ void recompui::show_context(ContextId context, std::string_view param) {

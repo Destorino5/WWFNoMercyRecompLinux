@@ -11,12 +11,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "NoMercyRecompiled"
-ARCHIVE = "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64.zip"
+ARCHIVE = "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64-r2.zip"
 INFO = dict(CFBundleName=NAME, CFBundleDisplayName="No Mercy Recompiled",
             CFBundleIdentifier="io.github.destorino5.nomercyrecompiled",
             CFBundleExecutable=NAME, CFBundlePackageType="APPL",
-            CFBundleInfoDictionaryVersion="6.0", CFBundleVersion="12.5.1",
-            CFBundleShortVersionString="12.5.1", CFBundleIconFile="NoMercy.icns",
+            CFBundleInfoDictionaryVersion="6.0", CFBundleVersion="12.5.2",
+            CFBundleShortVersionString="12.5.2", CFBundleIconFile="NoMercy.icns",
             CFBundleDevelopmentRegion="en", LSMinimumSystemVersion="14.0",
             LSApplicationCategoryType="public.app-category.sports-games",
             NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",

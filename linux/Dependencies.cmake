@@ -12,13 +12,19 @@ function(linux_patch_file target source result)
     execute_process(COMMAND "${PATCH_EXECUTABLE}" -s -f -F 0
             -o "${output}.tmp" "${input}" "${diff}"
         COMMAND_ERROR_IS_FATAL ANY)
-    set(extra "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/megamix/pyro_${name}.patch")
-    if (EXISTS "${extra}")
+    set(extras "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/megamix/pyro_${name}.patch")
+    if (APPLE)
+        list(APPEND extras "${CMAKE_SOURCE_DIR}/macos/patches/${name}.patch")
+    endif()
+    foreach(extra IN LISTS extras)
+        if (NOT EXISTS "${extra}")
+            continue()
+        endif()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${extra}")
         execute_process(COMMAND "${PATCH_EXECUTABLE}" -s -f -F 0
             -o "${output}.pass" "${output}.tmp" "${extra}" COMMAND_ERROR_IS_FATAL ANY)
         file(RENAME "${output}.pass" "${output}.tmp")
-    endif()
+    endforeach()
     configure_file("${output}.tmp" "${output}" COPYONLY)
     file(REMOVE "${output}.tmp")
     set(${result} "${output}" PARENT_SCOPE)
@@ -129,12 +135,29 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${mm}/install_hooks.py" "${mm_src}" "${mm_out}"
     COMMAND_ERROR_IS_FATAL ANY)
 include("${mm_out}/units.cmake")
-foreach(unit IN LISTS MEGAMIX_UNITS)
-    set_source_files_properties("${mm_src}/${unit}" PROPERTIES HEADER_FILE_ONLY TRUE)
-    set_source_files_properties("${mm_out}/${unit}" PROPERTIES
-        INCLUDE_DIRECTORIES "${mm_src};${CMAKE_CURRENT_LIST_DIR}")
-    target_sources(RecompiledFuncs PRIVATE "${mm_out}/${unit}")
-endforeach()
+if (APPLE)
+    # Instrument the final game units, including the Megamix replacements.
+    set(mac "${CMAKE_SOURCE_DIR}/macos")
+    set(mac_units "${CMAKE_CURRENT_BINARY_DIR}/mac-game")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mac}/dispatch.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${mac}/dispatch.py"
+        "${mm_src}" "${mm_out}" "${mac_units}" ${MEGAMIX_UNITS} COMMAND_ERROR_IS_FATAL ANY)
+    set_source_files_properties(${FUNC_C_SOURCES} PROPERTIES HEADER_FILE_ONLY TRUE)
+    target_include_directories(RecompiledFuncs PRIVATE "${mac}" "${mac_units}" "${mm_src}" "${CMAKE_CURRENT_LIST_DIR}")
+    target_sources(RecompiledFuncs PRIVATE "${mac}/dispatch.c")
+    foreach(source IN LISTS FUNC_C_SOURCES)
+        get_filename_component(unit "${source}" NAME)
+        target_sources(RecompiledFuncs PRIVATE "${mac_units}/${unit}")
+    endforeach()
+    target_include_directories(librecomp PRIVATE "${mac}")
+else()
+    foreach(unit IN LISTS MEGAMIX_UNITS)
+        set_source_files_properties("${mm_src}/${unit}" PROPERTIES HEADER_FILE_ONLY TRUE)
+        set_source_files_properties("${mm_out}/${unit}" PROPERTIES
+            INCLUDE_DIRECTORIES "${mm_src};${CMAKE_CURRENT_LIST_DIR}")
+        target_sources(RecompiledFuncs PRIVATE "${mm_out}/${unit}")
+    endforeach()
+endif()
 
 target_include_directories(NoMercyRecompiled PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 target_sources(NoMercyRecompiled PRIVATE

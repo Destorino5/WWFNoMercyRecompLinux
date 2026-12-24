@@ -1,0 +1,26 @@
+--- a/recomp.cpp
++++ b/recomp.cpp
+@@ -970,6 +970,7 @@
+                     std::vector<recomp::mods::ModLoadErrorDetails> mod_load_errors;
+                     {
+                         std::lock_guard lock { mod_context_mutex };
++                        fprintf(stderr, "[mac boot] Loading mods\n");
+                         mod_load_errors = mod_context->load_mods(game_entry, current_game_mode_id, rdram, recomp::mod_rdram_start, mod_ram_used);
+                     }
+
+@@ -1006,13 +1007,15 @@
+                     }
+                 }
+
++                fprintf(stderr, "[mac boot] Mods ready, guest mod memory %u bytes\n", mod_ram_used);
+                 recomp::init_heap(rdram, recomp::mod_rdram_start + mod_ram_used);
+
+                 save_type = game_entry.save_type;
+                 ultramodern::init_saving(rdram);
+
+                 try {
++                    fprintf(stderr, "[mac boot] Entering game\n");
+                     game_entry.entrypoint(rdram, context);
+                 } catch (ultramodern::thread_terminated& terminated) {
+
+                 }
