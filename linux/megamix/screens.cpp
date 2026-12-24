@@ -5,17 +5,21 @@
 #include "media.h"
 #include "native60_timing.h"
 #include "SDL.h"
+#if !defined(__APPLE__)
 #include "nfd.h"
-#if defined(__APPLE__)
-#include <dispatch/dispatch.h>
-#include <pthread.h>
 #endif
 #include "recompui/recompui.h"
 #include "librecomp/game.hpp"
 #include <chrono>
 #include <cstdio>
 #include <future>
+#include <set>
 #include <sstream>
+#include <string>
+
+#if defined(__APPLE__)
+std::future<std::string> nm_mac_pick_media(bool folder);
+#endif
 
 namespace megamix::screens {
 namespace {
@@ -71,7 +75,7 @@ body {background-color:#0b101c;}
 .header {height:44dp; color:#95aac9; font-size:21dp; font-weight:bold;}
 .name {line-height:30dp; width:28%; padding-left:12dp; font-size:25dp;}
 .asset {width:36%; display:flex; align-items:center;}
-.path {flex:1; padding:13dp 12dp; background-color:#17253a; color:#e6efff; white-space:nowrap;
+.path {flex:1; min-width:0dp; padding:13dp 12dp; background-color:#17253a; color:#e6efff; white-space:nowrap;
   overflow:hidden; cursor:pointer; border-radius:7dp; font-size:23dp;}
 .tube {font-size:21dp; padding:12dp 10dp; margin-right:9dp; color:#f5bd4b; background-color:#202e47; border-radius:7dp; cursor:pointer;}
 .tube:hover {background-color:#355882; color:#ffffff;}
@@ -81,7 +85,7 @@ body {background-color:#0b101c;}
 .warn {color:#ffb475;}
 .rows {height:669dp;}
 .footer {display:flex; align-items:center; height:66dp;}
-.status {flex:1; color:#b7c9e3; font-size:23dp; white-space:nowrap; overflow:hidden; }
+.status {flex:1; min-width:0dp; color:#b7c9e3; font-size:23dp; white-space:nowrap; overflow:hidden; }
 .detail {font-size:21dp; color:#98b1d1; overflow:hidden; height:55dp; word-break:break-all;}
 )css";
 
@@ -90,6 +94,39 @@ struct Manager final : Rml::EventListener {
     fs::path dir;
     Settings config;
     Map original, edits;
+    // Missing-file badges are a snapshot. A scroll, filter, click or hover
+    // must never stat the user's file (possibly on a disconnected volume).
+    std::set<fs::path> missingFiles;
+    std::future<std::set<fs::path>> validation;
+    bool recheck=false;
+    void validate() {
+        if (validation.valid()) { recheck=true; return; }
+        recheck=false;
+        try {
+            validation=std::async(std::launch::async,[files=edits] {
+                std::set<fs::path> checked, missing;
+                for (const auto& [key,pair]:files) for (const auto& file:pair)
+                    if (!file.empty() && checked.insert(file).second && !playable(file))
+                        missing.insert(file);
+                return missing;
+            });
+        } catch (...) { message="Could not check for missing files."; }
+    }
+    void checkFiles() {
+        if (!validation.valid() || validation.wait_for(0s)!=std::future_status::ready) return;
+        try {
+            auto missing=validation.get();
+            if (!recheck && missing!=missingFiles) { missingFiles=std::move(missing); dirty=true; }
+        } catch (...) { message="Could not check for missing files."; dirty=true; }
+        if (recheck) validate();
+    }
+    string hover, lastDetail;
+    bool detailChanged=false;
+    Clock::time_point nextScroll{};
+#if defined(__APPLE__)
+    std::future<string> picker;
+    string pickCommand;
+#endif
     Scan result;
     std::future<Scan> pending;
     std::stop_source cancel, stopImport;
@@ -145,6 +182,7 @@ struct Manager final : Rml::EventListener {
             original=edits=effective(dir/"media",config);
             message="Saved. "+to_string(result.unavailable)+" unavailable files kept their old paths. Check Missing.";
             changed=discarding=review=false;
+            validate();
             assigned=true;
             query.clear();
             page=0;
@@ -164,8 +202,9 @@ struct Manager final : Rml::EventListener {
         auto* el=event.GetTargetElement();
         while (el && el!=doc) {
             if (event.GetId()==Rml::EventId::Mouseover && el->HasAttribute("data-path")) {
-                if (auto* field=doc->GetElementById("detail"))
-                    field->SetInnerRML(esc(el->GetAttribute<string>("data-path","")));
+                // Defer layout until the pointer event has finished bubbling.
+                hover=el->GetAttribute<string>("data-path","");
+                detailChanged=true;
                 break;
             }
             if (event.GetId()==Rml::EventId::Click && el->HasAttribute("data-do")) {
@@ -186,6 +225,12 @@ struct Manager final : Rml::EventListener {
         page=reviewIndex=0;
         discarding=assigned=review=changed=false;
         dirty=true;
+#if defined(__APPLE__)
+        std::fprintf(stderr,"[entrances] opened, %zu saved assignments\n",config.paths.size());
+#endif
+        nextScroll={};
+        missingFiles.clear();
+        validate();
         doc=make(context,style,true);
         if (doc) {
             doc->AddEventListener(Rml::EventId::Click,this);
@@ -193,6 +238,10 @@ struct Manager final : Rml::EventListener {
         }
     }
     void finish() {
+#if defined(__APPLE__)
+        picker={};
+        pickCommand.clear();
+#endif
         stopSave.request_stop();
         cancel.request_stop();
         stopImport.request_stop();
@@ -202,21 +251,10 @@ struct Manager final : Rml::EventListener {
         doc->RemoveEventListener(Rml::EventId::Mouseover,this);
         close(doc);
     }
+#if !defined(__APPLE__)
     fs::path browse(bool folder) {
         nfdnchar_t* file=nullptr;
-        nfdresult_t status = NFD_CANCEL;
-        auto pick = [&] {
-            status = folder ? NFD_PickFolderN(&file, nullptr) : NFD_OpenDialogN(&file, nullptr, 0, nullptr);
-        };
-#if defined(__APPLE__)
-        // The library runs on the presentation thread. AppKit panels must run on the main thread.
-        if (!pthread_main_np()) {
-            dispatch_sync_f(dispatch_get_main_queue(), &pick, [](void* p) {
-                (*static_cast<decltype(pick)*>(p))();
-            });
-        } else
-#endif
-        pick();
+        const auto status=folder ? NFD_PickFolderN(&file, nullptr) : NFD_OpenDialogN(&file, nullptr, 0, nullptr);
         if (status!=NFD_OKAY) {
             if (status==NFD_ERROR) message="File picker unavailable.";
             return {};
@@ -225,6 +263,7 @@ struct Manager final : Rml::EventListener {
         NFD_FreePathN(file);
         return selected;
     }
+#endif
     void applyScan() {
         if(!pending.valid() || pending.wait_for(0s)!=std::future_status::ready) return;
         dirty=true;
@@ -241,6 +280,7 @@ struct Manager final : Rml::EventListener {
             }
         }
         changed|=applied>0;
+        if (applied) validate();
         message=to_string(applied)+" matched   /   "+to_string(result.skipped)+" kept   /   "+
             to_string(result.review.size())+" to review"+(result.error?"   /   Some folders unreadable":"");
         page=reviewIndex=0;
@@ -261,8 +301,23 @@ struct Manager final : Rml::EventListener {
             checkSave();
             return;
         }
+        checkFiles();
+#if defined(__APPLE__)
+        fs::path picked;
+        if (picker.valid()) {
+            action.clear();
+            if (picker.wait_for(0s)!=std::future_status::ready) return;
+            try { picked=picker.get(); }
+            catch (...) { message="Could not read the selection. Check the file and its permissions."; dirty=true; return; }
+            if (picked.empty()) return;
+            action=std::exchange(pickCommand,{});
+        }
+#endif
         if (action.empty()) return;
         string cmd=std::exchange(action,{});
+#if defined(__APPLE__)
+        std::fprintf(stderr,"[entrances] %s page=%zu\n",cmd.c_str(),page+1);
+#endif
         dirty=true;
         if (cmd=="stop" || (cmd=="close" && !selectedID.empty())) {
             selectedID.clear();
@@ -330,10 +385,21 @@ struct Manager final : Rml::EventListener {
                                      : "New files will use their original paths. Existing copies stay in your profile.";
         }
         if (cmd=="stats") {config.diagnostics=!config.diagnostics;changed=true;}
-        if (cmd=="next") ++page;
+        if (cmd=="next" && (page+1)*rows<order.size()) ++page;
         if (cmd=="prev" && page) --page;
         if (cmd=="filter") {assigned=!assigned;page=0;}
         if (cmd=="reset") {query.clear(); page=0; assigned=false;}
+#if defined(__APPLE__)
+        const bool selectFolder=cmd=="scan" && !pending.valid();
+        if (picked.empty() && (selectFolder || (cmd.starts_with("set") && !review))) {
+            try {
+                pickCommand=cmd;
+                picker=nm_mac_pick_media(selectFolder);
+            } catch (...) { message="File picker unavailable."; }
+            return;
+        }
+        auto browse=[&](bool) { return picked; };
+#endif
         if (cmd=="scan" && !pending.valid()) {
             if (auto folder=browse(true);!folder.empty()) {
                 message="Scanning "+folder.filename().string()+"...";
@@ -362,11 +428,20 @@ struct Manager final : Rml::EventListener {
             } else {
                 fs::path selected=review ? result.review.at(reviewIndex) : browse(false);
                 if (selected.empty()) return;
-                if (!playable(selected) || type(selected)!=track) {
+                // The Mac panel validates the file off the UI thread.
+                // The directory scanner already checked review candidates.
+#if !defined(__APPLE__)
+                if (!review && !playable(selected)) {
+                    message="Select a readable, non-empty file.";
+                    return;
+                }
+#endif
+                if (type(selected)!=track) {
                     message=track==Video?"Choose a supported local video.":"Choose a supported local audio file.";
                     return;
                 }
                 path=selected;
+                validate();
                 if (review) {
                     result.review.erase(result.review.begin()+reviewIndex);
                     if (reviewIndex>=result.review.size()) reviewIndex=0;
@@ -378,8 +453,15 @@ struct Manager final : Rml::EventListener {
         }
     }
     void render() {
-        if (!doc || !dirty) return;
+        if (!doc) return;
+        if (!dirty && detailChanged && hover!=lastDetail) {
+            if (auto* field=doc->GetElementById("detail")) field->SetInnerRML(esc(hover));
+            lastDetail=hover;
+        }
+        detailChanged=false;
+        if (!dirty) return;
         dirty=false;
+        lastDetail.clear();
         if (saving.valid()) {
             doc->SetInnerRML("<div class='box'><div class='toolbar'><div class='heading'>Entrances</div>"
                 "<div class='action' data-do='close'>Cancel</div></div><div>"+esc(message)+"</div>"
@@ -431,7 +513,7 @@ struct Manager final : Rml::EventListener {
             for (unsigned k=0;k<2;++k) {
                 auto& p=pair[k];
                 string field=to_string(k)+to_string(i);
-                const bool missing=!p.empty() && !playable(p);
+                const bool missing=!p.empty() && missingFiles.contains(p);
                 const bool edited=p!=original.at(e.key())[k];
                 string fallback = !k ? "Choose video" : (pair[0].empty()?"Choose music":"Use video audio");
                 if (const auto* g=catalogue::group(e)) {
@@ -463,6 +545,9 @@ struct Manager final : Rml::EventListener {
             }
             html<<"</div><div class='detail'>Only import videos you have permission to download. Requires yt-dlp, FFmpeg and Python 3.</div></div>";
             doc->SetInnerRML(html.str());
+#if defined(__APPLE__)
+        std::fprintf(stderr,"[entrances] updated page=%zu of %zu\n",page+1,count);
+#endif
             return;
         }
         if (review && !discarding) html<<"Click the matching "<<(type(result.review[reviewIndex])==Video?"video":"music")<<" slot for "
@@ -475,6 +560,9 @@ struct Manager final : Rml::EventListener {
             <<(review?esc(result.review[reviewIndex].string()):"Hover over a file for its full path. Use the mouse wheel or Page Up and Page Down to browse.")
             <<"</div></div>";
         doc->SetInnerRML(html.str());
+#if defined(__APPLE__)
+        std::fprintf(stderr,"[entrances] updated page=%zu of %zu\n",page+1,count);
+#endif
     }
 } manager;
 
@@ -510,6 +598,13 @@ bool handle(const SDL_Event& event) {
         diagnostics=!diagnostics; return true;
     }
     if (!manager.doc) return false;
+#if defined(__APPLE__)
+    // AppKit owns input while its sheet is open. Do not let a click land
+    // on the row behind it, even if a pending scan has changed the list.
+    if (manager.picker.valid() && ((event.type>=SDL_KEYDOWN && event.type<=SDL_TEXTINPUT) ||
+        (event.type>=SDL_MOUSEMOTION && event.type<=SDL_MOUSEWHEEL) ||
+        (event.type>=SDL_CONTROLLERAXISMOTION && event.type<=SDL_CONTROLLERBUTTONUP))) return true;
+#endif
     if (manager.saving.valid()) {
         if ((event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_ESCAPE) ||
             (event.type==SDL_CONTROLLERBUTTONDOWN && event.cbutton.button==SDL_CONTROLLER_BUTTON_B))
@@ -520,7 +615,14 @@ bool handle(const SDL_Event& event) {
     }
     if (event.type==SDL_CONTROLLERAXISMOTION || event.type==SDL_KEYUP) return true;
     if (event.type==SDL_MOUSEWHEEL) {
-        manager.request(event.wheel.y>0?"prev":"next"); return true;
+        // A trackpad can send dozens of momentum events in a single flick.
+        // Horizontal motion and zero deltas must not advance a page.
+        const auto now=Clock::now();
+        if (event.wheel.y && now>=manager.nextScroll && manager.action.empty()) {
+            manager.request(event.wheel.y>0?"prev":"next");
+            manager.nextScroll=now+125ms;
+        }
+        return true;
     }
     if (event.type==SDL_CONTROLLERBUTTONDOWN || event.type==SDL_CONTROLLERBUTTONUP) {
         if (event.cbutton.button==SDL_CONTROLLER_BUTTON_B && event.type==SDL_CONTROLLERBUTTONDOWN)

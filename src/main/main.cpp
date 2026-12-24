@@ -224,6 +224,8 @@ ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
 
 #ifdef __APPLE__
 static SDL_MetalView metal_view = nullptr;
+extern "C" void nm_mac_window_prepare(void*);
+extern "C" void nm_mac_window_shown(void*);
 #endif
 
 ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::gfx_data_t) {
@@ -232,7 +234,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 #if defined(RT64_SDL_WINDOW_VULKAN)
     flags |= SDL_WINDOW_VULKAN;
 #elif defined(__APPLE__)
-    flags |= SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI;
+    flags |= SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
 #endif
     int width = 1280, height = 960;
 #ifdef __APPLE__
@@ -262,6 +264,9 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     metal_view = SDL_Metal_CreateView(window);
     void* layer = metal_view ? SDL_Metal_GetLayer(metal_view) : nullptr;
     if (!layer) exit_error("Failed to initialise Metal: %s\n", SDL_GetError());
+    nm_mac_window_prepare(info.info.cocoa.window);
+    SDL_ShowWindow(window);
+    nm_mac_window_shown(info.info.cocoa.window);
     return ultramodern::renderer::WindowHandle{ info.info.cocoa.window, layer };
 #else
     return ultramodern::renderer::WindowHandle{ window };

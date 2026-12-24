@@ -15,7 +15,7 @@ import build as common
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("rom", type=Path)
-    p.add_argument("--art", type=Path, help="Optional local Test 12.5 assets/megamix folder")
+    p.add_argument("--art", type=Path, help="Optional local Test 12.6 assets/megamix folder")
     p.add_argument("-j", "--jobs", type=int, default=min(6, os.cpu_count() or 2))
     p.add_argument("--generate-only", action="store_true", help="Only create native tools and game units")
     args = p.parse_args()
@@ -39,7 +39,7 @@ def main():
                            "-DNOMERCY_GENERATED_DIR=" + str(common.GENERATED),
                            "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0")
     cmd = [sys.executable, ROOT / "macos/package.py", build / common.GAME,
-           "--output", build / "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64-r2.zip"]
+           "--output", build / "NoMercyRecompiled-Megamix-Test12.6-macOS-arm64.zip"]
     if args.art:
         cmd.extend(["--art", args.art.resolve()])
     subprocess.run(cmd, check=True)

@@ -26,7 +26,7 @@ inline constexpr unsigned count=0;
 #else
 inline constexpr unsigned count=std::size(people);
 #endif
-inline constexpr unsigned pages=count?2:0;
+inline constexpr unsigned pages=count?1:0;
 constexpr bool separate(unsigned id) { return id-first<count; }
 // Only filter new selections. A saved ordinal plus its old Type remains a
 // valid native record, including in Championship scripts and old PPV cards.

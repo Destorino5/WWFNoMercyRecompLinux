@@ -1,8 +1,16 @@
 # AKI Megamix on Apple silicon
 
-Test 12.5 targets macOS 14 or later. See [ReadMe.txt](ReadMe.txt) for first launch and testing.
+Test 12.6 targets macOS 14 or later. See [ReadMe.txt](ReadMe.txt) for first launch and testing.
 
-## Mac build 2
+## Test 12.6
+
+The quit report from 12.5.2 shows the RT64 Workload thread draining its autorelease pool. The Metal command list retains its buffer and both auxiliary encoders until their explicit releases. A submit-local pool drains temporary objects. The GPU holds references to page resources until it completes the command buffer.
+
+SDL orders the Metal window on screen after Cocoa receives its regular window role and accessibility subrole. The startup log records the window ID, level and role. Verify thumbnail discovery using lwouis’s AltTab on macOS.
+
+The media picker runs as a nonblocking AppKit sheet. The presenter polls its completion on subsequent frames. Entrance file status checks run in the background. Trackpad momentum is bounded and horizontal or zero wheel deltas leave the page alone. If the launcher hangs, collect an Activity Monitor sample and keep the log from that run. See the [test checklist](../docs/megamix-test-12.6.md).
+
+## Test 12.5 Mac build 2
 
 Three launch reports pointed to the same attempted write to the signed game function at guest address `0x800012B0`. Camera, Cheats and Quick Match all register hooks there. The Mac build now generates a dispatch slot for each recompiled function after the Megamix edits. Direct calls and overlay lookups still use the original function address. Mod loading updates the destination in data memory. Unloading clears every slot before releasing the generated code, including hooks that have no explicit replacement record. A mod targeting an unsupported native routine fails to load safely.
 
@@ -45,7 +53,7 @@ cmake -S . -B build-macos/target -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-macos/target --target NoMercyRecompiled
 python3 macos/package.py build-macos/target/NoMercyRecompiled \
     --art "/path/to/assets/megamix" --rcodesign "/path/to/rcodesign" \
-    --output build-macos/NoMercyRecompiled-Megamix-Test12.5-macOS-arm64-r2.zip
+    --output build-macos/NoMercyRecompiled-Megamix-Test12.6-macOS-arm64.zip
 ```
 
 Pass `--notice` once per additional static dependency licence. Cross builds use RT64's pinned Linux DXC and SPIRV-Cross to embed the Metal shader sources. Metal compiles them on the Mac and the renderer shares libraries across shader variants. Native Xcode builds use precompiled metallibs. The package check verifies the ad hoc CodeDirectory, property list and all sealed resources. On the Mac, run `codesign --verify --strict --verbose=2 NoMercyRecompiled.app` on the extracted app. Only a Mac can test Metal compilation, rendering, audio, controller behaviour and pacing.

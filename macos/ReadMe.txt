@@ -1,11 +1,11 @@
-WWF No Mercy Recompiled • AKI Megamix Test 12.5
+WWF No Mercy Recompiled • AKI Megamix Test 12.6
 Apple silicon • macOS 14 or later • Metal
-Experimental Mac build 2
+Experimental Apple silicon build 12.6.0
 
-Updating from build 1
+Updating from Test 12.5
 
 Quit the old app and replace it in Applications. Keep your existing profile.
-This build changes how Mac mods load and how the launcher shows alerts.
+Your saves and video assignments stay in your existing profile.
 If both games are already imported, go straight to Start Game or AKI Megamix.
 
 First launch
@@ -32,17 +32,22 @@ or /usr/local/bin. The Mac app excludes the link downloader.
 
 Quick checks
 
-• Try DDP against The Rock at Nitro, then a match at SuperBrawl.
+• With a clip assigned, reopen Entrances and scroll, click and save again.
+• Check the game thumbnail in AltTab before and after launching a match.
+• Press A during the WCW matchup and check the stage through the fade.
+• Try British Bulldog at Halloween Havoc and turn his back to the camera.
+• Check Superstars 6, Ladies and Hidden 1. EWF and DAR remain separate.
 • Check the stage, nameplates, entrance effects, HUD and sound.
 • Try fullscreen, a controller, and a switch back to windowed mode.
-• Quit and reopen AKI Megamix. Confirm the cartridges and settings persist.
+• Quit from the launcher and after a match. Reopen AKI Megamix. Confirm the cartridges and settings persist.
 
 Saves, settings and logs
 
 In Finder press Shift-Command-G and enter
 ~/Library/Application Support/NoMercyRecompiled/
 
-If the launcher stalls or the picture stays black, keep a copy of
+For a freeze, select NoMercyRecompiled in Activity Monitor and use
+Sample Process while it is stuck. Keep a copy of
 NoMercyRecompiled.log from that folder before relaunching. A new launch
 replaces it. If macOS shows a crash report, keep that as well. Leave the
 files inside the app bundle unchanged so its signature stays valid.

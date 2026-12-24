@@ -88,7 +88,8 @@ static void checkBroadcast() {
         if (shot.empty()) assert(!nm_stage_tile(ram,0x468d,0));
         else {
             assert(shot.size()==38432 && scenes.insert(shot).second);
-            for (unsigned t=0;t<40;t++) {
+            for (unsigned sc : {0x19,0x2a,0x28}) for (unsigned t=0;t<40;t++) {
+                writeGuest<uint16_t>(0x800457a4,sc);
                 unsigned ptr=nm_stage_tile(ram,0x468d+t,t);
                 assert(ptr);
                 checkBytes(ptr,std::span(shot).subspan(t?32+960*t:0,t?960:992));

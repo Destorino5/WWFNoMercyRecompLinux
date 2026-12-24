@@ -11,12 +11,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "NoMercyRecompiled"
-ARCHIVE = "NoMercyRecompiled-Megamix-Test12.5-macOS-arm64-r2.zip"
+ARCHIVE = "NoMercyRecompiled-Megamix-Test12.6-macOS-arm64.zip"
 INFO = dict(CFBundleName=NAME, CFBundleDisplayName="No Mercy Recompiled",
             CFBundleIdentifier="io.github.destorino5.nomercyrecompiled",
             CFBundleExecutable=NAME, CFBundlePackageType="APPL",
-            CFBundleInfoDictionaryVersion="6.0", CFBundleVersion="12.5.2",
-            CFBundleShortVersionString="12.5.2", CFBundleIconFile="NoMercy.icns",
+            CFBundleInfoDictionaryVersion="6.0", CFBundleVersion="12.6.0",
+            CFBundleShortVersionString="12.6.0", CFBundleIconFile="NoMercy.icns",
             CFBundleDevelopmentRegion="en", LSMinimumSystemVersion="14.0",
             LSApplicationCategoryType="public.app-category.sports-games",
             NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
@@ -62,6 +62,7 @@ def prepare(args, base):
         copy_art(args.art, resources / "assets/megamix")
     shutil.copyfile(ROOT / "recompcontrollerdb.txt", resources / "recompcontrollerdb.txt")
     shutil.copyfile(ROOT / "macos/ReadMe.txt", base / "ReadMe.txt")
+    shutil.copyfile(ROOT / "docs/megamix-test-12.6.md", base / "Test12.6.md")
     notices = resources / "Licences"
     notices.mkdir()
     shutil.copyfile(ROOT / "COPYING", notices / "COPYING")
@@ -93,7 +94,7 @@ def prepare(args, base):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("binary", type=Path)
-    p.add_argument("--art", type=Path, help="Private Test 12.5 assets/megamix directory")
+    p.add_argument("--art", type=Path, help="Private Test 12.6 assets/megamix directory")
     p.add_argument("--notice", type=Path, action="append", default=[])
     p.add_argument("--rcodesign", type=Path, help="Use apple-codesign on a non-Mac host")
     p.add_argument("--output", type=Path, default=Path(ARCHIVE))

@@ -610,6 +610,33 @@ void graphics(Data& ram) {
         for (firstType=0;firstType<4;++firstType) {
             std::fill(ram.begin()+0x790000,ram.begin()+0x798400,0);
             nm_ddp_draw_begin(ram.data(), firstType&1);
+            if (roster::imports[i].source==0x10b) {
+                // Decode the actual collar submission for all four outfits.
+                // Every cap edge must stay coincident with the open strip.
+                const unsigned dl=get(nodes+5*0xb8+52)&0x7fffff;
+                check(get(dl+24)==0xdc38000e && get(dl+28)==nodes+3*0xb8+0x38+(firstType&1)*0x40,
+                      "Bulldog shoulder joint");
+                check(((get(dl+40)>>12)&255)==17,"Bulldog shoulder vertex count");
+                const unsigned start=get(dl+44);
+                constexpr unsigned rim[]={0,3,2,5,7,6,4,1};
+                for (unsigned j=0;j<8;++j) {
+                    const unsigned a=start+rim[j]*16,b=start+(9+j)*16;
+                    check(get(a)==get(b) && get(a+4)==get(b+4) && get(a+12)==get(b+12),
+                          "Bulldog collar position or shade");
+                }
+                const auto material=get(dl+52);
+                bool culled=false;
+                unsigned triangles=0;
+                for (unsigned a=material;a<material+512;a+=8) {
+                    if (get(a)==0xdf000000) break;
+                    if (get(a)==0xd9ffffff && get(a+4)==0x400) culled=true;
+                    if (get(a)>>24==6) {
+                        check(culled,"Bulldog inward faces");
+                        triangles+=2;
+                    }
+                }
+                check(triangles==22,"Missing Bulldog collar surface");
+            }
             outfits[firstType].assign(ram.begin()+0x790000,ram.begin()+0x798400);
             for (unsigned j=0;j<firstType;++j)
                 check((outfits[j]==outfits[firstType])==(roster::resolve(roster::menuId(i))==Wrestler::Wrath),

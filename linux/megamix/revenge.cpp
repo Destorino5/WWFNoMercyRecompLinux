@@ -186,7 +186,7 @@ void weldShirt(Outfit& out, bool diamond) {
     if (out.torsoRings.size()!=8) throw std::runtime_error("Unexpected DDP torso topology");
 }
 
-void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal, bool twoSided=false) {
+void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal, bool closeCollar=false) {
     if (model.size() < 8 || tex.size() < 8 || pal.size() < 32) throw std::runtime_error("Missing DDP part");
     const unsigned count = model[1] & 127, faces = model[2];
     const unsigned hi = model[3] >> 4, lo = model[3] & 15;
@@ -241,7 +241,29 @@ void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal, bool twoS
     out.pair((ci8 ? 0xf5480000 : 0xf5400000) | (line << 9), tile);
     out.pair(0xf2000000, ((width - 1) << 14) | ((height - 1) << 2));
     out.pair(0xd9fff9ff, 0);
-    if (!twoSided) out.pair(0xd9ffffff, 0x400);
+    out.pair(0xd9ffffff, 0x400);
+    if (closeCollar) {
+        // NW2E 0B11. The front of this short collar can fold below the
+        // shoulder rim. No Mercy uses painter order, so two-sided triangles
+        // expose the dark inside of the throat through the back of the neck.
+        // Close the shoulder opening first, then paint the outward strip.
+        // These eight duplicates share the chest load and its seam normals.
+        if (count!=19 || hi!=10 || lo!=9 || width!=64 || height!=32)
+            throw std::runtime_error("Unexpected Bulldog collar topology");
+        constexpr unsigned rim[]{10,13,12,15,17,16,14,11};
+        for (unsigned i:rim) {
+            const auto* v=&out.vertices[dst.vertices/4+4*i];
+            const uint32_t uv=((44*32+8)<<16)|(30*32+8);
+            const std::array<uint32_t,4> vertex{v[0],v[1],uv,v[3]};
+            out.vertices.insert(out.vertices.end(),vertex.begin(),vertex.end());
+        }
+        dst.low+=std::size(rim);
+        dst.count+=std::size(rim);
+        auto fan=[&](unsigned i) {
+            return (count<<17) | ((count+i)<<9) | ((count+i+1)<<1);
+        };
+        for (unsigned i=1;i<7;i+=2) out.pair(0x06000000|fan(i),fan(i+1));
+    }
     const auto triangles = model.subspan(8 + count * 8, faces * 3);
     auto triangle = [&](unsigned i) {
         const auto tri = triangles.subspan(i * 3, 3);
@@ -252,7 +274,6 @@ void encode(Outfit& out, Part& dst, Bytes model, Bytes tex, Bytes pal, bool twoS
         if (i + 1 == faces) out.pair(0x05000000 | triangle(i), 0);
         else out.pair(0x06000000 | triangle(i), triangle(i + 1));
     }
-    if (twoSided) out.pair(0xd9ffffff, 0x400);
     out.pair(0xe7000000, 0);
     out.pair(0xdf000000, 0);
 }
@@ -349,9 +370,6 @@ void appearance(Outfit& out, Bytes rom, unsigned type, unsigned id) {
         if (part==neck) softenCollar(tex,pal);
         if (model.size()<8 || ((model[3]>>4) && !joints[part][0]) || ((model[3]&15) && !joints[part][1]))
             throw std::runtime_error("Invalid Revenge weld");
-        // Bulldog has a very short nape. The two welded strips of
-        // 0B11 can fold through each other as the head tips back. Keep
-        // the exact jaw and chest seams and draw both sides of that strip.
         encode(out, out.parts[part], model, tex, pal, part==neck && id==0x10b);
     }
     if (out.cursor() - out.page > 0x8400 || out.vertices.size() * 4 > vertexStride)

@@ -169,7 +169,7 @@ if (APPLE)
     # Xcode 16 gates the C++20 stop_token headers behind this feature switch.
     target_compile_definitions(NoMercyRecompiled PRIVATE _LIBCPP_ENABLE_EXPERIMENTAL)
     include(linux/Dependencies.cmake)
-    target_sources(NoMercyRecompiled PRIVATE linux/native60.cpp)
+    target_sources(NoMercyRecompiled PRIVATE linux/native60.cpp macos/window.mm)
     target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2 Threads::Threads
         "-framework Cocoa" "-framework Foundation" "-framework Metal" "-framework QuartzCore" "-framework IOKit")
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
